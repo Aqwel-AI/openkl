@@ -32,6 +32,7 @@ set(OPENKL_CORE_SOURCES
     src/core/column.cpp
     src/core/cpu_engine.cpp
     src/core/engine.cpp
+    src/core/table.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

@@ -71,6 +71,49 @@ int main() {
         std::cout << "[SKIP] Metal not available on this platform" << std::endl;
     }
 
+    // Test 6: Table Creation, Multi-Column Projection & Schema Validation
+    {
+        std::vector<float> ages = {25.0f, 32.0f, 45.0f, 19.0f};
+        std::vector<float> salaries = {50000.0f, 75000.0f, 120000.0f, 42000.0f};
+        auto col_age = openkl::Column::from_vector(ages, openkl::DeviceType::CPU, "age");
+        auto col_salary = openkl::Column::from_vector(salaries, openkl::DeviceType::CPU, "salary");
+
+        auto table = openkl::Table::create({col_age, col_salary});
+        assert(table->num_rows() == 4);
+        assert(table->num_columns() == 2);
+        assert(table->has_column("age"));
+        assert(table->has_column("salary"));
+
+        // Schema validation: mismatched row count must throw
+        std::vector<float> mismatched = {1.0f, 2.0f};
+        auto col_bad = openkl::Column::from_vector(mismatched, openkl::DeviceType::CPU, "bad");
+        bool threw = false;
+        try {
+            table->add_column(col_bad);
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        if (!threw) {
+            std::cerr << "Expected exception on row count mismatch!" << std::endl;
+            return 1;
+        }
+        std::cout << "[PASS] Test 6: Table Schema Validation (caught mismatched row count)" << std::endl;
+
+        // Multi-column projection (select)
+        auto sub_table = table->select({"salary"});
+        assert(sub_table->num_columns() == 1);
+        assert(sub_table->column_names()[0] == "salary");
+        std::cout << "[PASS] Test 7: Table Multi-column Selection" << std::endl;
+
+        // Tabular filtering
+        auto mask = openkl::Engine::greater_than(*col_age, 30.0);
+        auto filtered_table = table->filter(*mask);
+        assert(filtered_table->num_rows() == 2); // 32 and 45
+        assert(filtered_table->get_column("age")->data<float>()[0] == 32.0f);
+        assert(filtered_table->get_column("salary")->data<float>()[0] == 75000.0f);
+        std::cout << "[PASS] Test 8: Tabular Filtering across columns" << std::endl;
+    }
+
     std::cout << "\nAll C++ tests PASSED!" << std::endl;
     return 0;
 }

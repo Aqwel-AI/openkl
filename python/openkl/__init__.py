@@ -3,6 +3,7 @@ OpenKL: Hardware-accelerated columnar data engine.
 """
 
 from .series import Series
+from .dataframe import DataFrame
 
 try:
     from . import _openkl
@@ -11,6 +12,7 @@ try:
         DeviceType,
         Buffer,
         Column,
+        Table,
         is_metal_available,
         is_cuda_available,
         get_device_info,
@@ -27,10 +29,12 @@ except ImportError:
 __version__ = "0.1.0"
 __all__ = [
     "Series",
+    "DataFrame",
     "DataType",
     "DeviceType",
     "Buffer",
     "Column",
+    "Table",
     "is_metal_available",
     "is_cuda_available",
     "get_device_info",

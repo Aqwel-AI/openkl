@@ -141,6 +141,25 @@ PYBIND11_MODULE(_openkl, m) {
         .def("__len__", &Column::size)
         .def("__repr__", [](const Column& col) { return col.to_string(10); });
 
+    // Table
+    py::class_<Table, std::shared_ptr<Table>>(m, "Table")
+        .def(py::init<>())
+        .def(py::init<std::vector<std::shared_ptr<Column>>>(), py::arg("columns"))
+        .def_property_readonly("num_rows", &Table::num_rows)
+        .def_property_readonly("num_columns", &Table::num_columns)
+        .def("column_names", &Table::column_names)
+        .def("has_column", &Table::has_column, py::arg("name"))
+        .def("get_column", py::overload_cast<size_t>(&Table::get_column, py::const_), py::arg("index"))
+        .def("get_column", py::overload_cast<const std::string&>(&Table::get_column, py::const_), py::arg("name"))
+        .def("add_column", &Table::add_column, py::arg("column"))
+        .def("set_column", &Table::set_column, py::arg("name"), py::arg("column"))
+        .def("remove_column", &Table::remove_column, py::arg("name"))
+        .def("select", &Table::select, py::arg("col_names"))
+        .def("filter", &Table::filter, py::arg("mask"))
+        .def("to_string", &Table::to_string, py::arg("max_rows") = 10)
+        .def("__len__", &Table::num_rows)
+        .def("__repr__", [](const Table& tbl) { return tbl.to_string(10); });
+
     // Engine device checks
     m.def("is_metal_available", &Engine::is_metal_available);
     m.def("is_cuda_available", &Engine::is_cuda_available);
