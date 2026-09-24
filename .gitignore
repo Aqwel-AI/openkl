@@ -1,0 +1,28 @@
+# macOS
+.DS_Store
+
+# C++ Build outputs & directories
+build/
+bin/
+lib/
+*.o
+*.obj
+*.a
+
+# Shared libraries / extensions
+*.so
+*.dylib
+*.dll
+
+# Python caches & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+.pytest_cache/
+.venv/
+venv/
+
+# Documentation
+docs/

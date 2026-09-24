@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel", "pybind11>=2.10.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openkl"
+version = "0.1.0"
+description = "Hardware-accelerated columnar data engine"
+readme = "README.md"
+authors = [{ name = "Aksel Aghajanyan" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: C++",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux"
+]
+dependencies = [
+    "numpy>=1.20"
+]
