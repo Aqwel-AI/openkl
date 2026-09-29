@@ -14,12 +14,17 @@
 % Ensuring purely monochrome black-and-white publication standard
 \setlength{\parskip}{0pt}
 
+% Prevent forced uppercase in running headers
+\makeatletter
+\def\markboth#1#2{\def\leftmark{#1}\def\rightmark{#2}}
+\makeatother
+
 \begin{document}
 
 \title{OpenKL: A High-Performance Heterogeneous Columnar Data Engine for Scalable Out-of-Core Analytics and Accelerator-Native Compute}
 
 \author{Aksel~Aghajanyan%
-\thanks{The author is the Founder and Lead Systems Architect at Aqwel AI. Project source code, reproducible benchmark suites, and technical documentation are openly available at: \url{https://github.com/Aksel588/openkl}. Correspondence email: \texttt{aksel.aghajanyan@aqwel.ai}}%
+\thanks{The author is the Founder and Lead Systems Architect at Aqwel AI. OpenKL is in private enterprise development. Technical inquiries, benchmark validation, and enterprise early access: \texttt{aksel.aghajanyan@aqwel.ai}.}%
 }
 
 \markboth{Aqwel AI Technical Whitepaper, September~2026}%
@@ -29,7 +34,7 @@
 \begin{abstract}
 The Python data engineering and analytical ecosystem faces a severe scalability barrier. While Pandas is the ubiquitous industry standard for data science, its underlying memory architecture exhibits massive bloat ($5\times$--$10\times$ physical RAM inflation), single-threaded execution bottlenecks, and fatal out-of-memory (\texttt{OOMKill}) crashes whenever tabular volumes surpass available host RAM. Furthermore, custom user-defined row transformations evaluated via interpreted Python loops suffer catastrophic throughput collapses due to the Python Global Interpreter Lock (GIL). Simultaneously, modern high-bandwidth hardware accelerators (such as unified memory GPUs) remain fundamentally unexploited by mainstream data manipulation libraries.
 
-In this paper, we introduce \textbf{OpenKL}, an open-source, heterogeneous columnar data engine architected from first principles in C++20, Apple Metal, NVIDIA CUDA, and Python. OpenKL introduces four fundamental architectural contributions: (1) a 64-byte cache-line aligned columnar buffer foundation adhering strictly to the Apache Arrow standard with zero-copy tensor interoperability; (2) an asynchronous, non-blocking multi-device GPU stream dispatcher achieving peak streaming throughput exceeding \textbf{10.9 billion rows per second}; (3) an Abstract Syntax Tree (AST) Just-In-Time (JIT) compiler transpiling Python row functions into native vectorized SIMD machine code, yielding a \textbf{71.1$\times$ to 492.0$\times$ speedup} over Pandas; and (4) an out-of-core streaming execution pipeline utilizing $K$-Way External Merge Sort with Loser Tree min-heaps and Partitioned Grace Hash Joins to process 20\,GB--300\,GB datasets within a strictly bounded \textbf{$<$4\,GB RAM footprint}.
+In this paper, we introduce \textbf{OpenKL}, a high-performance heterogeneous columnar data engine architected from first principles in C++20, Apple Metal, NVIDIA CUDA, and Python by Aqwel AI. OpenKL introduces four fundamental architectural contributions: (1) a 64-byte cache-line aligned columnar buffer foundation adhering strictly to the Apache Arrow standard with zero-copy tensor interoperability; (2) an asynchronous, non-blocking multi-device GPU stream dispatcher achieving peak streaming throughput exceeding \textbf{10.9 billion rows per second}; (3) an Abstract Syntax Tree (AST) Just-In-Time (JIT) compiler transpiling Python row functions into native vectorized SIMD machine code, yielding a \textbf{71.1$\times$ to 492.0$\times$ speedup} over Pandas; and (4) an out-of-core streaming execution pipeline utilizing $K$-Way External Merge Sort with Loser Tree min-heaps and Partitioned Grace Hash Joins to process 20\,GB--300\,GB datasets within a strictly bounded \textbf{$<$4\,GB RAM footprint}.
 
 We empirically evaluate OpenKL against \textbf{Pandas 3.0.6} and \textbf{Polars 1.38.1} on the real-world New York City TLC Yellow Taxi dataset (2,964,624 transaction records). OpenKL demonstrates decisive advantages in custom row arithmetic (3.54\,ms vs.\ 251.57\,ms in Pandas), GPU stream utilization (0.27\,ms), cache-line reductions (0.56\,ms vs.\ 1.88\,ms in Pandas), and selective Parquet projection (33.72\,ms vs.\ 42.94\,ms in Pandas and 41.10\,ms in Polars). Finally, we demonstrate that OpenKL slashes enterprise cloud compute infrastructure costs by over 90\% by eliminating the need for overprovisioned high-RAM virtual machine instances.
 \end{abstract}
@@ -53,7 +58,7 @@ In enterprise data engineering, Pandas exhibits several critical failure modes:
     \item \textbf{Accelerator Underutilization}: Despite the ubiquity of high-bandwidth GPUs and Unified Memory Architectures (UMA) in modern workstations and cloud instances (e.g., Apple Silicon M-series delivering 150--800\,GB/s bandwidth, and NVIDIA Grace Hopper platforms), conventional data tools remain strictly confined to host CPU cores.
 \end{enumerate}
 
-To overcome these structural boundaries, we present \textbf{OpenKL}, developed at \textbf{Aqwel AI} by \textbf{Aksel Aghajanyan}. OpenKL is an open-source, heterogeneous columnar data engine designed from first principles to unify host CPU vector extensions (AVX2, AVX-512, ARM NEON) and accelerator GPU streams into a single high-performance compute substrate, while maintaining deterministic, bounded memory consumption across arbitrarily large out-of-core workloads.
+To overcome these structural boundaries, we present \textbf{OpenKL}, developed at \textbf{Aqwel AI} by \textbf{Aksel Aghajanyan}. OpenKL is a high-performance heterogeneous columnar data engine designed from first principles to unify host CPU vector extensions (AVX2, AVX-512, ARM NEON) and accelerator GPU streams into a single high-performance compute substrate, while maintaining deterministic, bounded memory consumption across arbitrarily large out-of-core workloads.
 
 \section{System Architecture \& Foundations}
 OpenKL is architected around four core pillars: zero-copy memory layouts, heterogeneous stream execution, row-UDF JIT compilation, and bounded out-of-core disk-spill algorithms.
@@ -188,7 +193,7 @@ Under the leadership of Aksel Aghajanyan, Aqwel AI is currently executing on the
 \end{itemize}
 
 \section{Conclusion}
-In this paper, we introduced OpenKL, an open-source heterogeneous columnar data engine architected to resolve the fundamental memory bloat, GIL bottlenecks, and OOM failures inherent to traditional Python data tools. By uniting Apache Arrow zero-copy memory layouts, asynchronous multi-device GPU streams, AST-driven row JIT compilation, and bounded out-of-core disk algorithms, OpenKL delivers:
+In this paper, we introduced OpenKL, a high-performance heterogeneous columnar data engine architected to resolve the fundamental memory bloat, GIL bottlenecks, and OOM failures inherent to traditional Python data tools. By uniting Apache Arrow zero-copy memory layouts, asynchronous multi-device GPU streams, AST-driven row JIT compilation, and bounded out-of-core disk algorithms, OpenKL delivers:
 \begin{itemize}
     \item Up to \textbf{71.1$\times$ to 492.0$\times$ speedups} over Pandas on custom row transformations.
     \item \textbf{10.9 billion rows/second} streaming GPU throughput.
@@ -196,10 +201,10 @@ In this paper, we introduced OpenKL, an open-source heterogeneous columnar data 
     \item Deterministic, bounded \textbf{$<$4\,GB RAM execution} on 20\,GB to 300\,GB enterprise datasets, reducing cloud infrastructure costs by over 90\%.
 \end{itemize}
 
-\section*{Availability \& Open Source}
-OpenKL is fully open-source under the Apache-2.0 license. The source code, C++20 engine, Python bindings, benchmark reproduction harnesses, and documentation are available at:
+\section*{Enterprise Access \& Deployment}
+OpenKL is currently in private enterprise preview and technical development under Aqwel AI. Benchmark reproduction harnesses, private pilot deployments, and institutional evaluations are available upon direct inquiry to the author:
 \begin{center}
-\textbf{\url{https://github.com/Aksel588/openkl}}
+\textbf{\texttt{aksel.aghajanyan@aqwel.ai}}
 \end{center}
 
 \bibliographystyle{IEEEtran}
