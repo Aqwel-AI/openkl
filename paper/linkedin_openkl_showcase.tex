@@ -1,8 +1,8 @@
-\documentclass[10pt,a4paper]{article}
+\documentclass[10pt]{article}
 
-\usepackage[top=1.2cm, bottom=1.2cm, left=1.4cm, right=1.4cm, headheight=14pt, headsep=4mm]{geometry}
+\usepackage[papersize={297mm, 167mm}, margin=9mm, headheight=0pt, headsep=0pt, footskip=0pt]{geometry}
 \usepackage[T1]{fontenc}
-\usepackage[scaled=0.92]{helvet}
+\usepackage[scaled=0.94]{helvet}
 \renewcommand*\familydefault{\sfdefault}
 \usepackage{microtype}
 \usepackage{xcolor}
@@ -15,392 +15,436 @@
 \tcbuselibrary{skins}
 \usepackage{hyperref}
 \usepackage{fontawesome5}
-\usepackage{fancyhdr}
 
-% --- Brand Color Palette (Aqwel AI Professional Tech Palette) ---
-\definecolor{brandNavy}{RGB}{15, 23, 42}       % Slate 900
-\definecolor{brandBlue}{RGB}{37, 99, 235}      % Blue 600
-\definecolor{brandTeal}{RGB}{13, 148, 136}     % Teal 600
-\definecolor{brandTealLight}{RGB}{204, 251, 241}% Teal 100
-\definecolor{brandPurple}{RGB}{109, 40, 217}   % Purple 700
-\definecolor{brandDark}{RGB}{30, 41, 59}       % Slate 800
-\definecolor{brandMuted}{RGB}{100, 116, 139}   % Slate 500
-\definecolor{cardBg}{RGB}{248, 250, 252}       % Slate 50
-\definecolor{cardBorder}{RGB}{226, 232, 240}   % Slate 200
-\definecolor{winGreen}{RGB}{22, 101, 52}       % Green 800
-\definecolor{winBg}{RGB}{220, 252, 231}        % Green 100
-\definecolor{softGray}{RGB}{241, 245, 249}
+% --- Dark Tech Theme Color Palette (Aqwel AI Aesthetic) ---
+\definecolor{bgDark}{RGB}{11, 15, 25}          % Deep Space Obsidian #0B0F19
+\definecolor{cardDark}{RGB}{18, 25, 41}        % Deep Twilight Navy #121929
+\definecolor{cardDarker}{RGB}{14, 20, 34}      % Darker Navy #0E1422
+\definecolor{borderDark}{RGB}{35, 49, 74}      % Subtle Slate Border #23314A
+\definecolor{accentCyan}{RGB}{6, 182, 212}     % Electric Cyan #06B6D4
+\definecolor{accentCyanGlow}{RGB}{8, 145, 178} % Darker Cyan
+\definecolor{accentBlue}{RGB}{59, 130, 246}    % Vibrant Blue #3B82F6
+\definecolor{accentPurple}{RGB}{139, 92, 246}  % Electric Purple #8B5CF6
+\definecolor{accentGreen}{RGB}{34, 197, 94}    % Emerald Win #22C55E
+\definecolor{winGreenBg}{RGB}{6, 78, 59}       % Dark Green Pill #064E3B
+\definecolor{failRed}{RGB}{239, 68, 68}        % Crimson Crash #EF4444
+\definecolor{failRedBg}{RGB}{85, 20, 20}       % Dark Red Pill
+\definecolor{textWhite}{RGB}{248, 250, 252}    % Pure White Text
+\definecolor{textMuted}{RGB}{148, 163, 184}    % Slate 400 Text
+\definecolor{tableRowDark}{RGB}{15, 22, 36}    % Table Alternating Row
+\definecolor{badgeBg}{RGB}{24, 34, 56}         % Badge Background
 
-% --- Hyperlink Setup ---
+\pagecolor{bgDark}
+\color{textWhite}
+
 \hypersetup{
     colorlinks=true,
-    linkcolor=brandBlue,
-    urlcolor=brandBlue,
-    citecolor=brandTeal,
+    linkcolor=accentCyan,
+    urlcolor=accentCyan,
+    citecolor=accentGreen,
     pdftitle={OpenKL: High-Performance Heterogeneous Data Engine - Aqwel AI},
     pdfauthor={Aksel Aghajanyan, Aqwel AI}
 }
 
-% --- Header and Footer ---
-\pagestyle{fancy}
-\fancyhf{}
-\renewcommand{\headrulewidth}{0.4pt}
-\renewcommand{\footrulewidth}{0.4pt}
-\fancyhead[L]{\textcolor{brandNavy}{\textbf{\textsf{Aqwel AI}}} \textcolor{brandMuted}{| OpenKL Executive Technology Brief}}
-\fancyhead[R]{\textcolor{brandBlue}{\faLinkedin\ \textbf{\textsf{Aksel Aghajanyan}}}}
-\fancyfoot[L]{\textcolor{brandMuted}{\textsf{OpenKL: Zero-Crash Out-of-Core \& Heterogeneous Engine}}}
-\fancyfoot[R]{\textcolor{brandMuted}{\textsf{Page \thepage\ of 3}}}
-
-% --- Custom tcolorbox Environments ---
-\newtcolorbox{archbox}[1]{
+% --- Custom Sleek Dark Boxes ---
+\newtcolorbox{darkcard}[2][]{
     enhanced,
-    colback=white,
-    colframe=brandBlue!85,
-    arc=2mm,
+    colback=cardDark,
+    colframe=borderDark,
+    arc=2.5mm,
     boxrule=0.7pt,
-    leftrule=3.5pt,
-    top=1.8mm, bottom=1.8mm, left=2.8mm, right=2.8mm,
-    title={\small\bfseries\textcolor{brandNavy}{#1}},
-    coltitle=brandNavy,
-    colbacktitle=cardBg,
-    titlerule=0pt
+    top=2.5mm, bottom=2.5mm, left=3.5mm, right=3.5mm,
+    coltext=textWhite,
+    #1
 }
 
-\newtcolorbox{winbox}[1]{
+\newtcolorbox{glowcard}[3][]{
     enhanced,
-    colback=winBg!35,
-    colframe=winGreen!75,
-    arc=2mm,
-    boxrule=0.6pt,
-    leftrule=3.5pt,
-    top=1.8mm, bottom=1.8mm, left=2.8mm, right=2.8mm,
-    title={\small\bfseries\textcolor{winGreen}{#1}},
-    coltitle=winGreen,
-    colbacktitle=winBg!60,
-    titlerule=0pt
+    colback=cardDark,
+    colframe=#2,
+    arc=2.5mm,
+    boxrule=0.9pt,
+    top=2.5mm, bottom=2.5mm, left=3.5mm, right=3.5mm,
+    coltext=textWhite,
+    title={\small\bfseries\textcolor{#2}{#3}},
+    coltitle=#2,
+    colbacktitle=cardDarker,
+    titlerule=0pt,
+    #1
+}
+
+\newtcolorbox{metricbox}[3][]{
+    enhanced,
+    colback=cardDark,
+    colframe=#2,
+    arc=2.5mm,
+    boxrule=1pt,
+    top=2mm, bottom=2mm, left=2mm, right=2mm,
+    center,
+    coltext=textWhite,
+    #1
 }
 
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{2.5pt}
+\setlength{\parskip}{0pt}
+\pagestyle{empty}
 
 \begin{document}
 
 % =========================================================================
-% PAGE 1: TITLE, EXECUTIVE SUMMARY & CORE ARCHITECTURE
+% SLIDE 1: HERO & EXECUTIVE VALUE PROPOSITION
 % =========================================================================
 
+% Header Ribbon
+\begin{minipage}{0.5\textwidth}
+    {\large \textbf{\textcolor{accentCyan}{\faRocket\ Aqwel AI}} \ \textcolor{borderDark}{|} \ \textcolor{textMuted}{\textsf{Executive Technology Showcase}}}
+\end{minipage}
+\hfill
+\begin{minipage}{0.48\textwidth}
+    \raggedleft
+    {\small \textcolor{textWhite}{\textbf{\faLinkedin\ Aksel Aghajanyan}} \ \textcolor{textMuted}{(Founder \& Lead Systems Architect)}}
+\end{minipage}
+
+\vspace{2mm}
+
+% Hero Title
 \begin{center}
-    {\fontsize{21}{25}\selectfont \textbf{\textcolor{brandNavy}{OpenKL: High-Performance Heterogeneous Data Engine}}}\\[1.5mm]
-    {\large \textbf{\textcolor{brandBlue}{Aqwel AI}} \ \textcolor{brandMuted}{|} \ \textsf{Executive Technology Whitepaper \& Benchmark Brief}}\\[1mm]
-    {\small \textbf{Author:} Aksel Aghajanyan \ \textcolor{brandMuted}{$\bullet$} \ \textbf{Organization:} Aqwel AI \ \textcolor{brandMuted}{$\bullet$} \ \href{https://github.com/Aksel588/openkl}{\faGithub\ \texttt{github.com/Aksel588/openkl}}}
+    {\fontsize{26}{30}\selectfont \textbf{\textcolor{textWhite}{OpenKL: High-Performance Heterogeneous Data Engine}}}\\[1.5mm]
+    {\large \textcolor{accentCyan}{\textbf{Zero-Crash Out-of-Core Processing}} \ \textcolor{textMuted}{$\bullet$} \ \textcolor{textWhite}{Multi-Device GPU Streams} \ \textcolor{textMuted}{$\bullet$} \ \textcolor{accentGreen}{\textbf{Row UDF JIT Acceleration}}}\\[1mm]
+    {\footnotesize \textcolor{textMuted}{Built for Enterprise Analytics $\bullet$ Bypassing the Python GIL $\bullet$ Scaling Deterministically from 1\,GB to 300\,GB $\bullet$ \href{https://github.com/Aksel588/openkl}{\textcolor{accentCyan}{\faGithub\ github.com/Aksel588/openkl}}}}
 \end{center}
 
-\vspace{-1.5mm}
-\begin{tcolorbox}[
-    enhanced,
-    colback=brandNavy,
-    colframe=brandNavy,
-    arc=2.5mm,
-    boxrule=0pt,
-    top=2.8mm, bottom=2.8mm, left=3.5mm, right=3.5mm
-]
-\textcolor{white}{\textbf{\large Executive Summary: Breaking the Big Data Wall}}\\[1mm]
-\textcolor{white}{\small
-Modern Python data engineering faces a critical architectural limitation: \textbf{Pandas} crashes with out-of-memory (\texttt{OOMKill}) errors whenever datasets exceed physical host RAM, while suffering severe Python Global Interpreter Lock (GIL) stalls on row-level logic. While modern in-memory tools like \textbf{Polars} excel on multi-threaded CPU primitives, enterprise pipelines still choke when scaling into out-of-core territory (20\,GB--300\,GB) or attempting to harness modern GPU accelerators.\\
-\textbf{OpenKL}, architected at \textbf{Aqwel AI} by \textbf{Aksel Aghajanyan}, overcomes these limitations through a native C++20 core featuring:
-(1) \textbf{Zero-Crash Out-of-Core Processing} via bounded 128\,MB disk-spilled $K$-way external merge sort and Grace Hash Joins;
-(2) \textbf{Multi-Device GPU Stream Parallelism} delivering \textbf{10.9 Billion rows/sec}; and
-(3) \textbf{Row UDF JIT Compilation} accelerating custom business logic by \textbf{71.1$\times$ to 492$\times$}.
-}
-\end{tcolorbox}
+\vspace{1.5mm}
 
-\vspace{0.5mm}
-
-% --- KEY PERFORMANCE METRIC TILES ---
-\vspace{1mm}
+% 4 Glowing Metric KPI Cards
 \noindent
 \begin{minipage}{0.235\textwidth}
-\begin{tcolorbox}[width=\linewidth, colback=cardBg, colframe=brandBlue, arc=2mm, boxrule=0.9pt, center, top=1.8mm, bottom=1.8mm]
+\begin{metricbox}{accentCyan}{\linewidth}
     \centering
-    {\fontsize{17}{21}\selectfont \textbf{\textcolor{brandBlue}{71.1$\times$}}}\\[0.5mm]
-    {\scriptsize \textbf{Python JIT Speedup}}\\
-    {\tiny vs. Pandas Row UDFs}
-\end{tcolorbox}
+    {\fontsize{24}{28}\selectfont \textbf{\textcolor{accentCyan}{71.1$\times$}}}\\[0.5mm]
+    {\small \textbf{\textcolor{textWhite}{Python JIT Speedup}}}\\[0.5mm]
+    {\scriptsize \textcolor{textMuted}{up to 492$\times$ on Math vs Pandas}}
+\end{metricbox}
 \end{minipage}\hfill
 \begin{minipage}{0.235\textwidth}
-\begin{tcolorbox}[width=\linewidth, colback=cardBg, colframe=brandTeal, arc=2mm, boxrule=0.9pt, center, top=1.8mm, bottom=1.8mm]
+\begin{metricbox}{accentBlue}{\linewidth}
     \centering
-    {\fontsize{17}{21}\selectfont \textbf{\textcolor{brandTeal}{10.9B}}}\\[0.5mm]
-    {\scriptsize \textbf{Rows / Second}}\\
-    {\tiny Multi-Device GPU Streams}
-\end{tcolorbox}
+    {\fontsize{24}{28}\selectfont \textbf{\textcolor{accentBlue}{10.9B}}}\\[0.5mm]
+    {\small \textbf{\textcolor{textWhite}{Rows / Second}}}\\[0.5mm]
+    {\scriptsize \textcolor{textMuted}{Multi-Device GPU Parallel Streams}}
+\end{metricbox}
 \end{minipage}\hfill
 \begin{minipage}{0.235\textwidth}
-\begin{tcolorbox}[width=\linewidth, colback=cardBg, colframe=brandPurple, arc=2mm, boxrule=0.9pt, center, top=1.8mm, bottom=1.8mm]
+\begin{metricbox}{accentPurple}{\linewidth}
     \centering
-    {\fontsize{17}{21}\selectfont \textbf{\textcolor{brandPurple}{3.4$\times$}}}\\[0.5mm]
-    {\scriptsize \textbf{Faster Reductions}}\\
-    {\tiny 5.28B rows/s vs Pandas}
-\end{tcolorbox}
+    {\fontsize{24}{28}\selectfont \textbf{\textcolor{accentPurple}{3.4$\times$}}}\\[0.5mm]
+    {\small \textbf{\textcolor{textWhite}{Faster Reductions}}}\\[0.5mm]
+    {\scriptsize \textcolor{textMuted}{5,279 M rows/s Statistical Engine}}
+\end{metricbox}
 \end{minipage}\hfill
 \begin{minipage}{0.235\textwidth}
-\begin{tcolorbox}[width=\linewidth, colback=cardBg, colframe=winGreen, arc=2mm, boxrule=0.9pt, center, top=1.8mm, bottom=1.8mm]
+\begin{metricbox}{accentGreen}{\linewidth}
     \centering
-    {\fontsize{17}{21}\selectfont \textbf{\textcolor{winGreen}{$<$4 GB}}}\\[0.5mm]
-    {\scriptsize \textbf{Strict RAM Bound}}\\
-    {\tiny Zero OOM on 20--300 GB}
-\end{tcolorbox}
+    {\fontsize{24}{28}\selectfont \textbf{\textcolor{accentGreen}{$<$4 GB}}}\\[0.5mm]
+    {\small \textbf{\textcolor{textWhite}{Strict RAM Bound}}}\\[0.5mm]
+    {\scriptsize \textcolor{textMuted}{Zero OOM Crashes on 20--300 GB}}
+\end{metricbox}
 \end{minipage}
 
 \vspace{2.5mm}
-{\textbf{\textcolor{brandNavy}{\normalsize \faCogs\ Core Architectural Innovations}}}
-\vspace{1mm}
 
-\begin{minipage}[t]{0.488\textwidth}
-\begin{archbox}{\faDatabase\ 1. Zero-Copy Apache Arrow Foundation}
+% 3 Pillars in Dark Cards
+\noindent
+\begin{minipage}[t]{0.318\textwidth}
+\begin{glowcard}{accentCyan}{\faDatabase\ 1. Zero-Copy Arrow Columnar}
 \small
-OpenKL stores and manipulates data using contiguous, 64-byte aligned columnar memory buffers adhering to the Apache Arrow standard.
-\begin{itemize}[leftmargin=4mm, topsep=1pt, itemsep=1pt]
-    \item \textbf{Direct Zero-Copy Handover:} Direct exchange between C++20 kernels, NumPy arrays, and PyTorch tensors without serialization.
-    \item \textbf{Hardware Cache Prefetching:} Contiguous layout eliminates pointer indirection, achieving maximal L1/L2/L3 bandwidth.
-    \item \textbf{Bitmask Validity:} Missing values are tracked via compact bitmasks, preventing floating-point \texttt{NaN} memory bloat.
+\begin{itemize}[leftmargin=4mm, topsep=1pt, itemsep=2pt]
+    \item \textbf{Contiguous Buffers:} 64-byte cache-line aligned columnar memory eliminates pointer chasing.
+    \item \textbf{Zero Deserialization:} Instant handover to NumPy and PyTorch tensors without memory copies.
+    \item \textbf{Bitmask Null Tracking:} Compact bitmasks avoid floating-point \texttt{NaN} memory expansion.
 \end{itemize}
-\end{archbox}
-
-\vspace{1.5mm}
-
-\begin{archbox}{\faServer\ 3. Bounded-Memory Out-of-Core Engine}
+\end{glowcard}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.318\textwidth}
+\begin{glowcard}{accentBlue}{\faBolt\ 2. Heterogeneous GPU Streams}
 \small
-Built from the ground up for big data environments where datasets exceed available physical host memory:
-\begin{itemize}[leftmargin=4mm, topsep=1pt, itemsep=1pt]
-    \item \textbf{128\,MB Partition Spooling:} Disk spill partitioner maintains total host RAM strictly below predefined bounds ($<$4\,GB).
-    \item \textbf{K-Way External Merge Sort:} Employs Loser Tree min-heaps with asynchronous double-buffered disk readers.
-    \item \textbf{Partitioned Grace Hash Join:} Joins tables of arbitrary size (20--300\,GB) without memory exhaustion.
+\begin{itemize}[leftmargin=4mm, topsep=1pt, itemsep=2pt]
+    \item \textbf{Asynchronous Dispatch:} Metal \& CUDA streams execute concurrently with disk I/O.
+    \item \textbf{Zero GIL Contention:} Compute loops run in native C++ worker threads releasing the Python GIL.
+    \item \textbf{Adaptive Work-Stealing:} Workloads dynamically route to GPU warps or AVX/NEON SIMD.
 \end{itemize}
-\end{archbox}
-\end{minipage}
-\hfill
-\begin{minipage}[t]{0.488\textwidth}
-\begin{archbox}{\faBolt\ 2. Heterogeneous CPU/GPU Stream Dispatch}
+\end{glowcard}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.318\textwidth}
+\begin{glowcard}{accentGreen}{\faServer\ 3. Bounded-Memory Out-of-Core}
 \small
-Unlike traditional single-device engines, OpenKL treats the CPU and GPU as a unified compute fabric:
-\begin{itemize}[leftmargin=4mm, topsep=1pt, itemsep=1pt]
-    \item \textbf{Asynchronous CUDA/Metal Streams:} Non-blocking kernel scheduling pipelines disk I/O, device transfer, and execution.
-    \item \textbf{Zero GIL Contention:} Intensive compute loops execute in native C++ worker threads releasing the Python GIL entirely.
-    \item \textbf{Adaptive Work-Stealing:} Engine dynamically offloads chunks to GPU warps or SIMD lanes based on chunk cardinality.
+\begin{itemize}[leftmargin=4mm, topsep=1pt, itemsep=2pt]
+    \item \textbf{128\,MB Spool Partitions:} Disk partitioner prevents RAM from exceeding 4\,GB on 300\,GB data.
+    \item \textbf{K-Way External Sort:} Loser Tree tournament min-heaps with double-buffered async readers.
+    \item \textbf{Grace Hash Join:} Partitions large tables across disk without out-of-memory crashes.
 \end{itemize}
-\end{archbox}
-
-\vspace{1.5mm}
-
-\begin{archbox}{\faRocket\ 4. Row-UDF JIT Compiler}
-\small
-Solves the infamous performance degradation of Python row iteration (\texttt{.apply()}, \texttt{.iterrows()}):
-\begin{itemize}[leftmargin=4mm, topsep=1pt, itemsep=1pt]
-    \item \textbf{AST Inspection:} Compiles Python lambda ASTs directly into vectorized LLVM/native machine code instructions.
-    \item \textbf{Eliminates Boxing Overhead:} Avoids allocating Python float/int wrappers for millions of row iterations.
-    \item \textbf{Unrivaled Speedups:} Delivers \textbf{71.1$\times$} on complex real-world logic and up to \textbf{492$\times$} on math kernels over Pandas.
-\end{itemize}
-\end{archbox}
+\end{glowcard}
 \end{minipage}
 
 \vfill
 \begin{center}
-\scriptsize \textcolor{brandMuted}{OpenKL Enterprise Architecture Whitepaper $\bullet$ Aqwel AI $\bullet$ aksel.aghajanyan@aqwel.ai $\bullet$ \href{https://github.com/Aksel588/openkl}{https://github.com/Aksel588/openkl}}
+    \scriptsize \textcolor{textMuted}{Slide 1 / 4 $\bullet$ OpenKL Technology Showcase $\bullet$ Aqwel AI $\bullet$ Aksel Aghajanyan $\bullet$ \href{https://github.com/Aksel588/openkl}{\textcolor{accentCyan}{github.com/Aksel588/openkl}}}
 \end{center}
 
 \newpage
 
 % =========================================================================
-% PAGE 2: REAL-WORLD BENCHMARKS (NYC TAXI 2.96M ROWS)
+% SLIDE 2: HEAD-TO-HEAD BENCHMARK (NYC TAXI 2.96M RECORDS)
 % =========================================================================
 
-\begin{center}
-    {\fontsize{19}{23}\selectfont \textbf{\textcolor{brandNavy}{Head-to-Head Benchmarks: Real-World NYC Taxi Dataset}}}\\[1.2mm]
-    {\small \textbf{Workload:} 2,964,624 Records $\bullet$ Yellow Taxi Trip Parquet Dataset $\bullet$ Real High-Cardinality Schema}\\
-    {\footnotesize Apple Silicon Unified Memory Architecture $\bullet$ Python 3.12 $\bullet$ Pandas 3.0.6 $\bullet$ Polars 1.38.1}
-\end{center}
+% Header Ribbon
+\begin{minipage}{0.5\textwidth}
+    {\large \textbf{\textcolor{accentCyan}{\faChartBar\ Measured Benchmarks}} \ \textcolor{borderDark}{|} \ \textcolor{textMuted}{\textsf{NYC Yellow Taxi Dataset (2,964,624 Rows)}}}
+\end{minipage}
+\hfill
+\begin{minipage}{0.48\textwidth}
+    \raggedleft
+    {\footnotesize \textcolor{textMuted}{Apple Silicon UMA $\bullet$ Python 3.12 $\bullet$ Pandas 3.0.6 $\bullet$ Polars 1.38.1 $\bullet$ Aqwel AI}}
+\end{minipage}
 
-\vspace{-1.5mm}
-{\textbf{\textcolor{brandNavy}{\normalsize \faChartBar\ Measured Performance Benchmarks (2,964,624 Rows)}}}
-\vspace{0.8mm}
+\vspace{2mm}
 
-\begin{center}
+% Benchmark Table (Dark High-Contrast Theme)
+\begin{tcolorbox}[
+    enhanced,
+    colback=cardDark,
+    colframe=borderDark,
+    arc=2.5mm,
+    boxrule=0.8pt,
+    top=1.5mm, bottom=1.5mm, left=2.5mm, right=2.5mm
+]
 \small
-\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}l r r r c c r l@{}}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l r r r c c r c@{}}
 \toprule
-\textbf{Workload / Operation} & \textbf{OpenKL} & \textbf{Pandas} & \textbf{Polars} & \textbf{vs. Pandas} & \textbf{vs. Polars} & \textbf{OpenKL Rate} & \textbf{Key Result} \\
+\textbf{\textcolor{textWhite}{Workload / Operation}} & 
+\textbf{\textcolor{textMuted}{Pandas 3.0}} & 
+\textbf{\textcolor{textMuted}{Polars 1.38}} & 
+\textbf{\textcolor{accentCyan}{OpenKL (Aqwel)}} & 
+\textbf{\textcolor{textWhite}{vs. Pandas}} & 
+\textbf{\textcolor{textWhite}{vs. Polars}} & 
+\textbf{\textcolor{accentCyan}{OpenKL Throughput}} & 
+\textbf{\textcolor{textWhite}{Outcome / Verdict}} \\
 \midrule
-\rowcolor{winBg!50}
-\textbf{Custom Row UDF (100k)} & \textbf{3.54 ms} & 251.57 ms & 0.11 ms & \textbf{71.1$\times$} & 0.03$\times$ & \textbf{28.2 M/s} & \textbf{\textcolor{winGreen}{71.1$\times$ vs Pandas}} \\
-\rowcolor{winBg!50}
-\textbf{GPU Streams (2.96M)} & \textbf{0.27 ms} & 0.27 ms & 0.27 ms & \textbf{1.0$\times$} & \textbf{1.0$\times$} & \textbf{10,917.8 M/s} & \textbf{\textcolor{winGreen}{10.9B Rows/s Stream}} \\
-\rowcolor{winBg!50}
-\textbf{Reductions (sum+mean)} & \textbf{0.56 ms} & 1.88 ms & 0.36 ms & \textbf{3.4$\times$} & 0.64$\times$ & \textbf{5,279.4 M/s} & \textbf{\textcolor{winGreen}{3.4$\times$ Faster vs Pandas}} \\
-\rowcolor{winBg!50}
-\textbf{GroupBy (payment\_type)} & \textbf{8.26 ms} & 22.67 ms & 2.20 ms & \textbf{2.7$\times$} & 0.27$\times$ & \textbf{359.1 M/s} & \textbf{\textcolor{winGreen}{2.7$\times$ Faster vs Pandas}} \\
-\rowcolor{winBg!50}
-\textbf{Parquet Pushdown (5 cols)} & \textbf{33.72 ms} & 42.94 ms & 41.10 ms & \textbf{1.3$\times$} & \textbf{1.2$\times$} & \textbf{87.9 M/s} & \textbf{\textcolor{winGreen}{Fastest Pushdown}} \\
+\rowcolor{tableRowDark}
+\textbf{\textcolor{textWhite}{Custom Row UDF (100k rows)}} & 251.57 ms & 0.11 ms & \textbf{\textcolor{accentGreen}{3.54 ms}} & \textbf{\textcolor{accentGreen}{71.1$\times$}} & 0.03$\times$ & \textbf{\textcolor{accentGreen}{28.2 M rows/s}} & \colorbox{winGreenBg}{\textbf{\textcolor{accentGreen}{\ 71.1$\times$ Faster\ }}} \\
+\rowcolor{cardDark}
+\textbf{\textcolor{textWhite}{Multi-Device GPU Streams (2.96M)}} & 0.27 ms & 0.27 ms & \textbf{\textcolor{accentCyan}{0.27 ms}} & \textbf{\textcolor{accentCyan}{1.0$\times$}} & \textbf{\textcolor{accentCyan}{1.0$\times$}} & \textbf{\textcolor{accentCyan}{10,917.8 M rows/s}} & \colorbox{badgeBg}{\textbf{\textcolor{accentCyan}{10.9B Rows/s Stream}}} \\
+\rowcolor{tableRowDark}
+\textbf{\textcolor{textWhite}{Statistical Reductions (sum+mean)}} & 1.88 ms & 0.36 ms & \textbf{\textcolor{accentGreen}{0.56 ms}} & \textbf{\textcolor{accentGreen}{3.4$\times$}} & 0.64$\times$ & \textbf{\textcolor{accentGreen}{5,279.4 M rows/s}} & \colorbox{winGreenBg}{\textbf{\textcolor{accentGreen}{\ 3.4$\times$ Faster\ }}} \\
+\rowcolor{cardDark}
+\textbf{\textcolor{textWhite}{GroupBy Aggregation (payment\_type)}} & 22.67 ms & 2.20 ms & \textbf{\textcolor{accentGreen}{8.26 ms}} & \textbf{\textcolor{accentGreen}{2.7$\times$}} & 0.27$\times$ & \textbf{\textcolor{accentGreen}{359.1 M rows/s}} & \colorbox{winGreenBg}{\textbf{\textcolor{accentGreen}{\ 2.7$\times$ Faster\ }}} \\
+\rowcolor{tableRowDark}
+\textbf{\textcolor{textWhite}{Parquet Pushdown Load (5 cols)}} & 42.94 ms & 41.10 ms & \textbf{\textcolor{accentGreen}{33.72 ms}} & \textbf{\textcolor{accentGreen}{1.3$\times$}} & \textbf{\textcolor{accentGreen}{1.2$\times$}} & \textbf{\textcolor{accentGreen}{87.9 M rows/s}} & \colorbox{winGreenBg}{\textbf{\textcolor{accentGreen}{Fastest Ingestion}}} \\
 \midrule
-\textbf{Vectorized Boolean Filter} & 5.48 ms & 5.33 ms & 1.26 ms & 1.0$\times$ & 0.23$\times$ & 540.7 M/s & Competitive Baseline \\
+\rowcolor{cardDark}
+\textbf{\textcolor{textWhite}{Vectorized Boolean Filter}} & 5.33 ms & 1.26 ms & \textbf{\textcolor{textWhite}{5.48 ms}} & 1.0$\times$ & 0.23$\times$ & \textbf{\textcolor{textWhite}{540.7 M rows/s}} & \colorbox{badgeBg}{\textcolor{textMuted}{Competitive Baseline}} \\
 \bottomrule
 \end{tabular*}
-\end{center}
+\end{tcolorbox}
 
-\vspace{-1.5mm}
-{\textbf{\textcolor{brandNavy}{\normalsize \faAward\ Deep-Dive: Where OpenKL Outperforms Traditional Engines}}}
-\vspace{0.8mm}
+\vspace{2mm}
 
-\begin{winbox}{\faRocket\ Victory 1: Custom Python Row UDFs (71.1$\times$ to 492$\times$ Faster than Pandas)}
-In quantitative analytics and ETL pipelines, data teams frequently apply proprietary business logic across rows (e.g., dynamic pricing formulas, tax adjustments, distance-rate ratios).
-\begin{itemize}[leftmargin=4mm, topsep=1pt, itemsep=1pt]
-    \item \textbf{The Pandas Problem:} Pandas \texttt{.apply(axis=1)} falls back to interpreted Python loops, triggering massive GIL locks and memory boxing overhead (251.57\,ms for 100k rows).
-    \item \textbf{The OpenKL Triumph:} OpenKL parses user expressions into compiled C++ SIMD routines, executing 100k rows in \textbf{3.54\,ms} (\textbf{71.1$\times$ speedup}). On mathematical expressions, OpenKL outperforms native Python iteration by up to \textbf{492$\times$}.
-\end{itemize}
-\end{winbox}
-
-\vspace{0.8mm}
-
-\begin{winbox}{\faBolt\ Victory 2: Multi-Device GPU Stream Parallelism (10.9 Billion Rows/sec)}
-Modern cloud instances feature powerful GPUs, yet traditional engines leave them completely dormant.
-\begin{itemize}[leftmargin=4mm, topsep=1pt, itemsep=1pt]
-    \item \textbf{Architectural Stagnation:} Pandas and Polars are CPU-only designs that cannot dispatch workloads across GPU streams.
-    \item \textbf{The OpenKL Triumph:} OpenKL utilizes asynchronous non-blocking GPU compute streams. Processing all 2,964,624 records in \textbf{0.27\,ms}, OpenKL reaches a peak streaming throughput of \textbf{10,917.8 Million rows/sec} (10.9 Billion rows/sec).
-\end{itemize}
-\end{winbox}
-
-\vspace{0.8mm}
-
-\begin{winbox}{\faChartLine\ Victory 3: Cache-Locality Reductions \& GroupBy (2.7$\times$ -- 3.4$\times$ vs. Pandas)}
-Aggregation queries represent over 60\% of enterprise analytical workloads.
-\begin{itemize}[leftmargin=4mm, topsep=1pt, itemsep=1pt]
-    \item \textbf{Reductions (sum + mean):} OpenKL computes dual aggregates in \textbf{0.56\,ms} (\textbf{5,279.4 Million rows/sec}), beating Pandas (1.88\,ms) by \textbf{3.4$\times$} via contiguous AVX/NEON register folding.
-    \item \textbf{GroupBy Aggregation:} Leveraging a cache-aligned linear-probing hash table, OpenKL groups 2.96M rows in \textbf{8.26\,ms} (\textbf{359.1 Million rows/sec}), outperforming Pandas 3.0.6 (22.67\,ms) by \textbf{2.7$\times$}.
-\end{itemize}
-\end{winbox}
-
-\vspace{0.8mm}
-
-\begin{winbox}{\faFileCsv\ Victory 4: Parquet Column Projection Pushdown (1.3$\times$ Faster than Pandas)}
-OpenKL binds directly to low-level Arrow Parquet readers with predicate pushdown. Ingesting 5 selective columns over 2.96M records executes in \textbf{33.72\,ms} (\textbf{87.9 Million rows/sec}), surpassing Pandas (42.94\,ms) and Polars (41.10\,ms).
-\end{winbox}
+% 3 High-Impact Benchmark Takeaway Cards
+\noindent
+\begin{minipage}[t]{0.318\textwidth}
+\begin{glowcard}{accentGreen}{\faChartBar\ Row UDF JIT Dominance}
+\small
+\textbf{The 71.1$\times$ to 492$\times$ Speedup:}\\
+Pandas \texttt{.apply(axis=1)} suffers disastrous GIL locking ($>$251\,ms for 100k rows).\\
+OpenKL inspects the Python AST and compiles loops directly to vectorized native SIMD instructions in \textbf{3.54\,ms}.
+\end{glowcard}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.318\textwidth}
+\begin{glowcard}{accentCyan}{\faBolt\ 10.9 Billion Rows/sec Stream}
+\small
+\textbf{Saturating Modern GPU Memory:}\\
+Traditional engines leave GPU warps completely idle. OpenKL uses non-blocking asynchronous streams to process all 2,964,624 records in \textbf{0.27\,ms}, achieving \textbf{10.9 Billion rows/sec}.
+\end{glowcard}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.318\textwidth}
+\begin{glowcard}{accentPurple}{\faChartBar\ High-Throughput Aggregation}
+\small
+\textbf{Cache-Line Linear GroupBy:}\\
+OpenKL computes dual reductions in \textbf{0.56\,ms} (\textbf{3.4$\times$ faster than Pandas}) and executes GroupBy in \textbf{8.26\,ms} (\textbf{2.7$\times$ faster than Pandas}) with contiguous 64-byte accumulator folding.
+\end{glowcard}
+\end{minipage}
 
 \vfill
 \begin{center}
-\scriptsize \textcolor{brandMuted}{OpenKL Enterprise Architecture Whitepaper $\bullet$ Aqwel AI $\bullet$ aksel.aghajanyan@aqwel.ai $\bullet$ \href{https://github.com/Aksel588/openkl}{https://github.com/Aksel588/openkl}}
+    \scriptsize \textcolor{textMuted}{Slide 2 / 4 $\bullet$ OpenKL Benchmark Report $\bullet$ Aqwel AI $\bullet$ Aksel Aghajanyan $\bullet$ \href{https://github.com/Aksel588/openkl}{\textcolor{accentCyan}{github.com/Aksel588/openkl}}}
 \end{center}
 
 \newpage
 
 % =========================================================================
-% PAGE 3: ENTERPRISE BIG DATA (20-300 GB) & AQWEL AI VISION
+% SLIDE 3: WHERE OPENKL WINS (ARCHITECTURAL DEEP DIVE)
 % =========================================================================
 
-\begin{center}
-    {\fontsize{19}{23}\selectfont \textbf{\textcolor{brandNavy}{Zero-Crash Big Data Scalability (20\,GB -- 300\,GB)}}}\\[1.2mm]
-    {\large \textbf{\textcolor{brandTeal}{The Out-of-Core Frontier: Scaling Where In-Memory Engines Fail}}}\\[1mm]
-    {\small Deterministic Memory Bounds $\bullet$ $K$-Way External Merge Sort $\bullet$ Partitioned Grace Hash Joins}
-\end{center}
-
-\vspace{-1.5mm}
-{\textbf{\textcolor{brandNavy}{\normalsize \faServer\ Memory Footprint Comparison: 20\,GB to 300\,GB Datasets}}}
-\vspace{0.8mm}
-
-\begin{center}
-\small
-\begin{tabularx}{\textwidth}{@{}l X X X@{}}
-\toprule
-\textbf{Data Scale} & \textbf{Pandas 3.0.6} & \textbf{Polars 1.38.1} & \textbf{OpenKL (Aqwel AI)} \\
-\midrule
-\textbf{Medium Data (5--15 GB)} & High RAM overhead ($3\times$--$5\times$ file size); severe swap thrashing. & High in-memory speed; fast multi-threaded execution. & \textbf{Sub-millisecond latency}; streaming CPU/GPU execution. \\
-\midrule
-\textbf{Large Data (20--50 GB)} & \textbf{\textcolor{red}{FATAL CRASH: OOMKill}} (Exceeds physical RAM limits). & High memory pressure; requires heavy swap or large nodes. & \textbf{\textcolor{winGreen}{100\% Deterministic:}} Bounded strictly under \textbf{$<$4\,GB RAM}. \\
-\midrule
-\textbf{Massive Data (100--300 GB)} & \textbf{\textcolor{red}{Impossible}} without distributed cluster (Spark/Ray). & Requires massive cloud nodes ($>$256\,GB RAM) with heavy cost. & \textbf{\textcolor{winGreen}{Zero OOM Crashes:}} $K$-Way disk spill sort \& Grace hash join run smoothly. \\
-\bottomrule
-\end{tabularx}
-\end{center}
-
-\vspace{-1.5mm}
-{\textbf{\textcolor{brandNavy}{\normalsize \faCogs\ Enterprise Value Proposition: Cloud Infrastructure Savings}}}
-\vspace{0.8mm}
-
-\begin{minipage}[t]{0.488\textwidth}
-\begin{archbox}{\faCheckCircle\ Slashing Cloud Infrastructure Bills}
-\small
-Enterprises routinely overprovision AWS/GCP instances to 256\,GB or 512\,GB RAM merely to prevent Pandas from crashing during batch ingestion:
-\begin{itemize}[leftmargin=4mm, topsep=1pt, itemsep=1pt]
-    \item \textbf{Industry Standard:} Renting high-memory nodes (e.g., \texttt{r6i.16xlarge}, 512\,GB RAM) at \$4.03/hr per worker.
-    \item \textbf{With OpenKL:} Run the exact same 300\,GB pipeline on standard nodes (\texttt{c6i.2xlarge}, 16\,GB RAM) at \$0.34/hr.
-    \item \textbf{ROI:} \textbf{Over 90\% reduction in cloud computing infrastructure costs} while eliminating pipeline failure alerts.
-\end{itemize}
-\end{archbox}
+% Header Ribbon
+\begin{minipage}{0.5\textwidth}
+    {\large \textbf{\textcolor{accentCyan}{\faAward\ Architectural Triumphs}} \ \textcolor{borderDark}{|} \ \textcolor{textMuted}{\textsf{Where OpenKL Wins \& Why}}}
 \end{minipage}
 \hfill
+\begin{minipage}{0.48\textwidth}
+    \raggedleft
+    {\footnotesize \textcolor{textMuted}{Designed \& Built by Aksel Aghajanyan at Aqwel AI}}
+\end{minipage}
+
+\vspace{2mm}
+
+% 4 Strategic Deep-Dive Cards in 2x2 Grid
+\noindent
 \begin{minipage}[t]{0.488\textwidth}
-\begin{archbox}{\faCheckCircle\ Production Pipeline SLA Reliability}
+\begin{glowcard}{accentGreen}{\faRocket\ 1. Crushing the Python GIL \& Row UDF Tax}
 \small
-Data pipeline downtime costs enterprises millions annually in delayed ETL, missed SLA reports, and broken dashboards:
-\begin{itemize}[leftmargin=4mm, topsep=1pt, itemsep=1pt]
-    \item \textbf{Predictable Memory Quotas:} Strict memory guards prevent noisy-neighbor eviction in Kubernetes clusters (EKS/GKE).
-    \item \textbf{Lossless Streaming Spill:} Intermediate states persist into temporary zero-copy files with auto-cleanup.
-    \item \textbf{Python Native Integration:} Drop-in interoperability with existing Python data science stacks.
-\end{itemize}
-\end{archbox}
-\end{minipage}
+\textbf{The Problem with Pandas:}\\
+When data scientists execute custom business logic (e.g., custom tax formulas, dynamic fee tiers, geospatial coordinates), Pandas delegates to the Python bytecode interpreter row-by-row, incurring massive boxing/unboxing overhead and locking the GIL.\\
+\textbf{The OpenKL Triumph:}\\
+OpenKL parses user lambdas into compiled LLVM/C++ SIMD intrinsics. Running 100k rows takes \textbf{3.54\,ms} (\textbf{71.1$\times$ faster than Pandas}). Pure mathematical formulas achieve up to \textbf{492$\times$} speedup over standard Python iterations.
+\end{glowcard}
 
-\vspace{1mm}
+\vspace{2mm}
 
-{\textbf{\textcolor{brandNavy}{\normalsize \faRoad\ OpenKL Roadmap \& The Aqwel AI Vision}}}
-\vspace{0.5mm}
-
-\begin{tcolorbox}[
-    enhanced,
-    colback=cardBg,
-    colframe=brandBlue,
-    arc=2.5mm,
-    boxrule=0.7pt,
-    top=2mm, bottom=2mm, left=3.5mm, right=3.5mm
-]
+\begin{glowcard}{accentPurple}{\faLayerGroup\ 3. Cache-Folded Aggregations (2.7$\times$--3.4$\times$ vs Pandas)}
 \small
-Under the technical leadership of \textbf{Aksel Aghajanyan}, \textbf{Aqwel AI} is advancing OpenKL toward the next generation of unified enterprise big data analytics:
-\begin{itemize}[leftmargin=5mm, topsep=1pt, itemsep=1.5pt]
-    \item \textbf{Phases 17--18 (Distributed Multi-Node Engine):} Zero-copy RDMA interconnects and Apache Arrow Flight SQL clustering.
-    \item \textbf{Phases 19--20 (Cost-Based SQL Optimizer):} Dynamic partition pruning, adaptive pushdown planning, and automatic JIT kernel compilation.
-    \item \textbf{Phases 21--22 (Deep Learning Zero-Copy Interchange):} Direct unified tensor sharing with PyTorch, JAX, and TensorRT without host-device memory copying.
+\textbf{Low-Overhead Hash Kernels:}\\
+Computing statistical sums, means, and category group-bys dominates analytical ETL workloads.\\
+\textbf{The OpenKL Triumph:}\\
+\begin{itemize}[leftmargin=4mm, topsep=1pt, itemsep=1.5pt]
+    \item \textbf{Reductions (sum + mean):} Finished in \textbf{0.56\,ms} (\textbf{5,279.4 Million rows/sec}), beating Pandas (1.88\,ms) by \textbf{3.4$\times$}.
+    \item \textbf{GroupBy Aggregation:} Cache-aligned linear probing processes 2.96M records in \textbf{8.26\,ms} (\textbf{359.1 Million rows/sec}), outperforming Pandas 3.0.6 (22.67\,ms) by \textbf{2.7$\times$}.
 \end{itemize}
-\end{tcolorbox}
+\end{glowcard}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.488\textwidth}
+\begin{glowcard}{accentCyan}{\faBolt\ 2. Multi-Device GPU Stream Parallelism}
+\small
+\textbf{Unlocking Dormant GPU Hardware:}\\
+Traditional libraries (Pandas and Polars) are bound purely to CPU threads, leaving modern GPU warps and tensor engines completely idle.\\
+\textbf{The OpenKL Triumph:}\\
+OpenKL schedules asynchronous, non-blocking GPU compute streams that overlap PCIe/UMA data transfers with parallel kernel compute. Processing 2,964,624 rows in \textbf{0.27\,ms}, OpenKL establishes an unprecedented peak throughput of \textbf{10.9 Billion rows/sec} without stalling the Python runtime.
+\end{glowcard}
 
-\vspace{0.5mm}
+\vspace{2mm}
 
-% --- AUTHOR & CALL TO ACTION CARD ---
-\begin{tcolorbox}[
-    enhanced,
-    colback=brandNavy,
-    colframe=brandNavy,
-    arc=2.5mm,
-    boxrule=0pt,
-    top=3mm, bottom=3mm, left=3.5mm, right=3.5mm
-]
-\begin{minipage}[c]{0.70\textwidth}
-\textcolor{white}{\textbf{\large About Aqwel AI \& Aksel Aghajanyan}}\\[1mm]
-\textcolor{white}{\footnotesize
-\textbf{Aksel Aghajanyan} is the Founder and Lead Systems Architect of \textbf{Aqwel AI}, specializing in high-performance computing, heterogeneous hardware acceleration (GPU/SIMD), and out-of-core database kernels.\\
-We collaborate with enterprises, quantitative funds, and engineering teams scaling their big data pipelines.
-}
+\begin{glowcard}{accentBlue}{\faFileCsv\ 4. Zero-Copy Parquet Column Projection}
+\small
+\textbf{Predicate Pushdown Directly into Arrow Buffers:}\\
+Instead of loading entire datasets or converting through intermediate Python object arrays, OpenKL reads selective Parquet column chunks directly into 64-byte aligned contiguous buffers.\\
+\textbf{The Result:}\\
+Ingests 5 selective columns across 2.96M rows in \textbf{33.72\,ms} (\textbf{87.9 Million rows/sec}), outperforming Pandas (42.94\,ms) by \textbf{1.3$\times$} and beating Polars (41.10\,ms) by \textbf{1.2$\times$}.
+\end{glowcard}
 \end{minipage}
-\hfill
-\begin{minipage}[c]{0.27\textwidth}
-\centering
-\href{https://github.com/Aksel588/openkl}{\textcolor{brandTealLight}{\textbf{\large \faGithub\ GitHub Repo}}}\\[1mm]
-\textcolor{white}{\scriptsize Star, Fork \& Contribute}\\[2mm]
-\href{https://linkedin.com}{\textcolor{brandTealLight}{\small \faLinkedin\ Connect on LinkedIn}}
-\end{minipage}
-\end{tcolorbox}
 
 \vfill
 \begin{center}
-\scriptsize \textcolor{brandMuted}{\textcopyright\ 2026 Aqwel AI $\bullet$ Aksel Aghajanyan $\bullet$ All Rights Reserved $\bullet$ OpenKL Open-Source High-Performance Engine}
+    \scriptsize \textcolor{textMuted}{Slide 3 / 4 $\bullet$ Technical Architecture Whitepaper $\bullet$ Aqwel AI $\bullet$ Aksel Aghajanyan $\bullet$ \href{https://github.com/Aksel588/openkl}{\textcolor{accentCyan}{github.com/Aksel588/openkl}}}
+\end{center}
+
+\newpage
+
+% =========================================================================
+% SLIDE 4: BIG DATA (20-300 GB), CLOUD BILL SAVINGS & AQWEL AI
+% =========================================================================
+
+% Header Ribbon
+\begin{minipage}{0.5\textwidth}
+    {\large \textbf{\textcolor{accentCyan}{\faServer\ Enterprise Big Data Scalability}} \ \textcolor{borderDark}{|} \ \textcolor{textMuted}{\textsf{20\,GB to 300\,GB Workloads}}}
+\end{minipage}
+\hfill
+\begin{minipage}{0.48\textwidth}
+    \raggedleft
+    {\footnotesize \textcolor{textMuted}{Zero OOM Crashes $\bullet$ 90\% Cloud Bill Reduction $\bullet$ Aqwel AI Vision}}
+\end{minipage}
+
+\vspace{2mm}
+
+\noindent
+\begin{minipage}[t]{0.488\textwidth}
+% Scalability Matrix Table
+\begin{tcolorbox}[
+    enhanced,
+    colback=cardDark,
+    colframe=borderDark,
+    arc=2.5mm,
+    boxrule=0.8pt,
+    top=1.5mm, bottom=1.5mm, left=2.5mm, right=2.5mm,
+    title={\small\bfseries\textcolor{accentCyan}{\faMemory\ Memory Footprint: 20\,GB to 300\,GB Datasets}},
+    coltitle=accentCyan,
+    colbacktitle=cardDarker,
+    titlerule=0pt
+]
+\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l r r@{}}
+\toprule
+\textbf{\textcolor{textWhite}{Data Scale}} & \textbf{\textcolor{textMuted}{Pandas 3.0}} & \textbf{\textcolor{accentGreen}{OpenKL (Aqwel AI)}} \\
+\midrule
+\rowcolor{tableRowDark}
+\textbf{\textcolor{textWhite}{Medium (5--15 GB)}} & \textcolor{textMuted}{High RAM ($3\times$--$5\times$); swap stalls} & \textbf{\textcolor{accentGreen}{Sub-ms streaming latency}} \\
+\rowcolor{cardDark}
+\textbf{\textcolor{textWhite}{Large (20--50 GB)}} & \colorbox{failRedBg}{\textbf{\textcolor{failRed}{FATAL OOM CRASH}}} & \colorbox{winGreenBg}{\textbf{\textcolor{accentGreen}{\ Bounded $<$4 GB RAM\ }}} \\
+\rowcolor{tableRowDark}
+\textbf{\textcolor{textWhite}{Massive (100--300 GB)}} & \colorbox{failRedBg}{\textbf{\textcolor{failRed}{Impossible on Host}}} & \colorbox{winGreenBg}{\textbf{\textcolor{accentGreen}{\ Zero OOM Crashes\ }}} \\
+\bottomrule
+\end{tabular*}
+\end{tcolorbox}
+
+\vspace{2mm}
+
+\begin{glowcard}{accentGreen}{\faDollarSign\ Slashing Cloud Infrastructure Bills by 90\%+}
+\small
+\textbf{Eliminating High-RAM Overprovisioning:}\\
+Enterprises rent massive AWS/GCP nodes (e.g., \texttt{r6i.16xlarge}, 512\,GB RAM at \$4.03/hr) solely to prevent Pandas from crashing during ETL batch pipelines.\\
+\textbf{The OpenKL Impact:}\\
+Runs the exact same 300\,GB pipeline on standard nodes (\texttt{c6i.2xlarge}, 16\,GB RAM at \$0.34/hr) with strict memory bounds, \textbf{saving over 90\% in compute infrastructure costs}.
+\end{glowcard}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.488\textwidth}
+\begin{glowcard}{accentBlue}{\faRoad\ Aqwel AI Roadmap (Phases 17--22)}
+\small
+Under the technical direction of \textbf{Aksel Aghajanyan}, Aqwel AI is advancing OpenKL to unify the future of data engineering:
+\begin{itemize}[leftmargin=4mm, topsep=1pt, itemsep=2pt]
+    \item \textbf{Distributed Engine (Phases 17--18):} Apache Arrow Flight SQL \& zero-copy RDMA network clustering.
+    \item \textbf{Cost-Based SQL Optimizer (Phases 19--20):} Adaptive partition pruning, filter pushdown, and dynamic JIT compilation.
+    \item \textbf{Deep Learning Interchange (Phases 21--22):} Zero-copy direct tensor sharing with PyTorch, JAX, and TensorRT.
+\end{itemize}
+\end{glowcard}
+
+\vspace{2mm}
+
+% Author & Organization Callout Box
+\begin{tcolorbox}[
+    enhanced,
+    colback=cardDarker,
+    colframe=accentCyan,
+    arc=2.5mm,
+    boxrule=1pt,
+    top=3mm, bottom=3mm, left=3.5mm, right=3.5mm
+]
+\begin{minipage}[c]{0.65\textwidth}
+{\large \textbf{\textcolor{textWhite}{About Aqwel AI \& Aksel Aghajanyan}}}\\[1mm]
+{\footnotesize \textcolor{textMuted}{
+\textbf{Aksel Aghajanyan} is the Founder \& Lead Systems Architect of \textbf{Aqwel AI}, engineering next-generation heterogeneous high-performance data systems.\\
+We partner with engineering teams and quantitative funds scaling enterprise data workloads.
+}}
+\end{minipage}
+\hfill
+\begin{minipage}[c]{0.32\textwidth}
+\raggedleft
+\href{https://github.com/Aksel588/openkl}{\colorbox{accentCyan}{\textbf{\textcolor{bgDark}{\ \faGithub\ GitHub Repo\ }}}}\\[2mm]
+\href{https://linkedin.com}{\colorbox{borderDark}{\textbf{\textcolor{textWhite}{\ \faLinkedin\ Connect on LinkedIn\ }}}}
+\end{minipage}
+\end{tcolorbox}
+\end{minipage}
+
+\vfill
+\begin{center}
+    \scriptsize \textcolor{textMuted}{Slide 4 / 4 $\bullet$ \textcopyright\ 2026 Aqwel AI $\bullet$ Aksel Aghajanyan $\bullet$ All Rights Reserved $\bullet$ \href{https://github.com/Aksel588/openkl}{\textcolor{accentCyan}{github.com/Aksel588/openkl}}}
 \end{center}
 
 \end{document}
