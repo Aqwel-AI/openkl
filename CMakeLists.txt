@@ -24,6 +24,17 @@ if(APPLE)
     message(STATUS "[OpenKL] Apple Silicon / macOS detected. Enabling Metal acceleration.")
 endif()
 
+# Check for NVIDIA CUDA compiler
+include(CheckLanguage)
+check_language(CUDA)
+if(CMAKE_CUDA_COMPILER)
+    enable_language(CUDA)
+    set(OPENKL_ENABLE_CUDA ON)
+    message(STATUS "[OpenKL] NVIDIA CUDA compiler detected: ${CMAKE_CUDA_COMPILER}. Enabling CUDA acceleration.")
+else()
+    message(STATUS "[OpenKL] NVIDIA CUDA compiler (nvcc) not detected. CUDA acceleration disabled on this host.")
+endif()
+
 # ==============================================================================
 # Core Library Sources
 # ==============================================================================
@@ -31,8 +42,17 @@ set(OPENKL_CORE_SOURCES
     src/core/buffer.cpp
     src/core/column.cpp
     src/core/cpu_engine.cpp
+    src/core/csv_io.cpp
     src/core/engine.cpp
+    src/core/relational.cpp
+    src/core/string_engine.cpp
     src/core/table.cpp
+    src/core/window.cpp
+    src/core/spill.cpp
+    src/core/temporal.cpp
+    src/core/jit.cpp
+    src/core/lakehouse.cpp
+    src/core/multi_gpu.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS
@@ -43,6 +63,10 @@ if(OPENKL_ENABLE_METAL)
     list(APPEND OPENKL_CORE_SOURCES src/metal/metal_engine.mm)
     find_library(METAL_FRAMEWORK Metal REQUIRED)
     find_library(FOUNDATION_FRAMEWORK Foundation REQUIRED)
+endif()
+
+if(OPENKL_ENABLE_CUDA)
+    list(APPEND OPENKL_CORE_SOURCES src/cuda/cuda_engine.cu)
 endif()
 
 add_library(openkl_core STATIC ${OPENKL_CORE_SOURCES})
@@ -57,6 +81,12 @@ endif()
 
 if(OPENKL_ENABLE_CUDA)
     target_compile_definitions(openkl_core PUBLIC OPENKL_ENABLE_CUDA)
+    find_package(CUDAToolkit REQUIRED)
+    target_link_libraries(openkl_core PUBLIC CUDA::cudart)
+    set_target_properties(openkl_core PROPERTIES
+        CUDA_STANDARD 17
+        CUDA_STANDARD_REQUIRED ON
+    )
 endif()
 
 # ==============================================================================

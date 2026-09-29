@@ -38,11 +38,17 @@ public:
     // Tabular filtering across all columns
     std::shared_ptr<Table> filter(const Column& mask) const;
 
+    // Slice table along row dimension
+    std::shared_ptr<Table> slice(size_t offset, size_t length) const;
+
     // Formatting
     std::string to_string(size_t max_rows = 10) const;
 
     // Factory method
     static std::shared_ptr<Table> create(std::vector<std::shared_ptr<Column>> columns = {});
+
+    // Concatenate multiple tables along the row dimension
+    static std::shared_ptr<Table> concat(const std::vector<std::shared_ptr<Table>>& tables);
 
 private:
     void rebuild_index();

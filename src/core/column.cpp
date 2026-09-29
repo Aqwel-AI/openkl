@@ -12,13 +12,116 @@ Column::Column(DataType type,
     : type_(type),
       length_(length),
       data_buffer_(std::move(data_buffer)),
+      offsets_buffer_(nullptr),
       null_bitmap_(std::move(null_bitmap)),
       name_(std::move(name)) {}
+
+Column::Column(DataType type,
+               size_t length,
+               std::shared_ptr<Buffer> data_buffer,
+               std::shared_ptr<Buffer> offsets_buffer,
+               std::shared_ptr<Buffer> null_bitmap,
+               std::string name)
+    : type_(type),
+      length_(length),
+      data_buffer_(std::move(data_buffer)),
+      offsets_buffer_(std::move(offsets_buffer)),
+      null_bitmap_(std::move(null_bitmap)),
+      name_(std::move(name)) {}
+
+std::string_view Column::get_string(size_t index) const {
+    if (index >= length_ || !data_buffer_) return {};
+    if (type_ == DataType::String) {
+        if (!offsets_buffer_) return {};
+        const int32_t* offs = offsets();
+        int32_t start = offs[index];
+        int32_t end = offs[index + 1];
+        const char* bytes = reinterpret_cast<const char*>(data_buffer_->data());
+        return std::string_view(bytes + start, end - start);
+    } else if (type_ == DataType::Categorical) {
+        int32_t code = reinterpret_cast<const int32_t*>(data_buffer_->data())[index];
+        if (code >= 0 && static_cast<size_t>(code) < categories_.size()) {
+            return std::string_view(categories_[code]);
+        }
+    }
+    return {};
+}
+
+std::shared_ptr<Column> Column::from_strings(const std::vector<std::string>& strings,
+                                            DeviceType device,
+                                            const std::string& name) {
+    size_t length = strings.size();
+    size_t total_bytes = 0;
+    for (const auto& s : strings) {
+        total_bytes += s.size();
+    }
+
+    auto offsets_buf = Buffer::create((length + 1) * sizeof(int32_t), device);
+    int32_t* offs = offsets_buf->as<int32_t>();
+
+    auto data_buf = Buffer::create(std::max(total_bytes, size_t(1)), device);
+    char* dst = reinterpret_cast<char*>(data_buf->data());
+
+    int32_t current_offset = 0;
+    offs[0] = 0;
+    for (size_t i = 0; i < length; ++i) {
+        const auto& s = strings[i];
+        if (!s.empty()) {
+            std::memcpy(dst + current_offset, s.data(), s.size());
+        }
+        current_offset += static_cast<int32_t>(s.size());
+        offs[i + 1] = current_offset;
+    }
+
+    return std::make_shared<Column>(DataType::String, length, std::move(data_buf), std::move(offsets_buf), nullptr, name);
+}
+
+std::shared_ptr<Column> Column::from_categorical(const std::vector<std::string>& strings,
+                                                DeviceType device,
+                                                const std::string& name) {
+    size_t length = strings.size();
+    std::unordered_map<std::string, int32_t> cat_map;
+    std::vector<std::string> cats;
+    std::vector<int32_t> codes(length);
+
+    for (size_t i = 0; i < length; ++i) {
+        const auto& s = strings[i];
+        auto it = cat_map.find(s);
+        if (it == cat_map.end()) {
+            int32_t code = static_cast<int32_t>(cats.size());
+            cat_map[s] = code;
+            cats.push_back(s);
+            codes[i] = code;
+        } else {
+            codes[i] = it->second;
+        }
+    }
+
+    auto col = from_vector(codes, device, name);
+    auto cat_col = std::make_shared<Column>(DataType::Categorical, length, col->buffer(), nullptr, name);
+    cat_col->set_categories(std::move(cats));
+    return cat_col;
+}
+
+std::vector<std::string> Column::to_string_vector() const {
+    std::vector<std::string> res;
+    res.reserve(length_);
+    for (size_t i = 0; i < length_; ++i) {
+        res.emplace_back(get_string(i));
+    }
+    return res;
+}
 
 std::shared_ptr<Column> Column::create(DataType type,
                                       size_t length,
                                       DeviceType device,
                                       const std::string& name) {
+    if (type == DataType::String) {
+        auto offsets_buf = Buffer::create((length + 1) * sizeof(int32_t), device);
+        std::memset(offsets_buf->data(), 0, (length + 1) * sizeof(int32_t));
+        auto data_buf = Buffer::create(1, device);
+        return std::make_shared<Column>(type, length, std::move(data_buf), std::move(offsets_buf), nullptr, name);
+    }
     size_t byte_size = length * data_type_size(type);
     auto buf = Buffer::create(byte_size, device);
     return std::make_shared<Column>(type, length, std::move(buf), nullptr, name);
@@ -94,6 +197,15 @@ std::string Column::to_string(size_t max_rows) const {
             case DataType::Bool:
                 ss << (reinterpret_cast<const uint8_t*>(data_buffer_->data())[idx] ? "true" : "false");
                 break;
+            case DataType::String:
+                ss << "\"" << get_string(idx) << "\"";
+                break;
+            case DataType::Categorical:
+                ss << "'" << get_string(idx) << "'";
+                break;
+            case DataType::Timestamp:
+                ss << reinterpret_cast<const int64_t*>(data_buffer_->data())[idx];
+                break;
         }
     };
 
@@ -116,3 +228,4 @@ std::string Column::to_string(size_t max_rows) const {
 }
 
 } // namespace openkl
+

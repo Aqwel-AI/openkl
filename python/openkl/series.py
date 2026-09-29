@@ -21,16 +21,33 @@ def _parse_device(dev_str):
 class Series:
     """
     OpenKL hardware-accelerated 1D columnar Series.
-    Designed for fast analytics on Apple Silicon (Metal) and multi-core CPUs.
+    Designed for high-throughput analytics on Apple Silicon (Metal) and multi-core CPUs.
     """
-    def __init__(self, data, name=None, device="auto"):
+    def __init__(self, data, name=None, dtype=None, device="auto"):
         self._name = name or ""
         dev = _parse_device(device)
 
         if isinstance(data, _openkl.Column):
             self._col = data
             if name:
-                self._col.set_name(name)
+                self._col.set_name(str(name))
+        elif dtype in ("category", "categorical"):
+            str_list = [str(x) for x in data]
+            self._col = _openkl.Column.from_categorical(str_list, dev, str(self._name))
+        elif dtype in ("timestamp", "timestamp[ns]", "datetime", "datetime64"):
+            from .temporal import to_datetime
+            ts_s = to_datetime(data)
+            self._col = ts_s._col
+            if name:
+                self._col.set_name(str(name))
+        elif isinstance(data, (list, tuple)) and len(data) > 0 and all(isinstance(x, str) for x in data):
+            self._col = _openkl.Column.from_strings(list(data), dev, str(self._name))
+        elif isinstance(data, np.ndarray) and data.dtype.kind in ('U', 'S', 'O'):
+            self._col = _openkl.Column.from_strings([str(x) for x in data], dev, str(self._name))
+        elif isinstance(data, np.ndarray) and np.issubdtype(data.dtype, np.datetime64):
+            arr_ns = np.ascontiguousarray(data.astype("datetime64[ns]").view("int64"))
+            col_int = _openkl.Column.from_numpy(arr_ns, dev, str(self._name))
+            self._col = _openkl.to_timestamp_column(col_int)
         else:
             if not isinstance(data, np.ndarray):
                 # Default floating-point lists to float32 for maximum GPU throughput
@@ -43,7 +60,19 @@ class Series:
             if not data.flags['C_CONTIGUOUS']:
                 data = np.ascontiguousarray(data)
 
-            self._col = _openkl.Column.from_numpy(data, dev, self._name)
+            self._col = _openkl.Column.from_numpy(data, dev, str(self._name))
+
+    @property
+    def str(self):
+        """Vectorized string accessor for OpenKL Series."""
+        return StringAccessor(self)
+
+    @property
+    def dt(self):
+        """Vectorized temporal accessor for OpenKL Series."""
+        from .temporal import DatetimeProperties
+        return DatetimeProperties(self)
+
 
     @property
     def name(self):
@@ -51,6 +80,7 @@ class Series:
 
     @name.setter
     def name(self, val):
+        self._name = str(val)
         self._col.set_name(str(val))
 
     @property
@@ -64,6 +94,10 @@ class Series:
     def __len__(self):
         return self._col.size()
 
+    # =========================================================================
+    # Reductions & Statistics
+    # =========================================================================
+
     def sum(self, device="auto"):
         """Calculate the sum of elements, accelerated via Metal or CPU SIMD."""
         dev = _parse_device(device)
@@ -74,11 +108,112 @@ class Series:
         dev = _parse_device(device)
         return _openkl.mean(self._col, dev)
 
+    def min(self, device="auto"):
+        """Calculate the minimum element, accelerated via Metal or CPU SIMD."""
+        dev = _parse_device(device)
+        return _openkl.min(self._col, dev)
+
+    def max(self, device="auto"):
+        """Calculate the maximum element, accelerated via Metal or CPU SIMD."""
+        dev = _parse_device(device)
+        return _openkl.max(self._col, dev)
+
+    def var(self, ddof=1, device="auto"):
+        """Calculate variance with degrees of freedom (default ddof=1)."""
+        dev = _parse_device(device)
+        return _openkl.var(self._col, int(ddof), dev)
+
+    def std(self, ddof=1, device="auto"):
+        """Calculate standard deviation with degrees of freedom (default ddof=1)."""
+        dev = _parse_device(device)
+        return _openkl.std(self._col, int(ddof), dev)
+
+    # =========================================================================
+    # Unary Math Functions
+    # =========================================================================
+
+    def abs(self, device="auto"):
+        """Element-wise absolute value."""
+        dev = _parse_device(device)
+        return Series(_openkl.abs(self._col, dev), name=self.name)
+
+    def sqrt(self, device="auto"):
+        """Element-wise square root."""
+        dev = _parse_device(device)
+        return Series(_openkl.sqrt(self._col, dev), name=self.name)
+
+    def exp(self, device="auto"):
+        """Element-wise exponential e^x."""
+        dev = _parse_device(device)
+        return Series(_openkl.exp(self._col, dev), name=self.name)
+
+    def log(self, device="auto"):
+        """Element-wise natural logarithm ln(x)."""
+        dev = _parse_device(device)
+        return Series(_openkl.log(self._col, dev), name=self.name)
+
+    # =========================================================================
+    # Cumulative Operations
+    # =========================================================================
+
+    def cumsum(self, device="auto"):
+        """Cumulative sum over elements."""
+        return Series(_openkl.cum_sum(self._col), name=self.name, device=self.device)
+
+    def cumprod(self):
+        """Cumulative product over elements."""
+        return Series(_openkl.cum_prod(self._col), name=self.name, device=self.device)
+
+    def cummin(self):
+        """Cumulative minimum over elements."""
+        return Series(_openkl.cum_min(self._col), name=self.name, device=self.device)
+
+    def cummax(self):
+        """Cumulative maximum over elements."""
+        return Series(_openkl.cum_max(self._col), name=self.name, device=self.device)
+
+    # =========================================================================
+    # Window & Analytical Functions
+    # =========================================================================
+
+    def shift(self, periods=1, fill_value=None):
+        """Shift elements by desired number of periods with optional fill_value."""
+        fill = float("nan") if fill_value is None else float(fill_value)
+        return Series(_openkl.shift(self._col, int(periods), fill), name=self.name, device=self.device)
+
+    def diff(self, periods=1):
+        """First discrete difference of elements: x[i] - x[i - periods]."""
+        return Series(_openkl.diff(self._col, int(periods)), name=self.name, device=self.device)
+
+    def pct_change(self, periods=1):
+        """Percentage change between current and a prior element: (x[i] - x[i-periods]) / x[i-periods]."""
+        return Series(_openkl.pct_change(self._col, int(periods)), name=self.name, device=self.device)
+
+    def rank(self, method="average", ascending=True):
+        """Compute numerical data ranks with tie-breaking strategy."""
+        method_map = {
+            "average": _openkl.RankMethod.Average,
+            "min": _openkl.RankMethod.Min,
+            "max": _openkl.RankMethod.Max,
+            "dense": _openkl.RankMethod.Dense,
+            "first": _openkl.RankMethod.First
+        }
+        m = method_map.get(str(method).lower(), _openkl.RankMethod.Average)
+        return Series(_openkl.rank(self._col, m, bool(ascending)), name=self.name, device=self.device)
+
+    def rolling(self, window, min_periods=None):
+        """Provide rolling window calculations over sliding observations."""
+        return Rolling(self, window, min_periods)
+
+    # =========================================================================
+    # Arithmetic Operator Overloads (+, -, *, /, %, **)
+    # =========================================================================
+
     def __add__(self, other):
         if isinstance(other, Series):
             res_col = _openkl.add(self._col, other._col, _openkl.DeviceType.Auto)
             return Series(res_col, name=self.name)
-        elif isinstance(other, (int, float)):
+        elif isinstance(other, (int, float, np.number)):
             res_col = _openkl.add_scalar(self._col, float(other), _openkl.DeviceType.Auto)
             return Series(res_col, name=self.name)
         return NotImplemented
@@ -86,11 +221,185 @@ class Series:
     def __radd__(self, other):
         return self.__add__(other)
 
-    def __gt__(self, threshold):
-        if isinstance(threshold, (int, float)):
-            mask_col = _openkl.greater_than(self._col, float(threshold), _openkl.DeviceType.Auto)
-            return Series(mask_col, name=f"{self.name}_gt")
+    def __sub__(self, other):
+        if isinstance(other, Series):
+            res_col = _openkl.subtract(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        elif isinstance(other, (int, float, np.number)):
+            res_col = _openkl.subtract_scalar(self._col, float(other), _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
         return NotImplemented
+
+    def __rsub__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            res_col = _openkl.rsubtract_scalar(self._col, float(other), _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        return NotImplemented
+
+    def __mul__(self, other):
+        if isinstance(other, Series):
+            res_col = _openkl.multiply(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        elif isinstance(other, (int, float, np.number)):
+            res_col = _openkl.multiply_scalar(self._col, float(other), _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        return NotImplemented
+
+    def __rmul__(self, other):
+        return self.__mul__(other)
+
+    def __truediv__(self, other):
+        if isinstance(other, Series):
+            res_col = _openkl.divide(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        elif isinstance(other, (int, float, np.number)):
+            res_col = _openkl.divide_scalar(self._col, float(other), _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        return NotImplemented
+
+    def __rtruediv__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            res_col = _openkl.rdivide_scalar(self._col, float(other), _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        return NotImplemented
+
+    def __mod__(self, other):
+        if isinstance(other, Series):
+            res_col = _openkl.modulo(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        elif isinstance(other, (int, float, np.number)):
+            res_col = _openkl.modulo_scalar(self._col, float(other), _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        return NotImplemented
+
+    def __rmod__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            # c % a: construct Series for c
+            other_s = Series(np.full(len(self), float(other), dtype=np.float32), device=self.device)
+            return other_s.__mod__(self)
+        return NotImplemented
+
+    def __pow__(self, other):
+        if isinstance(other, Series):
+            res_col = _openkl.power(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        elif isinstance(other, (int, float, np.number)):
+            res_col = _openkl.power_scalar(self._col, float(other), _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        return NotImplemented
+
+    def __rpow__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            res_col = _openkl.rpower_scalar(self._col, float(other), _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        return NotImplemented
+
+    def __neg__(self):
+        res_col = _openkl.multiply_scalar(self._col, -1.0, _openkl.DeviceType.Auto)
+        return Series(res_col, name=self.name)
+
+    def __pos__(self):
+        return self
+
+    # =========================================================================
+    # Comparison Operators (>, >=, <, <=, ==, !=)
+    # =========================================================================
+
+    def __gt__(self, other):
+        if isinstance(other, Series):
+            res = _openkl.greater_than(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_gt")
+        elif isinstance(other, (int, float, np.number)):
+            res = _openkl.greater_than(self._col, float(other), _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_gt")
+        return NotImplemented
+
+    def __ge__(self, other):
+        if isinstance(other, Series):
+            res = _openkl.greater_equal(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_ge")
+        elif isinstance(other, (int, float, np.number)):
+            res = _openkl.greater_equal(self._col, float(other), _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_ge")
+        return NotImplemented
+
+    def __lt__(self, other):
+        if isinstance(other, Series):
+            res = _openkl.less_than(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_lt")
+        elif isinstance(other, (int, float, np.number)):
+            res = _openkl.less_than(self._col, float(other), _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_lt")
+        return NotImplemented
+
+    def __le__(self, other):
+        if isinstance(other, Series):
+            res = _openkl.less_equal(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_le")
+        elif isinstance(other, (int, float, np.number)):
+            res = _openkl.less_equal(self._col, float(other), _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_le")
+        return NotImplemented
+
+    def __eq__(self, other):
+        if isinstance(other, Series):
+            if self._col.type() in (_openkl.DataType.String, _openkl.DataType.Categorical):
+                mask = [1 if self._col.get_string(i) == other._col.get_string(i) else 0 for i in range(len(self))]
+                return Series(mask, name=f"{self.name}_eq", device=self.device)
+            res = _openkl.equal(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_eq")
+        elif isinstance(other, (int, float, np.number)):
+            res = _openkl.equal(self._col, float(other), _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_eq")
+        elif isinstance(other, str):
+            mask = [1 if self._col.get_string(i) == other else 0 for i in range(len(self))]
+            return Series(mask, name=f"{self.name}_eq", device=self.device)
+        return NotImplemented
+
+    def __ne__(self, other):
+        if isinstance(other, Series):
+            if self._col.type() in (_openkl.DataType.String, _openkl.DataType.Categorical):
+                mask = [1 if self._col.get_string(i) != other._col.get_string(i) else 0 for i in range(len(self))]
+                return Series(mask, name=f"{self.name}_ne", device=self.device)
+            res = _openkl.not_equal(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_ne")
+        elif isinstance(other, (int, float, np.number)):
+            res = _openkl.not_equal(self._col, float(other), _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_ne")
+        elif isinstance(other, str):
+            mask = [1 if self._col.get_string(i) != other else 0 for i in range(len(self))]
+            return Series(mask, name=f"{self.name}_ne", device=self.device)
+        return NotImplemented
+
+    # =========================================================================
+    # Compound Boolean & Bitwise Operators (&, |, ^, ~)
+    # =========================================================================
+
+    def __and__(self, other):
+        if isinstance(other, Series):
+            res = _openkl.bitwise_and(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"({self.name} & {other.name})")
+        return NotImplemented
+
+    def __or__(self, other):
+        if isinstance(other, Series):
+            res = _openkl.bitwise_or(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"({self.name} | {other.name})")
+        return NotImplemented
+
+    def __xor__(self, other):
+        if isinstance(other, Series):
+            res = _openkl.bitwise_xor(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"({self.name} ^ {other.name})")
+        return NotImplemented
+
+    def __invert__(self):
+        res = _openkl.bitwise_not(self._col, _openkl.DeviceType.Auto)
+        return Series(res, name=f"(~{self.name})")
+
+    # =========================================================================
+    # Filtering & Indexing
+    # =========================================================================
 
     def filter(self, mask):
         """Filter rows according to a boolean mask Series."""
@@ -102,7 +411,76 @@ class Series:
     def __getitem__(self, key):
         if isinstance(key, Series):
             return self.filter(key)
-        raise NotImplementedError("Arbitrary indexing not yet implemented")
+        elif isinstance(key, (int, np.integer)):
+            idx = int(key)
+            if idx < 0:
+                idx += len(self)
+            if idx < 0 or idx >= len(self):
+                raise IndexError(f"Index {key} out of bounds for Series with length {len(self)}")
+            return self.to_numpy()[idx]
+        elif isinstance(key, slice):
+            sliced_arr = self.to_numpy()[key]
+            return Series(sliced_arr, name=self.name, device=self.device)
+        raise NotImplementedError(f"Indexing with type {type(key)} not supported")
+
+    # =========================================================================
+    # Relational & Sorting Operations
+    # =========================================================================
+
+    def argsort(self, ascending=True):
+        """Return the indices that would sort this Series."""
+        return np.array(_openkl.argsort(self._col, bool(ascending)), dtype=np.uint64)
+
+    def sort_values(self, ascending=True):
+        """Sort Series by values."""
+        sorted_col = _openkl.sort(self._col, bool(ascending))
+        return Series(sorted_col, name=self.name, device=self.device)
+
+    def take(self, indices):
+        """Gather values at specified index positions."""
+        idx_arr = np.ascontiguousarray(indices, dtype=np.uint64)
+        gathered = _openkl.take(self._col, idx_arr)
+        return Series(gathered, name=self.name, device=self.device)
+
+    # =========================================================================
+    # JIT UDF Compilation & Transforms
+    # =========================================================================
+
+    def apply(self, func_or_expr, engine="auto", out_dtype="float64", fastmath=True, parallel=True):
+        """Apply a custom scalar function or MSL expression with hardware JIT acceleration.
+
+        Parameters
+        ----------
+        func_or_expr : callable or str
+            Python function/lambda or Metal Shading Language (MSL) expression.
+        engine : str, default 'auto'
+            'auto' (attempts Metal GPU, falls back to Numba CPU JIT, then C++),
+            'metal' (Apple Metal GPU JIT runtime shader compiler),
+            'numba' (Numba/LLVM multi-core parallel JIT),
+            'cpu' (vectorized CPU fallback).
+        out_dtype : str, default 'float64'
+            Result dtype ('float64' or 'float32').
+        """
+        from .jit import apply_series_udf
+        return apply_series_udf(self, func_or_expr, engine=engine, out_dtype=out_dtype, fastmath=fastmath, parallel=parallel)
+
+    def map(self, func_or_expr, engine="auto", out_dtype="float64"):
+        """Map values using a custom function or MSL expression."""
+        return self.apply(func_or_expr, engine=engine, out_dtype=out_dtype)
+
+    def multi_gpu_sum(self, num_devices: int = 0) -> float:
+        """Perform multi-stream parallel reduction across available hardware devices."""
+        from .multi_gpu import multi_gpu_sum
+        return multi_gpu_sum(self, num_devices=num_devices)
+
+    def multi_gpu_add(self, other, num_devices: int = 0):
+        """Perform multi-stream parallel addition across available hardware devices."""
+        from .multi_gpu import multi_gpu_add
+        return multi_gpu_add(self, other, num_devices=num_devices)
+
+    # =========================================================================
+    # Conversion & Representation
+    # =========================================================================
 
     def to_numpy(self):
         """Return as a NumPy array."""
@@ -114,3 +492,73 @@ class Series:
 
     def __repr__(self):
         return self._col.to_string(10)
+
+class StringAccessor:
+    """Vectorized string methods for OpenKL Series."""
+    def __init__(self, series):
+        self._s = series
+
+    def len(self):
+        """Compute the length of each string."""
+        return Series(_openkl.str_len(self._s._col), name=f"{self._s.name}_len", device=self._s.device)
+
+    def contains(self, pat):
+        """Check whether each string contains pattern."""
+        return Series(_openkl.str_contains(self._s._col, str(pat)), name=f"{self._s.name}_contains", device=self._s.device)
+
+    def startswith(self, prefix):
+        """Check whether each string starts with prefix."""
+        return Series(_openkl.str_startswith(self._s._col, str(prefix)), name=f"{self._s.name}_startswith", device=self._s.device)
+
+    def endswith(self, suffix):
+        """Check whether each string ends with suffix."""
+        return Series(_openkl.str_endswith(self._s._col, str(suffix)), name=f"{self._s.name}_endswith", device=self._s.device)
+
+    def lower(self):
+        """Convert each string to lowercase."""
+        return Series(_openkl.str_lower(self._s._col), name=self._s.name, device=self._s.device)
+
+    def upper(self):
+        """Convert each string to uppercase."""
+        return Series(_openkl.str_upper(self._s._col), name=self._s.name, device=self._s.device)
+
+    def replace(self, from_str, to_str):
+        """Replace occurrences of substring with target string."""
+        return Series(_openkl.str_replace(self._s._col, str(from_str), str(to_str)), name=self._s.name, device=self._s.device)
+
+class Rolling:
+    """Sliding window calculation over Series."""
+    def __init__(self, series, window, min_periods=None):
+        self._s = series
+        self._window = int(window)
+        self._min_periods = int(min_periods) if min_periods is not None else 0
+
+    def mean(self):
+        col = _openkl.rolling_mean(self._s._col, self._window, self._min_periods)
+        return Series(col, name=self._s.name, device=self._s.device)
+
+    def sum(self):
+        col = _openkl.rolling_sum(self._s._col, self._window, self._min_periods)
+        return Series(col, name=self._s.name, device=self._s.device)
+
+    def min(self):
+        col = _openkl.rolling_min(self._s._col, self._window, self._min_periods)
+        return Series(col, name=self._s.name, device=self._s.device)
+
+    def max(self):
+        col = _openkl.rolling_max(self._s._col, self._window, self._min_periods)
+        return Series(col, name=self._s.name, device=self._s.device)
+
+    def std(self, ddof=1):
+        col = _openkl.rolling_std(self._s._col, self._window, self._min_periods, int(ddof))
+        return Series(col, name=self._s.name, device=self._s.device)
+
+    def var(self, ddof=1):
+        col = _openkl.rolling_var(self._s._col, self._window, self._min_periods, int(ddof))
+        return Series(col, name=self._s.name, device=self._s.device)
+
+def Categorical(values, name=None, device="auto"):
+    """Construct an OpenKL Categorical Series with dictionary encoding."""
+    return Series(values, name=name, dtype="category", device=device)
+
+

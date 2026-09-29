@@ -16,6 +16,13 @@ public:
            std::shared_ptr<Buffer> null_bitmap = nullptr,
            std::string name = "");
 
+    Column(DataType type,
+           size_t length,
+           std::shared_ptr<Buffer> data_buffer,
+           std::shared_ptr<Buffer> offsets_buffer,
+           std::shared_ptr<Buffer> null_bitmap,
+           std::string name);
+
     ~Column() = default;
 
     size_t size() const noexcept { return length_; }
@@ -27,8 +34,28 @@ public:
     void set_name(const std::string& name) { name_ = name; }
 
     std::shared_ptr<Buffer> buffer() const noexcept { return data_buffer_; }
+    std::shared_ptr<Buffer> offsets_buffer() const noexcept { return offsets_buffer_; }
     std::shared_ptr<Buffer> null_bitmap() const noexcept { return null_bitmap_; }
     bool has_nulls() const noexcept { return null_bitmap_ != nullptr; }
+
+    bool is_string() const noexcept { return type_ == DataType::String; }
+    bool is_categorical() const noexcept { return type_ == DataType::Categorical; }
+
+    // String layout accessors (Arrow format: contiguous UTF-8 bytes + int32 offsets)
+    const int32_t* offsets() const noexcept {
+        return offsets_buffer_ ? offsets_buffer_->as<int32_t>() : nullptr;
+    }
+    int32_t* offsets() noexcept {
+        return offsets_buffer_ ? offsets_buffer_->as<int32_t>() : nullptr;
+    }
+    const uint8_t* raw_bytes() const noexcept {
+        return data_buffer_ ? data_buffer_->as<uint8_t>() : nullptr;
+    }
+    std::string_view get_string(size_t index) const;
+
+    // Categorical metadata
+    const std::vector<std::string>& categories() const noexcept { return categories_; }
+    void set_categories(std::vector<std::string> cats) { categories_ = std::move(cats); }
 
     template<typename T>
     T* data() noexcept {
@@ -51,14 +78,26 @@ public:
                                                DeviceType device = DeviceType::CPU,
                                                const std::string& name = "");
 
+    static std::shared_ptr<Column> from_strings(const std::vector<std::string>& strings,
+                                                DeviceType device = DeviceType::CPU,
+                                                const std::string& name = "");
+
+    static std::shared_ptr<Column> from_categorical(const std::vector<std::string>& strings,
+                                                    DeviceType device = DeviceType::CPU,
+                                                    const std::string& name = "");
+
+    std::vector<std::string> to_string_vector() const;
+
     std::string to_string(size_t max_rows = 10) const;
 
 private:
     DataType type_;
     size_t length_;
     std::shared_ptr<Buffer> data_buffer_;
+    std::shared_ptr<Buffer> offsets_buffer_;
     std::shared_ptr<Buffer> null_bitmap_;
     std::string name_;
+    std::vector<std::string> categories_; // for DataType::Categorical
 };
 
 } // namespace openkl

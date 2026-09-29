@@ -14,13 +14,15 @@ static std::shared_ptr<Column> column_from_numpy(py::buffer b, DeviceType device
     }
 
     DataType dt;
-    if (info.format == py::format_descriptor<float>::format()) {
+    if (info.format.find("M8") != std::string::npos || info.format == "M" || info.format.find("datetime64") != std::string::npos) {
+        dt = DataType::Timestamp;
+    } else if (info.format == py::format_descriptor<float>::format() || info.format == "f") {
         dt = DataType::Float32;
-    } else if (info.format == py::format_descriptor<double>::format()) {
+    } else if (info.format == py::format_descriptor<double>::format() || info.format == "d") {
         dt = DataType::Float64;
-    } else if (info.format == py::format_descriptor<int32_t>::format() || info.format == "i" || info.format == "l") {
+    } else if (info.itemsize == 4 && (info.format == "i" || info.format == "l" || info.format == py::format_descriptor<int32_t>::format())) {
         dt = DataType::Int32;
-    } else if (info.format == py::format_descriptor<int64_t>::format() || info.format == "q") {
+    } else if (info.itemsize == 8 && (info.format == "q" || info.format == "l" || info.format == py::format_descriptor<int64_t>::format())) {
         dt = DataType::Int64;
     } else if (info.format == py::format_descriptor<uint8_t>::format() || info.format == "B") {
         dt = DataType::UInt8;
@@ -37,6 +39,27 @@ static std::shared_ptr<Column> column_from_numpy(py::buffer b, DeviceType device
 }
 
 static py::array column_to_numpy(const Column& col) {
+    if (col.type() == DataType::String || col.type() == DataType::Categorical) {
+        py::list l;
+        for (size_t i = 0; i < col.size(); ++i) {
+            l.append(std::string(col.get_string(i)));
+        }
+        py::object np = py::module_::import("numpy");
+        return np.attr("array")(l, py::arg("dtype") = "object");
+    }
+
+    if (col.type() == DataType::Timestamp) {
+        py::object np = py::module_::import("numpy");
+        const void* ptr = col.buffer() ? col.buffer()->data() : nullptr;
+        py::array raw = py::array(
+            py::dtype(py::format_descriptor<int64_t>::format()),
+            {col.size()},
+            {sizeof(int64_t)},
+            ptr
+        );
+        return raw.attr("view")(np.attr("dtype")("datetime64[ns]"));
+    }
+
     std::string format;
     size_t itemsize = data_type_size(col.type());
     switch (col.type()) {
@@ -46,6 +69,7 @@ static py::array column_to_numpy(const Column& col) {
         case DataType::Int64:   format = py::format_descriptor<int64_t>::format(); break;
         case DataType::UInt8:   format = py::format_descriptor<uint8_t>::format(); break;
         case DataType::Bool:    format = py::format_descriptor<bool>::format(); break;
+        default: break;
     }
 
     const void* ptr = col.buffer() ? col.buffer()->data() : nullptr;
@@ -83,6 +107,11 @@ static py::list column_to_list(const Column& col) {
             for (size_t i = 0; i < n; ++i) l.append(p[i]);
             break;
         }
+        case DataType::Timestamp: {
+            const int64_t* p = col.data<int64_t>();
+            for (size_t i = 0; i < n; ++i) l.append(temporal::format_iso8601(p[i], false));
+            break;
+        }
         case DataType::UInt8: {
             const uint8_t* p = col.data<uint8_t>();
             for (size_t i = 0; i < n; ++i) l.append(p[i]);
@@ -91,6 +120,11 @@ static py::list column_to_list(const Column& col) {
         case DataType::Bool: {
             const uint8_t* p = col.data<uint8_t>();
             for (size_t i = 0; i < n; ++i) l.append(p[i] != 0);
+            break;
+        }
+        case DataType::String:
+        case DataType::Categorical: {
+            for (size_t i = 0; i < n; ++i) l.append(std::string(col.get_string(i)));
             break;
         }
     }
@@ -108,6 +142,9 @@ PYBIND11_MODULE(_openkl, m) {
         .value("Int64", DataType::Int64)
         .value("UInt8", DataType::UInt8)
         .value("Bool", DataType::Bool)
+        .value("String", DataType::String)
+        .value("Categorical", DataType::Categorical)
+        .value("Timestamp", DataType::Timestamp)
         .export_values();
 
     py::enum_<DeviceType>(m, "DeviceType")
@@ -130,8 +167,16 @@ PYBIND11_MODULE(_openkl, m) {
              py::arg("type"), py::arg("length"), py::arg("device") = DeviceType::CPU, py::arg("name") = "")
         .def_static("from_numpy", &column_from_numpy,
                     py::arg("array"), py::arg("device") = DeviceType::CPU, py::arg("name") = "")
+        .def_static("from_strings", &Column::from_strings,
+                    py::arg("strings"), py::arg("device") = DeviceType::CPU, py::arg("name") = "")
+        .def_static("from_categorical", &Column::from_categorical,
+                    py::arg("strings"), py::arg("device") = DeviceType::CPU, py::arg("name") = "")
         .def("to_numpy", &column_to_numpy)
         .def("to_list", &column_to_list)
+        .def("get_string", [](const Column& col, size_t idx) {
+            return std::string(col.get_string(idx));
+        })
+        .def_property_readonly("categories", &Column::categories)
         .def("size", &Column::size)
         .def("type", &Column::type)
         .def("device", &Column::device)
@@ -165,11 +210,326 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("is_cuda_available", &Engine::is_cuda_available);
     m.def("get_device_info", &Engine::get_device_info);
 
-    // Engine operations
+    // Reductions & Statistics
     m.def("sum", &Engine::sum, py::arg("column"), py::arg("device") = DeviceType::Auto);
     m.def("mean", &Engine::mean, py::arg("column"), py::arg("device") = DeviceType::Auto);
+    m.def("min", &Engine::min, py::arg("column"), py::arg("device") = DeviceType::Auto);
+    m.def("max", &Engine::max, py::arg("column"), py::arg("device") = DeviceType::Auto);
+    m.def("var", &Engine::var, py::arg("column"), py::arg("ddof") = 1, py::arg("device") = DeviceType::Auto);
+    m.def("std", &Engine::std, py::arg("column"), py::arg("ddof") = 1, py::arg("device") = DeviceType::Auto);
+
+    // Unary Math
+    m.def("abs", &Engine::abs, py::arg("column"), py::arg("device") = DeviceType::Auto);
+    m.def("sqrt", &Engine::sqrt, py::arg("column"), py::arg("device") = DeviceType::Auto);
+    m.def("exp", &Engine::exp, py::arg("column"), py::arg("device") = DeviceType::Auto);
+    m.def("log", &Engine::log, py::arg("column"), py::arg("device") = DeviceType::Auto);
+
+    // Cumulative
+    m.def("cumsum", &Engine::cumsum, py::arg("column"), py::arg("device") = DeviceType::Auto);
+
+    // Binary Arithmetic
     m.def("add", &Engine::add, py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+    m.def("subtract", &Engine::subtract, py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+    m.def("multiply", &Engine::multiply, py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+    m.def("divide", &Engine::divide, py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+    m.def("modulo", &Engine::modulo, py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+    m.def("power", &Engine::power, py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+
+    // Scalar Arithmetic
     m.def("add_scalar", &Engine::add_scalar, py::arg("column"), py::arg("scalar"), py::arg("device") = DeviceType::Auto);
-    m.def("greater_than", &Engine::greater_than, py::arg("column"), py::arg("threshold"), py::arg("device") = DeviceType::Auto);
+    m.def("subtract_scalar", &Engine::subtract_scalar, py::arg("column"), py::arg("scalar"), py::arg("device") = DeviceType::Auto);
+    m.def("rsubtract_scalar", &Engine::rsubtract_scalar, py::arg("column"), py::arg("scalar"), py::arg("device") = DeviceType::Auto);
+    m.def("multiply_scalar", &Engine::multiply_scalar, py::arg("column"), py::arg("scalar"), py::arg("device") = DeviceType::Auto);
+    m.def("divide_scalar", &Engine::divide_scalar, py::arg("column"), py::arg("scalar"), py::arg("device") = DeviceType::Auto);
+    m.def("rdivide_scalar", &Engine::rdivide_scalar, py::arg("column"), py::arg("scalar"), py::arg("device") = DeviceType::Auto);
+    m.def("modulo_scalar", &Engine::modulo_scalar, py::arg("column"), py::arg("scalar"), py::arg("device") = DeviceType::Auto);
+    m.def("power_scalar", &Engine::power_scalar, py::arg("column"), py::arg("scalar"), py::arg("device") = DeviceType::Auto);
+    m.def("rpower_scalar", &Engine::rpower_scalar, py::arg("column"), py::arg("scalar"), py::arg("device") = DeviceType::Auto);
+
+    // Comparisons (scalar & binary overloads)
+    m.def("greater_than", py::overload_cast<const Column&, double, DeviceType>(&Engine::greater_than),
+          py::arg("column"), py::arg("threshold"), py::arg("device") = DeviceType::Auto);
+    m.def("greater_than", py::overload_cast<const Column&, const Column&, DeviceType>(&Engine::greater_than),
+          py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+
+    m.def("greater_equal", py::overload_cast<const Column&, double, DeviceType>(&Engine::greater_equal),
+          py::arg("column"), py::arg("threshold"), py::arg("device") = DeviceType::Auto);
+    m.def("greater_equal", py::overload_cast<const Column&, const Column&, DeviceType>(&Engine::greater_equal),
+          py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+
+    m.def("less_than", py::overload_cast<const Column&, double, DeviceType>(&Engine::less_than),
+          py::arg("column"), py::arg("threshold"), py::arg("device") = DeviceType::Auto);
+    m.def("less_than", py::overload_cast<const Column&, const Column&, DeviceType>(&Engine::less_than),
+          py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+
+    m.def("less_equal", py::overload_cast<const Column&, double, DeviceType>(&Engine::less_equal),
+          py::arg("column"), py::arg("threshold"), py::arg("device") = DeviceType::Auto);
+    m.def("less_equal", py::overload_cast<const Column&, const Column&, DeviceType>(&Engine::less_equal),
+          py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+
+    m.def("equal", py::overload_cast<const Column&, double, DeviceType>(&Engine::equal),
+          py::arg("column"), py::arg("threshold"), py::arg("device") = DeviceType::Auto);
+    m.def("equal", py::overload_cast<const Column&, const Column&, DeviceType>(&Engine::equal),
+          py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+
+    m.def("not_equal", py::overload_cast<const Column&, double, DeviceType>(&Engine::not_equal),
+          py::arg("column"), py::arg("threshold"), py::arg("device") = DeviceType::Auto);
+    m.def("not_equal", py::overload_cast<const Column&, const Column&, DeviceType>(&Engine::not_equal),
+          py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+
+    // Boolean & Bitwise
+    m.def("bitwise_and", &Engine::bitwise_and, py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+    m.def("bitwise_or", &Engine::bitwise_or, py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+    m.def("bitwise_xor", &Engine::bitwise_xor, py::arg("a"), py::arg("b"), py::arg("device") = DeviceType::Auto);
+    m.def("bitwise_not", &Engine::bitwise_not, py::arg("column"), py::arg("device") = DeviceType::Auto);
+
+    // Filtering
     m.def("filter", &Engine::filter, py::arg("column"), py::arg("mask"));
+
+    // File I/O
+    m.def("read_csv", [](const std::string& filepath, char delimiter, bool has_header,
+                          const std::vector<std::string>& columns, DeviceType device) {
+        io::CSVReadOptions opts;
+        opts.delimiter = delimiter;
+        opts.has_header = has_header;
+        opts.columns = columns;
+        opts.device = device;
+        return io::read_csv(filepath, opts);
+    }, py::arg("filepath"), py::arg("delimiter") = ',', py::arg("has_header") = true,
+       py::arg("columns") = std::vector<std::string>{}, py::arg("device") = DeviceType::CPU);
+
+    m.def("write_csv", &io::write_csv, py::arg("table"), py::arg("filepath"), py::arg("delimiter") = ',');
+
+    // Relational Enums
+    py::enum_<JoinType>(m, "JoinType")
+        .value("Inner", JoinType::Inner)
+        .value("Left", JoinType::Left)
+        .value("Right", JoinType::Right)
+        .value("Outer", JoinType::Outer)
+        .export_values();
+
+    py::enum_<AggType>(m, "AggType")
+        .value("Sum", AggType::Sum)
+        .value("Mean", AggType::Mean)
+        .value("Count", AggType::Count)
+        .value("Min", AggType::Min)
+        .value("Max", AggType::Max)
+        .value("Std", AggType::Std)
+        .value("Var", AggType::Var)
+        .export_values();
+
+    // Relational Operators (Take, Argsort, Sort)
+    m.def("take", [](const Column& col, py::array_t<uint64_t> indices) {
+        py::buffer_info info = indices.request();
+        return relational::take(col, static_cast<const uint64_t*>(info.ptr), info.shape[0]);
+    }, py::arg("column"), py::arg("indices"));
+
+    m.def("take", [](const Table& table, py::array_t<uint64_t> indices) {
+        py::buffer_info info = indices.request();
+        return relational::take(table, static_cast<const uint64_t*>(info.ptr), info.shape[0]);
+    }, py::arg("table"), py::arg("indices"));
+
+    m.def("argsort", py::overload_cast<const Column&, bool>(&relational::argsort),
+          py::arg("column"), py::arg("ascending") = true);
+
+    m.def("argsort", py::overload_cast<const Table&, const std::vector<std::string>&, const std::vector<bool>&>(&relational::argsort),
+          py::arg("table"), py::arg("by"), py::arg("ascending"));
+
+    m.def("sort", py::overload_cast<const Column&, bool>(&relational::sort),
+          py::arg("column"), py::arg("ascending") = true);
+
+    m.def("sort", py::overload_cast<const Table&, const std::vector<std::string>&, const std::vector<bool>&>(&relational::sort),
+          py::arg("table"), py::arg("by"), py::arg("ascending"));
+
+    // GroupBy
+    py::class_<relational::GroupBy>(m, "GroupBy")
+        .def(py::init<std::shared_ptr<Table>, std::vector<std::string>>(), py::arg("table"), py::arg("by"))
+        .def_property_readonly("num_groups", &relational::GroupBy::num_groups)
+        .def_property_readonly("by_columns", &relational::GroupBy::by_columns)
+        .def_property_readonly("group_ids", &relational::GroupBy::group_ids)
+        .def_property_readonly("group_sizes", &relational::GroupBy::group_sizes)
+        .def("agg", &relational::GroupBy::agg, py::arg("aggs"))
+        .def("sum", &relational::GroupBy::sum)
+        .def("mean", &relational::GroupBy::mean)
+        .def("min", &relational::GroupBy::min)
+        .def("max", &relational::GroupBy::max)
+        .def("count", &relational::GroupBy::count)
+        .def("std", &relational::GroupBy::std)
+        .def("var", &relational::GroupBy::var)
+        .def("shift", &relational::GroupBy::shift, py::arg("column"), py::arg("periods") = 1, py::arg("fill_value") = std::numeric_limits<double>::quiet_NaN())
+        .def("diff", &relational::GroupBy::diff, py::arg("column"), py::arg("periods") = 1)
+        .def("pct_change", &relational::GroupBy::pct_change, py::arg("column"), py::arg("periods") = 1)
+        .def("cumsum", &relational::GroupBy::cumsum, py::arg("column"))
+        .def("cumprod", &relational::GroupBy::cumprod, py::arg("column"))
+        .def("cummin", &relational::GroupBy::cummin, py::arg("column"))
+        .def("cummax", &relational::GroupBy::cummax, py::arg("column"))
+        .def("rank", &relational::GroupBy::rank, py::arg("column"), py::arg("method") = "average", py::arg("ascending") = true)
+        .def("rolling_mean", &relational::GroupBy::rolling_mean, py::arg("column"), py::arg("window"), py::arg("min_periods") = 0)
+        .def("rolling_sum", &relational::GroupBy::rolling_sum, py::arg("column"), py::arg("window"), py::arg("min_periods") = 0)
+        .def("rolling_min", &relational::GroupBy::rolling_min, py::arg("column"), py::arg("window"), py::arg("min_periods") = 0)
+        .def("rolling_max", &relational::GroupBy::rolling_max, py::arg("column"), py::arg("window"), py::arg("min_periods") = 0)
+        .def("rolling_std", &relational::GroupBy::rolling_std, py::arg("column"), py::arg("window"), py::arg("min_periods") = 0, py::arg("ddof") = 1)
+        .def("rolling_var", &relational::GroupBy::rolling_var, py::arg("column"), py::arg("window"), py::arg("min_periods") = 0, py::arg("ddof") = 1);
+
+    // Merge / Joins
+    m.def("merge", py::overload_cast<const Table&, const Table&, const std::string&, const std::string&, JoinType, const std::string&, const std::string&>(&relational::merge),
+          py::arg("left"), py::arg("right"), py::arg("left_on"), py::arg("right_on"),
+          py::arg("type") = JoinType::Inner, py::arg("suffix_left") = "_x", py::arg("suffix_right") = "_y");
+
+    m.def("merge", py::overload_cast<const Table&, const Table&, const std::string&, JoinType, const std::string&, const std::string&>(&relational::merge),
+          py::arg("left"), py::arg("right"), py::arg("on"),
+          py::arg("type") = JoinType::Inner, py::arg("suffix_left") = "_x", py::arg("suffix_right") = "_y");
+
+    // Vectorized String Kernels
+    m.def("str_len", &strings::str_len, py::arg("column"));
+    m.def("str_contains", &strings::str_contains, py::arg("column"), py::arg("pattern"));
+    m.def("str_startswith", &strings::str_startswith, py::arg("column"), py::arg("prefix"));
+    m.def("str_endswith", &strings::str_endswith, py::arg("column"), py::arg("suffix"));
+    m.def("str_lower", &strings::str_lower, py::arg("column"));
+    m.def("str_upper", &strings::str_upper, py::arg("column"));
+    m.def("str_replace", &strings::str_replace, py::arg("column"), py::arg("from"), py::arg("to"));
+
+    // Window Functions & Analytical Rollups
+    py::enum_<window::RankMethod>(m, "RankMethod")
+        .value("Average", window::RankMethod::Average)
+        .value("Min", window::RankMethod::Min)
+        .value("Max", window::RankMethod::Max)
+        .value("Dense", window::RankMethod::Dense)
+        .value("First", window::RankMethod::First)
+        .export_values();
+
+    m.def("shift", &window::shift, py::arg("column"), py::arg("periods") = 1, py::arg("fill_value") = std::numeric_limits<double>::quiet_NaN());
+    m.def("diff", &window::diff, py::arg("column"), py::arg("periods") = 1);
+    m.def("pct_change", &window::pct_change, py::arg("column"), py::arg("periods") = 1);
+    m.def("rank", &window::rank, py::arg("column"), py::arg("method") = window::RankMethod::Average, py::arg("ascending") = true);
+    m.def("rolling_sum", &window::rolling_sum, py::arg("column"), py::arg("window"), py::arg("min_periods") = 0);
+    m.def("rolling_mean", &window::rolling_mean, py::arg("column"), py::arg("window"), py::arg("min_periods") = 0);
+    m.def("rolling_min", &window::rolling_min, py::arg("column"), py::arg("window"), py::arg("min_periods") = 0);
+    m.def("rolling_max", &window::rolling_max, py::arg("column"), py::arg("window"), py::arg("min_periods") = 0);
+    m.def("rolling_std", &window::rolling_std, py::arg("column"), py::arg("window"), py::arg("min_periods") = 0, py::arg("ddof") = 1);
+    m.def("rolling_var", &window::rolling_var, py::arg("column"), py::arg("window"), py::arg("min_periods") = 0, py::arg("ddof") = 1);
+    m.def("cum_sum", &window::cumsum, py::arg("column"));
+    m.def("cum_prod", &window::cumprod, py::arg("column"));
+    m.def("cum_min", &window::cummin, py::arg("column"));
+    m.def("cum_max", &window::cummax, py::arg("column"));
+
+    // Table Concatenation
+    m.def("concat_tables", &Table::concat, py::arg("tables"));
+
+    // Out-of-Core Spill-to-Disk Processing
+    m.def("write_table_spill", &spill::write_table, py::arg("table"), py::arg("filepath"));
+    m.def("read_table_spill", &spill::read_table, py::arg("filepath"), py::arg("device") = DeviceType::CPU);
+
+    m.def("external_sort", [](const Table& table, const std::vector<std::string>& by, const std::vector<bool>& ascending, size_t max_chunk_rows, const std::string& temp_dir) {
+        spill::ExternalSortOptions opts;
+        opts.max_chunk_rows = max_chunk_rows;
+        opts.temp_dir = temp_dir;
+        return spill::external_sort(table, by, ascending, opts);
+    }, py::arg("table"), py::arg("by"), py::arg("ascending"), py::arg("max_chunk_rows") = 100000, py::arg("temp_dir") = "");
+
+    m.def("external_merge", [](const Table& left, const Table& right, const std::string& left_on, const std::string& right_on, JoinType type, const std::string& suffix_left, const std::string& suffix_right, size_t num_partitions, const std::string& temp_dir) {
+        spill::ExternalJoinOptions opts;
+        opts.num_partitions = num_partitions;
+        opts.temp_dir = temp_dir;
+        return spill::external_merge(left, right, left_on, right_on, type, suffix_left, suffix_right, opts);
+    }, py::arg("left"), py::arg("right"), py::arg("left_on"), py::arg("right_on"), py::arg("type") = JoinType::Inner, py::arg("suffix_left") = "_x", py::arg("suffix_right") = "_y", py::arg("num_partitions") = 8, py::arg("temp_dir") = "");
+
+    // Temporal Engine & Time-Series Analytics
+    m.def("to_timestamp_column", &temporal::to_timestamp_column, py::arg("col"));
+    m.def("temporal_extract_year", &temporal::extract_year, py::arg("col"));
+    m.def("temporal_extract_month", &temporal::extract_month, py::arg("col"));
+    m.def("temporal_extract_day", &temporal::extract_day, py::arg("col"));
+    m.def("temporal_extract_hour", &temporal::extract_hour, py::arg("col"));
+    m.def("temporal_extract_minute", &temporal::extract_minute, py::arg("col"));
+    m.def("temporal_extract_second", &temporal::extract_second, py::arg("col"));
+    m.def("temporal_extract_microsecond", &temporal::extract_microsecond, py::arg("col"));
+    m.def("temporal_extract_nanosecond", &temporal::extract_nanosecond, py::arg("col"));
+    m.def("temporal_extract_dayofweek", &temporal::extract_dayofweek, py::arg("col"));
+    m.def("temporal_extract_dayofyear", &temporal::extract_dayofyear, py::arg("col"));
+    m.def("temporal_extract_quarter", &temporal::extract_quarter, py::arg("col"));
+    m.def("temporal_extract_is_leap_year", &temporal::extract_is_leap_year, py::arg("col"));
+    m.def("temporal_floor", &temporal::floor_timestamp, py::arg("col"), py::arg("unit_ns"));
+    m.def("temporal_ceil", &temporal::ceil_timestamp, py::arg("col"), py::arg("unit_ns"));
+    m.def("temporal_round", &temporal::round_timestamp, py::arg("col"), py::arg("unit_ns"));
+    m.def("temporal_parse_iso8601", &temporal::parse_iso8601, py::arg("str"));
+    m.def("temporal_format_iso8601", &temporal::format_iso8601, py::arg("epoch_nanos"), py::arg("include_nanos") = false);
+    m.def("merge_asof", &temporal::merge_asof,
+          py::arg("left"), py::arg("right"),
+          py::arg("on_col"), py::arg("by_col") = "",
+          py::arg("direction") = "backward",
+          py::arg("tolerance_ns") = -1,
+          py::arg("left_suffix") = "_x",
+          py::arg("right_suffix") = "_y");
+
+    // Phase 13: JIT Compilation & Custom Python UDF Execution
+    m.def("apply_udf", [](const Column& col, py::function func, DataType out_type) {
+        return jit::apply_udf(col, [func](double x) -> double {
+            py::gil_scoped_acquire acquire;
+            return func(x).cast<double>();
+        }, out_type);
+    }, py::arg("col"), py::arg("func"), py::arg("out_type") = DataType::Float64);
+
+    m.def("apply_udf_binary", [](const Column& a, const Column& b, py::function func, DataType out_type) {
+        return jit::apply_udf_binary(a, b, [func](double x, double y) -> double {
+            py::gil_scoped_acquire acquire;
+            return func(x, y).cast<double>();
+        }, out_type);
+    }, py::arg("a"), py::arg("b"), py::arg("func"), py::arg("out_type") = DataType::Float64);
+
+    m.def("apply_row_udf", [](const Table& table, const std::vector<std::string>& col_names, py::function func, DataType out_type) {
+        return jit::apply_row_udf(table, col_names, [func](const std::vector<double>& row) -> double {
+            py::gil_scoped_acquire acquire;
+            py::list l;
+            for (double v : row) l.append(v);
+            return func(l).cast<double>();
+        }, out_type);
+    }, py::arg("table"), py::arg("col_names"), py::arg("func"), py::arg("out_type") = DataType::Float64);
+
+    m.def("compile_and_eval_metal_unary", &jit::compile_and_eval_metal_unary,
+          py::arg("col"), py::arg("msl_expr"), py::arg("out_type") = DataType::Float32);
+
+    m.def("compile_and_eval_metal_binary", &jit::compile_and_eval_metal_binary,
+          py::arg("a"), py::arg("b"), py::arg("msl_expr"), py::arg("out_type") = DataType::Float32);
+
+    m.def("compile_and_eval_metal_multi", &jit::compile_and_eval_metal_multi,
+          py::arg("table"), py::arg("col_names"), py::arg("msl_expr"), py::arg("out_type") = DataType::Float32);
+
+    // Phase 14: Lakehouse Connectors (Delta Lake & Apache Iceberg)
+    m.def("lakehouse_inspect_delta", [](const std::string& table_dir) {
+        auto meta = lakehouse::inspect_delta_metadata(table_dir);
+        py::dict d;
+        d["id"] = meta.id;
+        d["name"] = meta.name;
+        d["format"] = meta.format_provider;
+        d["version"] = meta.version;
+        d["active_files"] = meta.active_data_files;
+        return d;
+    }, py::arg("table_dir"));
+
+    m.def("lakehouse_inspect_iceberg", &lakehouse::inspect_iceberg_manifest_files,
+          py::arg("metadata_dir"));
+
+    // Phase 15: Multi-GPU Parallelism & Hardware Device Orchestration
+    m.def("get_available_devices", []() {
+        auto list = multi_device::enumerate_devices();
+        py::list py_list;
+        for (const auto& d : list) {
+            py::dict item;
+            item["device_id"] = d.device_id;
+            item["name"] = d.name;
+            item["type"] = (d.type == DeviceType::Metal ? "Metal" : (d.type == DeviceType::CUDA ? "CUDA" : "CPU"));
+            item["total_memory_bytes"] = d.total_memory_bytes;
+            item["is_default"] = d.is_default;
+            py_list.append(item);
+        }
+        return py_list;
+    });
+
+    m.def("get_accelerator_count", &multi_device::get_accelerator_count);
+    m.def("multi_device_sum", &multi_device::multi_device_sum, py::arg("col"), py::arg("num_devices") = 0);
+    m.def("multi_device_add", &multi_device::multi_device_add, py::arg("a"), py::arg("b"), py::arg("num_devices") = 0);
+    m.def("scatter_table", &multi_device::scatter_table, py::arg("table"), py::arg("num_devices"));
+    m.def("gather_tables", &multi_device::gather_tables, py::arg("tables"));
 }
+
+

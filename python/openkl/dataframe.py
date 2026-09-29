@@ -60,6 +60,44 @@ class DataFrame:
         else:
             raise TypeError(f"Unsupported data type for DataFrame: {type(data)}")
 
+    # ── Pickle / serialization support (required for Ray) ───────────
+    def __getstate__(self):
+        """Serialize the DataFrame for pickling (Ray, multiprocessing, etc.).
+
+        The C++ ``_openkl.Table`` is not directly picklable.  We convert
+        each column to a (name, dtype_str, numpy_array | string_list) tuple.
+        """
+        state = {"device": str(self._device)}
+        columns = []
+        for col_name in self.columns:
+            col_obj = self._tbl.get_column(col_name)
+            dtype = col_obj.type()
+            dtype_str = str(dtype).replace("DataType.", "")
+            if dtype in (_openkl.DataType.String, _openkl.DataType.Categorical):
+                data = col_obj.to_list()
+            else:
+                data = col_obj.to_numpy()
+            columns.append((col_name, dtype_str, data))
+        state["columns"] = columns
+        return state
+
+    def __setstate__(self, state):
+        """Reconstruct a DataFrame from pickled state."""
+        self._device = _parse_device(state.get("device", "auto"))
+        col_list = []
+        for col_name, dtype_str, data in state["columns"]:
+            dtype_lower = dtype_str.lower()
+            if dtype_lower in ("string",):
+                s = Series(list(data), name=col_name, device=self._device)
+            elif dtype_lower in ("categorical",):
+                s = Series(list(data), name=col_name, dtype="category", device=self._device)
+            elif dtype_lower in ("timestamp",):
+                s = Series(data, name=col_name, dtype="timestamp", device=self._device)
+            else:
+                s = Series(np.ascontiguousarray(data), name=col_name, device=self._device)
+            col_list.append(s._col)
+        self._tbl = _openkl.Table(col_list)
+
     @property
     def shape(self):
         """Return a tuple representing the dimensionality: (rows, columns)."""
@@ -76,12 +114,18 @@ class DataFrame:
         return {name: self._tbl.get_column(name).type() for name in self.columns}
 
     @property
+    def device(self):
+        """Return the device where the DataFrame memory resides."""
+        return self._device
+
+    @property
     def empty(self):
         """Indicator whether DataFrame is empty."""
         return self._tbl.num_rows == 0 or self._tbl.num_columns == 0
 
     def __len__(self):
         return self._tbl.num_rows
+
 
     def __getitem__(self, key):
         # 1. Boolean mask filtering: df[df['col'] > 10]
@@ -102,6 +146,10 @@ class DataFrame:
 
         raise TypeError(f"Invalid key type for DataFrame indexing: {type(key)}")
 
+    def filter(self, mask):
+        """Filter rows according to a boolean Series mask."""
+        return self[mask]
+
     def __setitem__(self, key, value):
         col_name = str(key)
         n_rows = self._tbl.num_rows
@@ -112,8 +160,7 @@ class DataFrame:
             value.name = col_name
             self._tbl.set_column(col_name, value._col)
 
-        elif isinstance(value, (int, float)):
-            # Broadcast scalar to full column
+        elif isinstance(value, (int, float, np.number)):
             if n_rows == 0:
                 raise ValueError("Cannot broadcast scalar to empty DataFrame")
             arr = np.full(n_rows, value, dtype=np.float32)
@@ -129,19 +176,175 @@ class DataFrame:
         else:
             raise TypeError(f"Cannot assign value of type {type(value)} to DataFrame column")
 
+    # =========================================================================
+    # Reductions & Statistics
+    # =========================================================================
+
     def sum(self, device="auto"):
         """Calculate column-wise sum, accelerated via Metal or CPU."""
-        results = {}
-        for name in self.columns:
-            results[name] = self[name].sum(device=device)
-        return results
+        return {name: self[name].sum(device=device) for name in self.columns}
 
     def mean(self, device="auto"):
         """Calculate column-wise mean."""
-        results = {}
-        for name in self.columns:
-            results[name] = self[name].mean(device=device)
-        return results
+        return {name: self[name].mean(device=device) for name in self.columns}
+
+    def min(self, device="auto"):
+        """Calculate column-wise minimum."""
+        return {name: self[name].min(device=device) for name in self.columns}
+
+    def max(self, device="auto"):
+        """Calculate column-wise maximum."""
+        return {name: self[name].max(device=device) for name in self.columns}
+
+    def var(self, ddof=1, device="auto"):
+        """Calculate column-wise variance."""
+        return {name: self[name].var(ddof=ddof, device=device) for name in self.columns}
+
+    def std(self, ddof=1, device="auto"):
+        """Calculate column-wise standard deviation."""
+        return {name: self[name].std(ddof=ddof, device=device) for name in self.columns}
+
+    # =========================================================================
+    # Unary Math & Transforms
+    # =========================================================================
+
+    def abs(self, device="auto"):
+        """Element-wise absolute value across all columns."""
+        return DataFrame({name: self[name].abs(device=device) for name in self.columns})
+
+    def sqrt(self, device="auto"):
+        """Element-wise square root across all columns."""
+        return DataFrame({name: self[name].sqrt(device=device) for name in self.columns})
+
+    def exp(self, device="auto"):
+        """Element-wise exponential across all columns."""
+        return DataFrame({name: self[name].exp(device=device) for name in self.columns})
+
+    def log(self, device="auto"):
+        """Element-wise natural logarithm across all columns."""
+        return DataFrame({name: self[name].log(device=device) for name in self.columns})
+
+    def cumsum(self, device="auto"):
+        """Cumulative sum down columns."""
+        return DataFrame({name: self[name].cumsum(device=device) for name in self.columns})
+
+    def cumprod(self):
+        """Cumulative product down columns."""
+        return DataFrame({name: self[name].cumprod() for name in self.columns})
+
+    def cummin(self):
+        """Cumulative minimum down columns."""
+        return DataFrame({name: self[name].cummin() for name in self.columns})
+
+    def cummax(self):
+        """Cumulative maximum down columns."""
+        return DataFrame({name: self[name].cummax() for name in self.columns})
+
+    def shift(self, periods=1, fill_value=None):
+        """Shift columns by desired number of periods."""
+        return DataFrame({name: self[name].shift(periods=periods, fill_value=fill_value) for name in self.columns})
+
+    def diff(self, periods=1):
+        """First discrete difference across columns."""
+        return DataFrame({name: self[name].diff(periods=periods) for name in self.columns})
+
+    def pct_change(self, periods=1):
+        """Percentage change across columns."""
+        return DataFrame({name: self[name].pct_change(periods=periods) for name in self.columns})
+
+    def rank(self, method="average", ascending=True):
+        """Compute numerical data ranks across columns."""
+        return DataFrame({name: self[name].rank(method=method, ascending=ascending) for name in self.columns})
+
+    def rolling(self, window, min_periods=None):
+        """Provide rolling window calculations across DataFrame columns."""
+        return DataFrameRolling(self, window, min_periods)
+
+    # =========================================================================
+    # Arithmetic Operator Overloads
+    # =========================================================================
+
+    def __add__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            return DataFrame({col: self[col] + other for col in self.columns})
+        elif isinstance(other, DataFrame):
+            return DataFrame({col: self[col] + other[col] for col in self.columns})
+        elif isinstance(other, Series):
+            return DataFrame({col: self[col] + other for col in self.columns})
+        return NotImplemented
+
+    def __radd__(self, other):
+        return self.__add__(other)
+
+    def __sub__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            return DataFrame({col: self[col] - other for col in self.columns})
+        elif isinstance(other, DataFrame):
+            return DataFrame({col: self[col] - other[col] for col in self.columns})
+        elif isinstance(other, Series):
+            return DataFrame({col: self[col] - other for col in self.columns})
+        return NotImplemented
+
+    def __rsub__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            return DataFrame({col: other - self[col] for col in self.columns})
+        return NotImplemented
+
+    def __mul__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            return DataFrame({col: self[col] * other for col in self.columns})
+        elif isinstance(other, DataFrame):
+            return DataFrame({col: self[col] * other[col] for col in self.columns})
+        elif isinstance(other, Series):
+            return DataFrame({col: self[col] * other for col in self.columns})
+        return NotImplemented
+
+    def __rmul__(self, other):
+        return self.__mul__(other)
+
+    def __truediv__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            return DataFrame({col: self[col] / other for col in self.columns})
+        elif isinstance(other, DataFrame):
+            return DataFrame({col: self[col] / other[col] for col in self.columns})
+        elif isinstance(other, Series):
+            return DataFrame({col: self[col] / other for col in self.columns})
+        return NotImplemented
+
+    def __rtruediv__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            return DataFrame({col: other / self[col] for col in self.columns})
+        return NotImplemented
+
+    def __mod__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            return DataFrame({col: self[col] % other for col in self.columns})
+        elif isinstance(other, DataFrame):
+            return DataFrame({col: self[col] % other[col] for col in self.columns})
+        elif isinstance(other, Series):
+            return DataFrame({col: self[col] % other for col in self.columns})
+        return NotImplemented
+
+    def __pow__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            return DataFrame({col: self[col] ** other for col in self.columns})
+        elif isinstance(other, DataFrame):
+            return DataFrame({col: self[col] ** other[col] for col in self.columns})
+        elif isinstance(other, Series):
+            return DataFrame({col: self[col] ** other for col in self.columns})
+        return NotImplemented
+
+    def __rpow__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            return DataFrame({col: other ** self[col] for col in self.columns})
+        return NotImplemented
+
+    def __neg__(self):
+        return DataFrame({col: -self[col] for col in self.columns})
+
+    # =========================================================================
+    # Slicing & Exploration
+    # =========================================================================
 
     def head(self, n=5):
         """Return the first n rows."""
@@ -171,37 +374,685 @@ class DataFrame:
         cols = [self[name].to_numpy() for name in self.columns]
         return np.column_stack(cols)
 
+    def to_csv(self, filepath, delimiter=','):
+        """Write DataFrame directly to CSV file."""
+        from .io import to_csv
+        to_csv(self, filepath, delimiter=delimiter)
+
+    def to_parquet(self, filepath, compression='snappy'):
+        """Write DataFrame directly to compressed Parquet file."""
+        from .io import to_parquet
+        to_parquet(self, filepath, compression=compression)
+
+    def to_arrow(self):
+        """Convert OpenKL DataFrame to PyArrow Table."""
+        from .io import to_arrow
+        return to_arrow(self)
+
+    def to_sql(self, name, con, if_exists="fail", index=False):
+        """Write records stored in a DataFrame to a SQL database."""
+        from .sql import to_sql
+        return to_sql(self, name, con, if_exists=if_exists, index=index)
+
+    def to_spill(self, filepath):
+        """Write DataFrame directly to an out-of-core binary spill file (.okls)."""
+        _openkl.write_table_spill(self._tbl, str(filepath))
+
+    def to_delta(self, table_uri, mode="append", partition_by=None, storage_options=None):
+        """Write DataFrame directly to a Delta Lake table with ACID transaction guarantees."""
+        from .lakehouse import to_delta
+        to_delta(self, table_uri, mode=mode, partition_by=partition_by, storage_options=storage_options)
+
+    def iter_batches(self, batch_size=50000):
+        """Yield DataFrame chunks of batch_size with constant memory footprint."""
+        n = len(self)
+        if batch_size <= 0:
+            batch_size = 50000
+        for start in range(0, n, batch_size):
+            end = min(start + batch_size, n)
+            indices = np.arange(start, end, dtype=np.uint64)
+            yield self.take(indices)
+
+    def lazy(self):
+        """
+        Convert this eager DataFrame into an OpenKL LazyFrame.
+        Enables symbolic query building, projection pushdown, and fused kernel optimization.
+        """
+        from .lazy import LazyFrame, DataFrameScan
+        return LazyFrame(DataFrameScan(self))
+
+    # =========================================================================
+    # Relational Algebra, Sorting, GroupBy & Joins
+    # =========================================================================
+
+    def take(self, indices):
+        """Gather rows according to specified row indices."""
+        idx_arr = np.ascontiguousarray(indices, dtype=np.uint64)
+        tbl = _openkl.take(self._tbl, idx_arr)
+        return DataFrame(tbl, device=self.device)
+
+    def argsort(self, by, ascending=True):
+        """Return the row indices that would sort this DataFrame by the specified column(s)."""
+        by_cols = [by] if isinstance(by, str) else list(by)
+        if isinstance(ascending, bool):
+            asc_list = [ascending] * len(by_cols)
+        else:
+            asc_list = list(ascending)
+        return np.array(_openkl.argsort(self._tbl, by_cols, asc_list), dtype=np.uint64)
+
+    def sort_values(self, by, ascending=True, max_chunk_size=None, temp_dir=""):
+        """
+        Sort DataFrame by values.
+        When max_chunk_size is provided, uses out-of-core External Merge Sort,
+        spilling sorted runs to disk with minimal RAM footprint.
+        """
+        by_cols = [by] if isinstance(by, str) else list(by)
+        if isinstance(ascending, bool):
+            asc_list = [ascending] * len(by_cols)
+        else:
+            asc_list = list(ascending)
+        if max_chunk_size is not None and len(self) > max_chunk_size:
+            tbl = _openkl.external_sort(self._tbl, by_cols, asc_list, int(max_chunk_size), str(temp_dir))
+        else:
+            tbl = _openkl.sort(self._tbl, by_cols, asc_list)
+        return DataFrame(tbl, device=self.device)
+
+    def groupby(self, by):
+        """Group DataFrame using a mapper or by a Series of columns."""
+        return DataFrameGroupBy(self, by)
+
+    def merge(self, right, on=None, left_on=None, right_on=None, how="inner", suffixes=("_x", "_y"), max_partitions=None, temp_dir=""):
+        """
+        Merge DataFrame with another DataFrame using a high-performance hash join.
+        Supports 'inner', 'left', 'right', and 'outer' joins.
+        When max_partitions is set, executes an out-of-core Partitioned Grace Hash Join.
+        """
+        if not isinstance(right, DataFrame):
+            raise TypeError(f"right must be an OpenKL DataFrame, got {type(right)}")
+
+        if on is not None:
+            left_on = on
+            right_on = on
+
+        if left_on is None or right_on is None:
+            raise ValueError("Must specify either `on` or both `left_on` and `right_on`")
+
+        how_lower = how.lower()
+        if how_lower == "inner":
+            join_type = _openkl.JoinType.Inner
+        elif how_lower == "left":
+            join_type = _openkl.JoinType.Left
+        elif how_lower == "right":
+            join_type = _openkl.JoinType.Right
+        elif how_lower in ("outer", "full"):
+            join_type = _openkl.JoinType.Outer
+        else:
+            raise ValueError(f"Unsupported join type '{how}'. Expected 'inner', 'left', 'right', or 'outer'.")
+
+        if max_partitions is not None:
+            tbl = _openkl.external_merge(self._tbl, right._tbl, str(left_on), str(right_on), join_type, suffixes[0], suffixes[1], int(max_partitions), str(temp_dir))
+        else:
+            tbl = _openkl.merge(self._tbl, right._tbl, str(left_on), str(right_on), join_type, suffixes[0], suffixes[1])
+        return DataFrame(tbl, device=self.device)
+
+    def join(self, other, on=None, how="left", lsuffix="", rsuffix=""):
+        """Join columns with other DataFrame."""
+        return self.merge(other, on=on, how=how, suffixes=(lsuffix, rsuffix))
+
+    def merge_asof(self, right, on, by=None, direction="backward", tolerance=None, suffixes=("_x", "_y")):
+        """
+        High-performance as-of join aligning asynchronous time series.
+        direction: 'backward' (default), 'forward', or 'nearest'
+        tolerance: maximum difference (e.g. '1s', '500ms', 1000000000)
+        """
+        from .temporal import merge_asof
+        return merge_asof(self, right, on=on, by=by, direction=direction, tolerance=tolerance, suffixes=suffixes)
+
+    def resample(self, rule, on=None):
+        """
+        Resample time-series data using bucketing and high-throughput GroupBy aggregations.
+        rule: frequency string (e.g. '1s', '5m', '1h', '1D')
+        on: timestamp column name (defaults to first timestamp column)
+        """
+        from .temporal import Resampler
+        return Resampler(self, rule=rule, on=on)
+
+    # =========================================================================
+    # Partitioning & Distributed
+    # =========================================================================
+
+    def split(self, num_partitions):
+        """Split the DataFrame into ``num_partitions`` contiguous row-slice DataFrames.
+
+        Returns a list of DataFrames whose concatenation equals the original.
+        """
+        from .partitioning import row_slice_partition
+        pset = row_slice_partition(self, num_partitions)
+        return [p.df for p in pset]
+
+    def repartition(self, num_partitions, by=None, strategy="row_slice"):
+        """Re-partition the DataFrame.
+
+        Parameters
+        ----------
+        num_partitions : int
+            Target number of partitions.
+        by : str, optional
+            Column name for hash-based partitioning.
+        strategy : str
+            ``"row_slice"`` (default), ``"hash"``, or ``"round_robin"``.
+
+        Returns
+        -------
+        PartitionSet
+            An ordered collection of ``Partition`` objects.
+        """
+        from .partitioning import row_slice_partition, hash_partition, round_robin_partition
+        if strategy == "hash" or by is not None:
+            if by is None:
+                raise ValueError("'by' column is required for hash partitioning")
+            return hash_partition(self, by, num_partitions)
+        elif strategy == "round_robin":
+            return round_robin_partition(self, num_partitions)
+        return row_slice_partition(self, num_partitions)
+
+    def distributed(self, num_partitions=4, strategy="row_slice", key_column=None):
+        """Create a ``DistributedDataFrame`` from this DataFrame.
+
+        Requires ``ray`` to be installed and a cluster to be initialised
+        (see ``openkl.distributed.init_cluster``).
+        """
+        from .distributed import DistributedDataFrame
+        return DistributedDataFrame.from_dataframe(
+            self, num_partitions=num_partitions,
+            strategy=strategy, key_column=key_column,
+        )
+
     def __repr__(self):
         return self._tbl.to_string(10)
 
+
     def _repr_html_(self):
-        """Render a clean HTML table representation in Jupyter Notebooks."""
+        """Render a clean HTML table representation in Jupyter Notebooks (Pandas-compatible styling)."""
         if self.empty:
             return "<em>Empty DataFrame</em>"
 
         show_rows = min(len(self), 10)
         html = [
-            "<div style='overflow-x:auto; font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif;'>",
-            "<table style='border-collapse: collapse; width: 100%; border: 1px solid #ddd; font-size: 13px;'>",
-            "<thead><tr style='background-color: #f2f2f2; text-align: left;'>"
+            "<div>",
+            "<style scoped>",
+            "    .dataframe tbody tr th:only-of-type { vertical-align: middle; }",
+            "    .dataframe tbody tr th { vertical-align: top; }",
+            "    .dataframe thead th { text-align: right; font-weight: 600; }",
+            "    .dataframe th, .dataframe td { padding: 6px 12px; }",
+            "</style>",
+            "<table border=\"1\" class=\"dataframe\">",
+            "  <thead>",
+            "    <tr style=\"text-align: right;\">",
+            "      <th></th>"
         ]
-        html.append("<th style='padding: 8px; border: 1px solid #ddd;'>Index</th>")
+
         for col in self.columns:
-            html.append(f"<th style='padding: 8px; border: 1px solid #ddd;'>{col}</th>")
-        html.append("</tr></thead><tbody>")
+            html.append(f"      <th>{col}</th>")
+        html.append("    </tr>")
+        html.append("  </thead>")
+        html.append("  <tbody>")
 
         for r in range(show_rows):
-            bg = "#ffffff" if r % 2 == 0 else "#f9f9f9"
-            html.append(f"<tr style='background-color: {bg};'>")
-            html.append(f"<td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>{r}</td>")
+            html.append("    <tr>")
+            html.append(f"      <th>{r}</th>")
             for col in self.columns:
                 val = self[col].to_numpy()[r]
-                html.append(f"<td style='padding: 8px; border: 1px solid #ddd;'>{val}</td>")
-            html.append("</tr>")
+                if isinstance(val, (float, np.floating)):
+                    val_str = f"{val:.4g}" if abs(val) < 1e6 else f"{val:.2e}"
+                else:
+                    val_str = str(val)
+                html.append(f"      <td>{val_str}</td>")
+            html.append("    </tr>")
 
-        html.append("</tbody></table>")
+        html.append("  </tbody>")
+        html.append("</table>")
         if len(self) > show_rows:
-            html.append(f"<p style='color: #666; font-size: 12px; margin-top: 4px;'>... showing {show_rows} of {len(self)} rows</p>")
-        html.append(f"<p style='color: #888; font-size: 11px;'>[{len(self)} rows x {len(self.columns)} columns | OpenKL]</p>")
+            html.append(f"<p>{len(self)} rows × {len(self.columns)} columns (showing first {show_rows})</p>")
+        else:
+            html.append(f"<p>{len(self)} rows × {len(self.columns)} columns</p>")
         html.append("</div>")
-        return "".join(html)
+        return "\n".join(html)
+
+    # =========================================================================
+    # JIT UDF Compilation & Row-wise Transforms
+    # =========================================================================
+
+    def apply(self, func_or_expr, axis=1, columns=None, engine="auto", out_dtype="float64", fastmath=True, parallel=True):
+        """Apply a custom function or MSL expression across DataFrame rows or columns with JIT acceleration.
+
+        Parameters
+        ----------
+        func_or_expr : callable or str
+            Function or MSL expression.
+        axis : int, default 1
+            1 for row-wise execution, 0 for column-wise execution.
+        columns : sequence of str, optional
+            Columns to pass to the function. If None, uses all columns.
+        engine : str, default 'auto'
+            'auto', 'metal', 'numba', or 'cpu'.
+        out_dtype : str, default 'float64'
+            Result dtype.
+        """
+        if axis == 1:
+            from .jit import apply_dataframe_rows
+            return apply_dataframe_rows(self, func_or_expr, columns=columns, engine=engine, out_dtype=out_dtype, fastmath=fastmath, parallel=parallel)
+        elif axis == 0:
+            res_dict = {}
+            for col in (columns or self.columns):
+                res_dict[col] = self[col].apply(func_or_expr, engine=engine, out_dtype=out_dtype, fastmath=fastmath, parallel=parallel)
+            return DataFrame(res_dict)
+        else:
+            raise ValueError("axis must be 0 or 1")
+
+    def map_rows(self, func, columns=None, engine="auto", out_dtype="float64"):
+        """Map a function over rows with JIT acceleration."""
+        return self.apply(func, axis=1, columns=columns, engine=engine, out_dtype=out_dtype)
+
+    def apply_metal(self, msl_expr, columns=None, out_dtype="float32"):
+        """Execute a dynamic Metal Shading Language (MSL) expression on GPU across columns."""
+        return self.apply(msl_expr, axis=1, columns=columns, engine="metal", out_dtype=out_dtype)
+
+    # =========================================================================
+    # Multi-GPU Parallelism & Device Orchestration
+    # =========================================================================
+
+    def scatter(self, num_devices: int):
+        """Scatter this DataFrame across multiple device chunks for data-parallel execution."""
+        from .multi_gpu import scatter
+        return scatter(self, num_devices)
+
+    @classmethod
+    def gather(cls, dataframes):
+        """Gather and concatenate a sequence of scattered DataFrames."""
+        from .multi_gpu import gather
+        return gather(dataframes)
+
+def _parse_agg_type(name):
+    name = str(name).lower()
+    if name in ("sum", "add"):
+        return _openkl.AggType.Sum
+    elif name in ("mean", "avg", "average"):
+        return _openkl.AggType.Mean
+    elif name in ("count", "len"):
+        return _openkl.AggType.Count
+    elif name in ("min", "minimum"):
+        return _openkl.AggType.Min
+    elif name in ("max", "maximum"):
+        return _openkl.AggType.Max
+    elif name in ("std", "stddev"):
+        return _openkl.AggType.Std
+    elif name in ("var", "variance"):
+        return _openkl.AggType.Var
+    raise ValueError(f"Unknown aggregation function: {name}")
+
+class DataFrameGroupBy:
+    """Grouped DataFrame supporting vectorized split-apply-combine aggregations."""
+    def __init__(self, df, by):
+        self.df = df
+        if isinstance(by, str):
+            self.by = [by]
+        else:
+            self.by = list(by)
+        self._gb = _openkl.GroupBy(df._tbl, self.by)
+
+    @property
+    def ngroups(self):
+        return self._gb.num_groups
+
+    def __getitem__(self, item):
+        if isinstance(item, str):
+            return SeriesGroupBy(self.df, self.by, item, self._gb)
+        elif isinstance(item, (list, tuple)):
+            selected_cols = self.by + [c for c in item if c not in self.by]
+            return DataFrameGroupBy(self.df[selected_cols], self.by)
+        raise TypeError(f"Invalid column key: {type(item)}")
+
+    def agg(self, arg):
+        """
+        Aggregate using one or more operations.
+        arg can be:
+        - str: 'sum', 'mean', etc.
+        - list of str: ['sum', 'mean']
+        - dict: {'col_a': 'sum', 'col_b': ['mean', 'min']}
+        """
+        pairs = []
+        if isinstance(arg, str):
+            agg_type = _parse_agg_type(arg)
+            for c in self.df.columns:
+                if c not in self.by:
+                    pairs.append((c, agg_type))
+        elif isinstance(arg, (list, tuple)):
+            for op in arg:
+                agg_type = _parse_agg_type(op)
+                for c in self.df.columns:
+                    if c not in self.by:
+                        pairs.append((c, agg_type))
+        elif isinstance(arg, dict):
+            for col, ops in arg.items():
+                if isinstance(ops, str):
+                    pairs.append((col, _parse_agg_type(ops)))
+                elif isinstance(ops, (list, tuple)):
+                    for op in ops:
+                        pairs.append((col, _parse_agg_type(op)))
+                else:
+                    raise TypeError(f"Invalid aggregation for column {col}: {ops}")
+        else:
+            raise TypeError(f"Unsupported aggregation specification: {type(arg)}")
+
+        tbl = self._gb.agg(pairs)
+        return DataFrame(tbl, device=self.df.device)
+
+    def sum(self):
+        return DataFrame(self._gb.sum(), device=self.df.device)
+
+    def mean(self):
+        return DataFrame(self._gb.mean(), device=self.df.device)
+
+    def min(self):
+        return DataFrame(self._gb.min(), device=self.df.device)
+
+    def max(self):
+        return DataFrame(self._gb.max(), device=self.df.device)
+
+    def count(self):
+        return DataFrame(self._gb.count(), device=self.df.device)
+
+    def std(self):
+        return DataFrame(self._gb.std(), device=self.df.device)
+
+    def var(self):
+        return DataFrame(self._gb.var(), device=self.df.device)
+
+    def shift(self, periods=1, fill_value=None):
+        fill = float("nan") if fill_value is None else float(fill_value)
+        data = {}
+        for c in self.df.columns:
+            if c not in self.by:
+                data[c] = Series(self._gb.shift(c, int(periods), fill), name=c)
+            else:
+                data[c] = self.df[c]
+        return DataFrame(data)
+
+    def diff(self, periods=1):
+        data = {}
+        for c in self.df.columns:
+            if c not in self.by:
+                data[c] = Series(self._gb.diff(c, int(periods)), name=c)
+            else:
+                data[c] = self.df[c]
+        return DataFrame(data)
+
+    def pct_change(self, periods=1):
+        data = {}
+        for c in self.df.columns:
+            if c not in self.by:
+                data[c] = Series(self._gb.pct_change(c, int(periods)), name=c)
+            else:
+                data[c] = self.df[c]
+        return DataFrame(data)
+
+    def cumsum(self):
+        data = {}
+        for c in self.df.columns:
+            if c not in self.by:
+                data[c] = Series(self._gb.cumsum(c), name=c)
+            else:
+                data[c] = self.df[c]
+        return DataFrame(data)
+
+    def cumprod(self):
+        data = {}
+        for c in self.df.columns:
+            if c not in self.by:
+                data[c] = Series(self._gb.cumprod(c), name=c)
+            else:
+                data[c] = self.df[c]
+        return DataFrame(data)
+
+    def cummin(self):
+        data = {}
+        for c in self.df.columns:
+            if c not in self.by:
+                data[c] = Series(self._gb.cummin(c), name=c)
+            else:
+                data[c] = self.df[c]
+        return DataFrame(data)
+
+    def cummax(self):
+        data = {}
+        for c in self.df.columns:
+            if c not in self.by:
+                data[c] = Series(self._gb.cummax(c), name=c)
+            else:
+                data[c] = self.df[c]
+        return DataFrame(data)
+
+    def rank(self, method="average", ascending=True):
+        data = {}
+        for c in self.df.columns:
+            if c not in self.by:
+                data[c] = Series(self._gb.rank(c, str(method).lower(), bool(ascending)), name=c)
+            else:
+                data[c] = self.df[c]
+        return DataFrame(data)
+
+    def rolling(self, window, min_periods=None):
+        return GroupedRolling(self, window, min_periods)
+
+
+class SeriesGroupBy:
+    """Grouped single column supporting aggregations."""
+    def __init__(self, df, by, target_col, gb=None):
+        self.df = df
+        self.by = by
+        self.target_col = target_col
+        self._gb = gb if gb is not None else _openkl.GroupBy(df._tbl, by)
+
+    def agg(self, arg):
+        if isinstance(arg, str):
+            pairs = [(self.target_col, _parse_agg_type(arg))]
+        elif isinstance(arg, (list, tuple)):
+            pairs = [(self.target_col, _parse_agg_type(op)) for op in arg]
+        else:
+            raise TypeError(f"Unsupported aggregation: {arg}")
+        tbl = self._gb.agg(pairs)
+        return DataFrame(tbl, device=self.df.device)
+
+    def sum(self):
+        return self.agg("sum")
+
+    def mean(self):
+        return self.agg("mean")
+
+    def min(self):
+        return self.agg("min")
+
+    def max(self):
+        return self.agg("max")
+
+    def count(self):
+        return self.agg("count")
+
+    def std(self):
+        return self.agg("std")
+
+    def var(self):
+        return self.agg("var")
+
+    def shift(self, periods=1, fill_value=None):
+        fill = float("nan") if fill_value is None else float(fill_value)
+        return Series(self._gb.shift(self.target_col, int(periods), fill), name=self.target_col)
+
+    def diff(self, periods=1):
+        return Series(self._gb.diff(self.target_col, int(periods)), name=self.target_col)
+
+    def pct_change(self, periods=1):
+        return Series(self._gb.pct_change(self.target_col, int(periods)), name=self.target_col)
+
+    def cumsum(self):
+        return Series(self._gb.cumsum(self.target_col), name=self.target_col)
+
+    def cumprod(self):
+        return Series(self._gb.cumprod(self.target_col), name=self.target_col)
+
+    def cummin(self):
+        return Series(self._gb.cummin(self.target_col), name=self.target_col)
+
+    def cummax(self):
+        return Series(self._gb.cummax(self.target_col), name=self.target_col)
+
+    def rank(self, method="average", ascending=True):
+        return Series(self._gb.rank(self.target_col, str(method).lower(), bool(ascending)), name=self.target_col)
+
+    def rolling(self, window, min_periods=None):
+        return GroupedRolling(self, window, min_periods, target_col=self.target_col)
+
+
+class DataFrameRolling:
+    """Sliding window calculations across DataFrame columns."""
+    def __init__(self, df, window, min_periods=None):
+        self._df = df
+        self._window = int(window)
+        self._min_periods = int(min_periods) if min_periods is not None else 0
+
+    def mean(self):
+        data = {}
+        for c in self._df.columns:
+            s = self._df[c]
+            if s.dtype in (_openkl.DataType.Float32, _openkl.DataType.Float64, _openkl.DataType.Int32, _openkl.DataType.Int64, _openkl.DataType.UInt8):
+                data[c] = s.rolling(self._window, self._min_periods).mean()
+        return DataFrame(data, device=self._df.device)
+
+    def sum(self):
+        data = {}
+        for c in self._df.columns:
+            s = self._df[c]
+            if s.dtype in (_openkl.DataType.Float32, _openkl.DataType.Float64, _openkl.DataType.Int32, _openkl.DataType.Int64, _openkl.DataType.UInt8):
+                data[c] = s.rolling(self._window, self._min_periods).sum()
+        return DataFrame(data, device=self._df.device)
+
+    def min(self):
+        data = {}
+        for c in self._df.columns:
+            s = self._df[c]
+            if s.dtype in (_openkl.DataType.Float32, _openkl.DataType.Float64, _openkl.DataType.Int32, _openkl.DataType.Int64, _openkl.DataType.UInt8):
+                data[c] = s.rolling(self._window, self._min_periods).min()
+        return DataFrame(data, device=self._df.device)
+
+    def max(self):
+        data = {}
+        for c in self._df.columns:
+            s = self._df[c]
+            if s.dtype in (_openkl.DataType.Float32, _openkl.DataType.Float64, _openkl.DataType.Int32, _openkl.DataType.Int64, _openkl.DataType.UInt8):
+                data[c] = s.rolling(self._window, self._min_periods).max()
+        return DataFrame(data, device=self._df.device)
+
+    def std(self, ddof=1):
+        data = {}
+        for c in self._df.columns:
+            s = self._df[c]
+            if s.dtype in (_openkl.DataType.Float32, _openkl.DataType.Float64, _openkl.DataType.Int32, _openkl.DataType.Int64, _openkl.DataType.UInt8):
+                data[c] = s.rolling(self._window, self._min_periods).std(ddof)
+        return DataFrame(data, device=self._df.device)
+
+    def var(self, ddof=1):
+        data = {}
+        for c in self._df.columns:
+            s = self._df[c]
+            if s.dtype in (_openkl.DataType.Float32, _openkl.DataType.Float64, _openkl.DataType.Int32, _openkl.DataType.Int64, _openkl.DataType.UInt8):
+                data[c] = s.rolling(self._window, self._min_periods).var(ddof)
+        return DataFrame(data, device=self._df.device)
+
+
+class GroupedRolling:
+    """Sliding window calculations across partitioned groups."""
+    def __init__(self, gb, window, min_periods=None, target_col=None):
+        self._gb = gb
+        self._window = int(window)
+        self._min_periods = int(min_periods) if min_periods is not None else 0
+        self._target_col = target_col
+
+    def mean(self):
+        if self._target_col:
+            col = self._gb._gb.rolling_mean(self._target_col, self._window, self._min_periods)
+            return Series(col, name=self._target_col)
+        data = {}
+        for c in self._gb.df.columns:
+            if c not in self._gb.by:
+                col = self._gb._gb.rolling_mean(c, self._window, self._min_periods)
+                data[c] = Series(col, name=c)
+            else:
+                data[c] = self._gb.df[c]
+        return DataFrame(data)
+
+    def sum(self):
+        if self._target_col:
+            col = self._gb._gb.rolling_sum(self._target_col, self._window, self._min_periods)
+            return Series(col, name=self._target_col)
+        data = {}
+        for c in self._gb.df.columns:
+            if c not in self._gb.by:
+                col = self._gb._gb.rolling_sum(c, self._window, self._min_periods)
+                data[c] = Series(col, name=c)
+            else:
+                data[c] = self._gb.df[c]
+        return DataFrame(data)
+
+    def min(self):
+        if self._target_col:
+            col = self._gb._gb.rolling_min(self._target_col, self._window, self._min_periods)
+            return Series(col, name=self._target_col)
+        data = {}
+        for c in self._gb.df.columns:
+            if c not in self._gb.by:
+                col = self._gb._gb.rolling_min(c, self._window, self._min_periods)
+                data[c] = Series(col, name=c)
+            else:
+                data[c] = self._gb.df[c]
+        return DataFrame(data)
+
+    def max(self):
+        if self._target_col:
+            col = self._gb._gb.rolling_max(self._target_col, self._window, self._min_periods)
+            return Series(col, name=self._target_col)
+        data = {}
+        for c in self._gb.df.columns:
+            if c not in self._gb.by:
+                col = self._gb._gb.rolling_max(c, self._window, self._min_periods)
+                data[c] = Series(col, name=c)
+            else:
+                data[c] = self._gb.df[c]
+        return DataFrame(data)
+
+    def std(self, ddof=1):
+        if self._target_col:
+            col = self._gb._gb.rolling_std(self._target_col, self._window, self._min_periods, int(ddof))
+            return Series(col, name=self._target_col)
+        data = {}
+        for c in self._gb.df.columns:
+            if c not in self._gb.by:
+                col = self._gb._gb.rolling_std(c, self._window, self._min_periods, int(ddof))
+                data[c] = Series(col, name=c)
+            else:
+                data[c] = self._gb.df[c]
+        return DataFrame(data)
+
+    def var(self, ddof=1):
+        if self._target_col:
+            col = self._gb._gb.rolling_var(self._target_col, self._window, self._min_periods, int(ddof))
+            return Series(col, name=self._target_col)
+        data = {}
+        for c in self._gb.df.columns:
+            if c not in self._gb.by:
+                col = self._gb._gb.rolling_var(c, self._window, self._min_periods, int(ddof))
+                data[c] = Series(col, name=c)
+            else:
+                data[c] = self._gb.df[c]
+        return DataFrame(data)
+

@@ -3,6 +3,7 @@
 #include <sstream>
 #include <iomanip>
 #include <algorithm>
+#include <future>
 
 namespace openkl {
 
@@ -119,14 +120,75 @@ std::shared_ptr<Table> Table::filter(const Column& mask) const {
         throw std::invalid_argument("Filter mask size mismatch");
     }
 
-    std::vector<std::shared_ptr<Column>> filtered_cols;
-    filtered_cols.reserve(columns_.size());
+    auto indices = Engine::extract_matching_indices(mask);
+    size_t match_count = indices.size();
 
-    for (const auto& col : columns_) {
-        filtered_cols.push_back(Engine::filter(*col, mask));
+    if (match_count == 0) {
+        std::vector<std::shared_ptr<Column>> empty_cols;
+        empty_cols.reserve(columns_.size());
+        for (const auto& col : columns_) {
+            empty_cols.push_back(Column::create(col->type(), 0, col->device(), col->name()));
+        }
+        return std::make_shared<Table>(empty_cols);
+    }
+
+    std::vector<std::shared_ptr<Column>> filtered_cols(columns_.size());
+
+    if (columns_.size() > 1 && num_rows_ >= 50000) {
+        std::vector<std::future<void>> futures;
+        futures.reserve(columns_.size());
+        for (size_t c = 0; c < columns_.size(); ++c) {
+            futures.push_back(std::async(std::launch::async, [&, c]() {
+                filtered_cols[c] = Engine::filter_indices(*columns_[c], indices.data(), match_count);
+            }));
+        }
+        for (auto& f : futures) {
+            f.get();
+        }
+    } else {
+        for (size_t c = 0; c < columns_.size(); ++c) {
+            filtered_cols[c] = Engine::filter_indices(*columns_[c], indices.data(), match_count);
+        }
     }
 
     return std::make_shared<Table>(filtered_cols);
+}
+
+std::shared_ptr<Table> Table::slice(size_t offset, size_t length) const {
+    if (offset > num_rows_) offset = num_rows_;
+    if (offset + length > num_rows_) length = num_rows_ - offset;
+
+    std::vector<std::shared_ptr<Column>> sliced_cols;
+    sliced_cols.reserve(columns_.size());
+
+    for (const auto& col : columns_) {
+        DataType dt = col->type();
+        std::string name = col->name();
+
+        if (dt == DataType::String || dt == DataType::Categorical) {
+            std::vector<std::string> strings;
+            strings.reserve(length);
+            for (size_t i = 0; i < length; ++i) {
+                strings.emplace_back(col->get_string(offset + i));
+            }
+            if (dt == DataType::Categorical) {
+                sliced_cols.push_back(Column::from_categorical(strings, col->device(), name));
+            } else {
+                sliced_cols.push_back(Column::from_strings(strings, col->device(), name));
+            }
+        } else {
+            auto out_col = Column::create(dt, length, col->device(), name);
+            if (length > 0 && col->buffer() && col->buffer()->data()) {
+                size_t elem_size = data_type_size(dt);
+                const uint8_t* src = reinterpret_cast<const uint8_t*>(col->buffer()->data()) + offset * elem_size;
+                uint8_t* dst = reinterpret_cast<uint8_t*>(out_col->buffer()->data());
+                std::memcpy(dst, src, length * elem_size);
+            }
+            sliced_cols.push_back(out_col);
+        }
+    }
+
+    return std::make_shared<Table>(sliced_cols);
 }
 
 std::string Table::to_string(size_t max_rows) const {
@@ -171,6 +233,7 @@ std::string Table::to_string(size_t max_rows) const {
                     cell << col->data<int32_t>()[r];
                     break;
                 case DataType::Int64:
+                case DataType::Timestamp:
                     cell << col->data<int64_t>()[r];
                     break;
                 case DataType::UInt8:
@@ -178,6 +241,10 @@ std::string Table::to_string(size_t max_rows) const {
                     break;
                 case DataType::Bool:
                     cell << (col->data<uint8_t>()[r] ? "True" : "False");
+                    break;
+                case DataType::String:
+                case DataType::Categorical:
+                    cell << col->get_string(r);
                     break;
             }
             ss << std::setw(16) << cell.str();
@@ -196,6 +263,70 @@ std::string Table::to_string(size_t max_rows) const {
 
 std::shared_ptr<Table> Table::create(std::vector<std::shared_ptr<Column>> columns) {
     return std::make_shared<Table>(std::move(columns));
+}
+
+std::shared_ptr<Table> Table::concat(const std::vector<std::shared_ptr<Table>>& tables) {
+    if (tables.empty()) return std::make_shared<Table>();
+    if (tables.size() == 1) return tables[0];
+
+    std::vector<std::shared_ptr<Table>> non_empty;
+    for (const auto& t : tables) {
+        if (t && t->num_rows() > 0) non_empty.push_back(t);
+    }
+    if (non_empty.empty()) return tables[0];
+    if (non_empty.size() == 1) return non_empty[0];
+
+    const auto& base = *non_empty[0];
+    size_t num_cols = base.num_columns();
+    size_t total_rows = 0;
+    for (const auto& t : non_empty) {
+        if (t->num_columns() != num_cols) {
+            throw std::invalid_argument("Table::concat: all tables must have the same number of columns");
+        }
+        total_rows += t->num_rows();
+    }
+
+    std::vector<std::shared_ptr<Column>> out_cols;
+    out_cols.reserve(num_cols);
+
+    for (size_t c = 0; c < num_cols; ++c) {
+        auto base_col = base.get_column(c);
+        DataType dt = base_col->type();
+        std::string name = base_col->name();
+
+        if (dt == DataType::String || dt == DataType::Categorical) {
+            std::vector<std::string> all_strings;
+            all_strings.reserve(total_rows);
+            for (const auto& t : non_empty) {
+                auto col = t->get_column(c);
+                size_t n = t->num_rows();
+                for (size_t i = 0; i < n; ++i) {
+                    all_strings.emplace_back(col->get_string(i));
+                }
+            }
+            if (dt == DataType::Categorical) {
+                out_cols.push_back(Column::from_categorical(all_strings, base_col->device(), name));
+            } else {
+                out_cols.push_back(Column::from_strings(all_strings, base_col->device(), name));
+            }
+        } else {
+            auto out_col = Column::create(dt, total_rows, base_col->device(), name);
+            uint8_t* dst_ptr = reinterpret_cast<uint8_t*>(out_col->buffer()->data());
+            size_t elem_size = data_type_size(dt);
+            size_t offset = 0;
+
+            for (const auto& t : non_empty) {
+                auto col = t->get_column(c);
+                size_t byte_count = t->num_rows() * elem_size;
+                const uint8_t* src_ptr = reinterpret_cast<const uint8_t*>(col->buffer()->data());
+                std::memcpy(dst_ptr + offset, src_ptr, byte_count);
+                offset += byte_count;
+            }
+            out_cols.push_back(out_col);
+        }
+    }
+
+    return std::make_shared<Table>(out_cols);
 }
 
 } // namespace openkl

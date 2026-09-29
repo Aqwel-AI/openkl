@@ -12,7 +12,10 @@ enum class DataType {
     Int32,
     Int64,
     UInt8,
-    Bool
+    Bool,
+    String,
+    Categorical,
+    Timestamp
 };
 
 enum class DeviceType {
@@ -24,24 +27,30 @@ enum class DeviceType {
 
 inline size_t data_type_size(DataType type) {
     switch (type) {
-        case DataType::Float32: return sizeof(float);
-        case DataType::Float64: return sizeof(double);
-        case DataType::Int32:   return sizeof(int32_t);
-        case DataType::Int64:   return sizeof(int64_t);
-        case DataType::UInt8:   return sizeof(uint8_t);
-        case DataType::Bool:    return sizeof(bool);
+        case DataType::Float32:     return sizeof(float);
+        case DataType::Float64:     return sizeof(double);
+        case DataType::Int32:       return sizeof(int32_t);
+        case DataType::Int64:       return sizeof(int64_t);
+        case DataType::UInt8:       return sizeof(uint8_t);
+        case DataType::Bool:        return sizeof(bool);
+        case DataType::String:      return sizeof(int32_t); // offset index size
+        case DataType::Categorical: return sizeof(int32_t); // category code size
+        case DataType::Timestamp:   return sizeof(int64_t); // epoch nanoseconds
     }
     return 0;
 }
 
 inline std::string data_type_name(DataType type) {
     switch (type) {
-        case DataType::Float32: return "float32";
-        case DataType::Float64: return "float64";
-        case DataType::Int32:   return "int32";
-        case DataType::Int64:   return "int64";
-        case DataType::UInt8:   return "uint8";
-        case DataType::Bool:    return "bool";
+        case DataType::Float32:     return "float32";
+        case DataType::Float64:     return "float64";
+        case DataType::Int32:       return "int32";
+        case DataType::Int64:       return "int64";
+        case DataType::UInt8:       return "uint8";
+        case DataType::Bool:        return "bool";
+        case DataType::String:      return "string";
+        case DataType::Categorical: return "categorical";
+        case DataType::Timestamp:   return "timestamp[ns]";
     }
     return "unknown";
 }

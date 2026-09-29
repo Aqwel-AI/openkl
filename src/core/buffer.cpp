@@ -7,6 +7,10 @@
 #include "../metal/metal_engine.h"
 #endif
 
+#ifdef OPENKL_ENABLE_CUDA
+#include "../cuda/cuda_engine.h"
+#endif
+
 namespace openkl {
 
 Buffer::Buffer(size_t size_in_bytes, DeviceType device)
@@ -62,6 +66,18 @@ void Buffer::allocate() {
     }
 #endif
 
+#ifdef OPENKL_ENABLE_CUDA
+    if (device_ == DeviceType::CUDA && cuda::is_available()) {
+        data_ = cuda::allocate_managed(alloc_bytes);
+        if (data_) {
+            native_handle_ = data_;
+            return;
+        }
+        // Fallback to CPU if allocation failed
+        device_ = DeviceType::CPU;
+    }
+#endif
+
     // Standard 64-byte aligned CPU allocation
 #if defined(_MSC_VER)
     data_ = _aligned_malloc(alloc_bytes, 64);
@@ -86,10 +102,19 @@ void Buffer::deallocate() {
     }
 
 #ifdef OPENKL_ENABLE_METAL
-    if (native_handle_) {
+    if (native_handle_ && device_ == DeviceType::Metal) {
         metal::free_buffer(native_handle_);
         native_handle_ = nullptr;
         data_ = nullptr;
+        return;
+    }
+#endif
+
+#ifdef OPENKL_ENABLE_CUDA
+    if (device_ == DeviceType::CUDA && data_) {
+        cuda::free_managed(data_);
+        data_ = nullptr;
+        native_handle_ = nullptr;
         return;
     }
 #endif

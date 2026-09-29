@@ -1,0 +1,68 @@
+name: OpenKL CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-and-test:
+    name: Build & Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, ubuntu-latest]
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+
+      - name: Install System Dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build build-essential libarrow-dev libparquet-dev
+
+      - name: Install System Dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install cmake ninja apache-arrow
+
+      - name: Install Python Build & Test Dependencies
+        run: |
+          pip install --upgrade pip setuptools wheel pybind11 pytest numpy pyarrow pandas polars deltalake pyiceberg numba jupyter nbconvert
+
+      - name: Configure CMake
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=$(which python3)
+
+      - name: Build C++ Core and Test Executable
+        run: |
+          cmake --build build --config Release
+
+      - name: Run C++ Test Suite (All 22 Suites)
+        run: |
+          ./build/openkl_cpp_tests
+
+      - name: Install OpenKL Python Extension
+        run: |
+          pip install -e . --no-build-isolation
+
+      - name: Run Python Pytest Test Suite
+        run: |
+          pytest tests/python/ -v
+
+      - name: Run End-to-End Jupyter Verification Notebook
+        run: |
+          jupyter nbconvert --to notebook --execute --inplace tests/python/main.ipynb
