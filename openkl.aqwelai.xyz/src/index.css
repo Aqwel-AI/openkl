@@ -3,8 +3,8 @@
 @theme {
   --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: 'Geist Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  --color-canvas: #050505;
-  --color-canvas-subtle: #0c0c0c;
+  --color-canvas: #000000;
+  --color-canvas-subtle: #0a0a0a;
   --color-canvas-card: #101010;
   --color-border-subtle: #1c1c1c;
   --color-border-default: #242424;
@@ -12,7 +12,7 @@
   --color-text-primary: #f5f5f5;
   --color-text-secondary: #8a8a8a;
   --color-text-muted: #555555;
-  --color-accent-green: #34d399;
+  --color-accent-green: #00d26a;
 }
 
 * {
@@ -20,7 +20,7 @@
 }
 
 html, body {
-  background-color: #050505;
+  background-color: #000000;
   color: #F5F5F5;
   margin: 0;
   padding: 0;
@@ -39,7 +39,7 @@ html, body {
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #050505;
+  background: #000000;
 }
 ::-webkit-scrollbar-thumb {
   background: #222222;
@@ -56,6 +56,24 @@ html, body {
 
 .animate-pulse-slow {
   animation: pulseSlow 3.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-7px) rotate(0.8deg); }
+}
+
+@keyframes floatMedium {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-11px) rotate(-1.2deg); }
+}
+
+.animate-float-slow {
+  animation: floatSlow 5.5s ease-in-out infinite;
+}
+
+.animate-float-medium {
+  animation: floatMedium 4.8s ease-in-out infinite;
 }
 
 .tech-grid-pattern {

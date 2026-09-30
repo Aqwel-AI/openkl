@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { ArrowUpRight, Mail, ArrowLeft, Clock } from 'lucide-react';
 import { OpenKLCircuit } from './components/OpenKLCircuit';
+import { DevDayTokens } from './components/DevDayTokens';
 import { GithubIcon } from './components/GithubIcon';
 
 type Page = 'home' | 'about' | 'papers';
@@ -47,6 +48,9 @@ export function App() {
     <main className="h-screen w-screen overflow-hidden bg-[#000000] text-[#F5F5F5] font-sans flex flex-col justify-between select-none relative">
       {/* Background subtle technical grid */}
       <div className="absolute inset-0 tech-grid-pattern opacity-25 pointer-events-none" />
+
+      {/* Floating OpenAI DevDay Geometric Character Tokens */}
+      {currentPage === 'home' && <DevDayTokens />}
 
       {/* TOP HEADER: ONLY 'OpenKL' on left, 'About us' and 'Papers' on right */}
       <header className="relative z-20 w-full px-6 sm:px-10 py-5 flex items-center justify-between border-b border-[#141414]">
@@ -95,48 +99,48 @@ export function App() {
         </nav>
       </header>
 
-      {/* CENTER / HERO CONTENT */}
+      {/* CENTER / HERO CONTENT (EXACT OPENAI DEVDAY MAIN SECTION STYLE) */}
       {currentPage === 'home' && (
         <section className="relative z-10 flex-1 flex flex-col items-center justify-center text-center px-4 max-w-4xl mx-auto my-auto py-2 sm:py-4">
-          {/* Editorial Headline */}
-          <h1 className="text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-sans font-semibold tracking-[-0.03em] text-[#FFFFFF] leading-[1.04] uppercase">
-            OPENKL IS IN PROCESS<br />
-            <span className="text-[#00D26A]">OF DEVELOPMENT.</span>
+          {/* Main Title matching "OpenAI DevDay [2026]" */}
+          <h1 className="text-4xl sm:text-6xl md:text-7xl font-sans font-medium tracking-[-0.03em] text-[#FFFFFF] flex items-center justify-center flex-wrap gap-x-3.5 leading-tight">
+            <span>OpenKL</span>
+            <span className="text-[#00D26A]">In Development</span>
+            <span className="text-[#A855F7] font-mono tracking-tight font-normal">
+              [2026]
+            </span>
           </h1>
 
-          {/* Supporting Copy */}
-          <p className="mt-4 sm:mt-5 text-sm sm:text-base md:text-lg text-[#8A8A8A] max-w-2xl font-light leading-relaxed">
-            An experimental high-performance data engineering and scientific computing foundation.
-            Engineered for memory-aware execution graphs, zero-copy columnar primitives, and heterogeneous hardware acceleration.
+          {/* Subtext matching DevDay editorial 2-line layout */}
+          <p className="mt-4 sm:mt-5 text-sm sm:text-base md:text-lg text-[#AAAAAA] max-w-xl font-normal leading-relaxed">
+            Next-generation high-performance data engineering and scientific computing,
+            engineered for memory-aware execution graphs and zero-copy primitives.
           </p>
 
-          {/* Action Buttons */}
-          <div className="mt-7 sm:mt-8 flex flex-wrap items-center justify-center gap-3 font-mono text-xs">
+          {/* Pill Actions matching DevDay "Watch live" button */}
+          <div className="mt-7 sm:mt-8 flex flex-wrap items-center justify-center gap-3">
             <button
               onClick={() => navigateTo('papers')}
-              className="inline-flex items-center space-x-2 px-5 py-2.5 rounded bg-[#F5F5F5] text-[#050505] font-semibold hover:bg-white transition cursor-pointer shadow-md"
+              className="rounded-full px-7 py-2.5 bg-white text-black font-medium text-sm hover:bg-[#E5E5E5] transition shadow-lg cursor-pointer"
             >
-              <span>Explore Papers</span>
-              <ArrowUpRight className="w-3.5 h-3.5 text-[#050505]" />
+              Explore Papers
             </button>
+
+            <a
+              href="mailto:aksel.aghajanyan@aqwel.ai"
+              className="rounded-full px-6 py-2.5 bg-[#141414] hover:bg-[#1E1E1E] border border-[#2A2A2A] text-white text-sm transition"
+            >
+              Inquire: Pilot
+            </a>
 
             <a
               href="https://github.com/AkselAghajanyan/openkl"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center space-x-2 px-4 py-2.5 rounded bg-[#0D0D0D] hover:bg-[#161616] border border-[#262626] text-[#CCCCCC] hover:text-[#F5F5F5] transition"
+              className="rounded-full px-5 py-2.5 bg-[#0A0A0A] hover:bg-[#141414] border border-[#222222] text-[#8A8A8A] hover:text-[#FFFFFF] text-sm transition flex items-center space-x-1.5"
             >
               <GithubIcon className="w-3.5 h-3.5" />
-              <span>GitHub Repository</span>
-              <ArrowUpRight className="w-3 h-3 opacity-60" />
-            </a>
-
-            <a
-              href="mailto:aksel.aghajanyan@aqwel.ai"
-              className="inline-flex items-center space-x-2 px-4 py-2.5 rounded bg-[#0A0A0A] hover:bg-[#121212] border border-[#202020] text-[#8A8A8A] hover:text-[#00D26A] transition"
-            >
-              <Mail className="w-3.5 h-3.5 text-[#00D26A]" />
-              <span>Inquire: Private Pilot</span>
+              <span>GitHub</span>
             </a>
           </div>
         </section>
@@ -150,9 +154,8 @@ export function App() {
             <span>RESEARCH PUBLICATIONS</span>
           </div>
 
-          <h1 className="text-3xl sm:text-5xl md:text-6xl font-sans font-semibold tracking-[-0.03em] text-[#FFFFFF] leading-[1.04] uppercase">
-            PAPERS<br />
-            <span className="text-[#00D26A]">COMING SOON.</span>
+          <h1 className="text-4xl sm:text-6xl md:text-7xl font-sans font-medium tracking-[-0.03em] text-[#FFFFFF] leading-[1.04]">
+            PAPERS <span className="text-[#00D26A]">COMING SOON.</span>
           </h1>
 
           <p className="mt-4 sm:mt-5 text-sm sm:text-base md:text-lg text-[#8A8A8A] max-w-xl font-light leading-relaxed">
@@ -191,7 +194,7 @@ export function App() {
             <span>AQWEL AI RESEARCH LAB</span>
           </div>
 
-          <h1 className="text-3xl sm:text-5xl md:text-6xl font-sans font-semibold tracking-[-0.03em] text-[#FFFFFF] leading-[1.04] uppercase">
+          <h1 className="text-4xl sm:text-6xl md:text-7xl font-sans font-medium tracking-[-0.03em] text-[#FFFFFF] leading-[1.04]">
             ABOUT <span className="text-[#00D26A]">OPENKL.</span>
           </h1>
 
@@ -224,9 +227,9 @@ export function App() {
 
       {/* FOOTER & VECTOR GRAPHIC (EXACTLY MATCHING OPENAI DEVDAY FOOTER) */}
       <footer className="relative z-10 w-full flex flex-col justify-end pt-2 pb-0">
-        {/* Sleek Minimal Meta Bar in crisp sans-serif */}
+        {/* Sleek Minimal Meta Bar without icon */}
         <div className="max-w-7xl mx-auto w-full px-6 sm:px-10 pb-4 flex items-center justify-between font-sans text-[13px] sm:text-sm text-[#999999]">
-          {/* Left: Aqwel AI Copyright */}
+          {/* Left: Pure Text Aqwel AI Copyright (without icon) */}
           <span className="text-[#F5F5F5] font-normal tracking-[-0.01em]">
             Aqwel AI © 2026
           </span>
