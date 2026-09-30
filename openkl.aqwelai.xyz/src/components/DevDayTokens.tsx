@@ -54,26 +54,6 @@ export const DevDayTokens: React.FC = () => {
           <span className="text-white font-mono text-xl sm:text-2xl font-bold">^</span>
         </div>
       </div>
-
-      {/* 4. RIGHT EDGE TOKEN: Electric blue peeking dome */}
-      <div
-        className="hidden md:block absolute right-0 top-1/3 transition-transform duration-700 ease-out"
-        style={{
-          transform: `translate(${mousePos.x * 8}px, ${mousePos.y * 15}px)`,
-        }}
-      >
-        <div className="w-7 sm:w-9 h-20 sm:h-28 rounded-l-full bg-[#2563EB] shadow-[0_0_30px_rgba(37,99,235,0.4)]" />
-      </div>
-
-      {/* 5. BOTTOM EDGE PEEK: Subtle orange circle */}
-      <div
-        className="hidden sm:block absolute -bottom-10 left-1/3 transition-transform duration-700 ease-out"
-        style={{
-          transform: `translate(${mousePos.x * -10}px, ${mousePos.y * -8}px)`,
-        }}
-      >
-        <div className="w-18 sm:w-22 h-18 sm:h-22 rounded-full bg-[#F97316] opacity-70 shadow-[0_0_40px_rgba(249,115,22,0.3)]" />
-      </div>
     </div>
   );
 };
