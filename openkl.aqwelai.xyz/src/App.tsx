@@ -222,10 +222,10 @@ export function App() {
         </section>
       )}
 
-      {/* FOOTER & VECTOR GRAPHIC (EXACTLY LIKE THE REFERENCE SCREENSHOT) */}
-      <footer className="relative z-10 w-full flex flex-col justify-end pt-2">
-        {/* Sleek Minimal Meta Bar */}
-        <div className="max-w-7xl mx-auto w-full px-6 sm:px-10 pb-3 flex items-center justify-between text-xs font-mono text-[#777777]">
+      {/* FOOTER & VECTOR GRAPHIC (EXACTLY MATCHING OPENAI DEVDAY FOOTER) */}
+      <footer className="relative z-10 w-full flex flex-col justify-end pt-2 pb-0">
+        {/* Sleek Minimal Meta Bar in crisp sans-serif */}
+        <div className="max-w-7xl mx-auto w-full px-6 sm:px-10 pb-4 flex items-center justify-between font-sans text-[13px] sm:text-sm text-[#999999]">
           {/* Left: Aqwel AI Logo + Copyright */}
           <div className="flex items-center space-x-2.5">
             <svg
@@ -233,25 +233,34 @@ export function App() {
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             >
-              <rect x="3" y="3" width="18" height="18" rx="4" />
-              <circle cx="12" cy="12" r="3" fill="#00D26A" />
+              <polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2" />
+              <line x1="12" y1="22" x2="12" y2="15.5" />
+              <polyline points="22 8.5 12 15.5 2 8.5" />
             </svg>
-            <span className="text-[#CCCCCC]">Aqwel AI © 2026</span>
+            <span className="text-[#F5F5F5] font-normal tracking-[-0.01em]">
+              Aqwel AI © 2026
+            </span>
           </div>
 
           {/* Right: Meta Links */}
-          <div className="flex items-center space-x-6">
+          <div className="flex items-center space-x-6 sm:space-x-8">
             <button
               onClick={() => navigateTo('about')}
-              className="hover:text-[#FFFFFF] transition cursor-pointer"
+              className={`hover:text-[#FFFFFF] transition cursor-pointer ${
+                currentPage === 'about' ? 'text-[#00D26A]' : 'text-[#999999]'
+              }`}
             >
               About us
             </button>
             <button
               onClick={() => navigateTo('papers')}
-              className="hover:text-[#00D26A] transition cursor-pointer"
+              className={`hover:text-[#00D26A] transition cursor-pointer ${
+                currentPage === 'papers' ? 'text-[#00D26A]' : 'text-[#999999]'
+              }`}
             >
               Papers
             </button>
