@@ -226,25 +226,10 @@ export function App() {
       <footer className="relative z-10 w-full flex flex-col justify-end pt-2 pb-0">
         {/* Sleek Minimal Meta Bar in crisp sans-serif */}
         <div className="max-w-7xl mx-auto w-full px-6 sm:px-10 pb-4 flex items-center justify-between font-sans text-[13px] sm:text-sm text-[#999999]">
-          {/* Left: Aqwel AI Logo + Copyright */}
-          <div className="flex items-center space-x-2.5">
-            <svg
-              className="w-4 h-4 text-[#FFFFFF]"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2" />
-              <line x1="12" y1="22" x2="12" y2="15.5" />
-              <polyline points="22 8.5 12 15.5 2 8.5" />
-            </svg>
-            <span className="text-[#F5F5F5] font-normal tracking-[-0.01em]">
-              Aqwel AI © 2026
-            </span>
-          </div>
+          {/* Left: Aqwel AI Copyright */}
+          <span className="text-[#F5F5F5] font-normal tracking-[-0.01em]">
+            Aqwel AI © 2026
+          </span>
 
           {/* Right: Meta Links */}
           <div className="flex items-center space-x-6 sm:space-x-8">
