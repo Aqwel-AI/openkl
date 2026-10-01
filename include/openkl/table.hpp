@@ -19,6 +19,7 @@ public:
     size_t num_rows() const noexcept { return num_rows_; }
     size_t num_columns() const noexcept { return columns_.size(); }
     bool empty() const noexcept { return num_rows_ == 0 || columns_.empty(); }
+    const std::vector<std::shared_ptr<Column>>& columns() const noexcept { return columns_; }
 
     std::vector<std::string> column_names() const;
     bool has_column(const std::string& name) const;

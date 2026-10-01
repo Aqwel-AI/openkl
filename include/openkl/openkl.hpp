@@ -16,3 +16,5 @@
 #include "multi_gpu.hpp"
 #include "nvme_stream.hpp"
 #include "vector_engine.hpp"
+#include "flight_server.hpp"
+#include "stream_engine.hpp"

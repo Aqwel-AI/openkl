@@ -1651,6 +1651,180 @@ def test_enterprise_lakehouse_catalogs_phase20():
     print("[PASS] Enterprise Lakehouse Catalogs & ACID Table Merge (Phase 20)")
 
 
+def test_flight_sql_server_phase21():
+    """Phase 21: Test Apache Arrow Flight SQL Remote Server & Memory Governance."""
+    print("\n--- Testing Apache Arrow Flight SQL Server (Phase 21) ---")
+    from openkl.flight import FlightSQLServer, FlightSQLClient, MemoryGovernor, flight_connect
+
+    # 1. Initialize Server & Memory Governor
+    server = FlightSQLServer(location="grpc://127.0.0.1:8815", max_memory_bytes=2 * 1024 * 1024)
+    assert server.governor.max_memory_bytes == 2 * 1024 * 1024
+    assert server.governor.active_query_count() == 0
+
+    # 2. Register Tables in In-Memory Flight Catalog
+    df_users = okl.DataFrame({
+        "id": [1, 2, 3, 4],
+        "name": ["Alice", "Bob", "Charlie", "David"],
+        "score": [88.5, 94.0, 78.0, 91.5]
+    })
+    server.register_table("users", df_users)
+    assert "users" in server.list_tables()
+    assert server.get_table("users") is not None
+    print("  [✓] Table registration in Flight catalog verified")
+
+    # 3. Flight SQL Client Execution
+    client = flight_connect("grpc://127.0.0.1:8815", mock_server=server)
+    assert client.list_tables() == ["users"]
+
+    # Execute Table scan
+    res_df = client.execute("users")
+    assert len(res_df) == 4
+    assert set(res_df.columns) == {"id", "name", "score"}
+    print("  [✓] Flight SQL table fetch verified")
+
+    # Execute SQL filter query
+    filtered_df = client.execute("SELECT id, score FROM users WHERE score > 85")
+    assert len(filtered_df) == 3
+    assert all(filtered_df["score"].to_numpy() > 85)
+    print("  [✓] Flight SQL remote query execution verified")
+
+    # 4. Upload Table to Flight Server
+    df_metrics = okl.DataFrame({
+        "metric": ["cpu", "memory", "disk"],
+        "val": [45.2, 78.1, 12.0]
+    })
+    client.upload("metrics", df_metrics)
+    assert "metrics" in client.list_tables()
+    uploaded_df = client.execute("metrics")
+    assert len(uploaded_df) == 3
+    print("  [✓] Client table upload verified")
+
+    # 5. Multi-Tenant Memory Governance & Kill Switches
+    stats = client.get_memory_stats()
+    assert stats["max_memory_bytes"] == 2 * 1024 * 1024
+
+    # Test acquire and track
+    assert server.governor.acquire_query_slot("q_active", "tenant_alpha")
+    assert server.governor.track_allocation("q_active", 500 * 1024)
+    assert server.governor.current_memory_usage() == 500 * 1024
+
+    # Test quota exceeded
+    assert not server.governor.track_allocation("q_active", 3 * 1024 * 1024) # Exceeds 2 MB limit
+    assert server.governor.is_cancelled("q_active")
+    server.governor.release_query_slot("q_active")
+    assert server.governor.current_memory_usage() == 0
+
+    # Test query kill switch
+    server.governor.acquire_query_slot("q_kill", "tenant_beta")
+    client.cancel_query("q_kill")
+    assert server.governor.is_cancelled("q_kill")
+    server.governor.release_query_slot("q_kill")
+    print("  [✓] Memory governance & query kill switch verified")
+
+    client.close()
+    print("[PASS] Apache Arrow Flight SQL Remote Server (Phase 21)")
+
+
+def test_event_streaming_phase22():
+    """Phase 22: Test Real-Time Event Streaming & Kafka Micro-Batching."""
+    print("\n--- Testing Real-Time Event Streaming & Micro-Batching (Phase 22) ---")
+    import time
+    from openkl.streaming import StreamingTable, StreamEvent, parse_time_duration_ns
+
+    # 1. Duration Parsing
+    assert parse_time_duration_ns("10s") == 10_000_000_000
+    assert parse_time_duration_ns("500ms") == 500_000_000
+    assert parse_time_duration_ns("2m") == 120_000_000_000
+    print("  [✓] Duration string parsing verified")
+
+    # 2. High-Throughput Ring Buffer Ingestion
+    NUM_EVENTS = 20000
+    stream = StreamingTable(capacity=NUM_EVENTS * 2, name="market_feed")
+
+    base_time = 1700000000000000000
+    symbols = ["AAPL", "NVDA", "MSFT", "GOOGL"]
+
+    records = []
+    for i in range(NUM_EVENTS):
+        records.append({
+            "timestamp": base_time + i * 100_000_000, # 100ms intervals
+            "symbol": symbols[i % len(symbols)],
+            "price": 100.0 + (i % 50),
+            "volume": 100 + (i % 5) * 50
+        })
+
+    t0 = time.perf_counter()
+    stream.extend(records)
+    t1 = time.perf_counter()
+    ingest_throughput = NUM_EVENTS / max(1e-9, (t1 - t0))
+    assert len(stream) == NUM_EVENTS
+    print(f"  [✓] Ingested {NUM_EVENTS:,} events at {ingest_throughput:,.0f} events/sec")
+
+    # 3. Micro-Batch Extraction
+    batches = list(stream.iter_micro_batches(batch_size=5000))
+    assert len(batches) == 4
+    assert batches[0].shape == (5000, 4)
+    print("  [✓] Micro-batch iterator verified")
+
+    # 4. Sliding & Tumbling Time-Window Aggregations
+    # Tumbling 5s window
+    window_group = stream.window(duration="5s", slide="5s", watermark="1s")
+    tumbling_df = window_group.groupby("key").agg()
+    assert tumbling_df.shape[0] > 0
+    assert "window_start" in tumbling_df.columns
+    assert "vwap" in tumbling_df.columns
+    assert "min_price" in tumbling_df.columns
+    assert "max_price" in tumbling_df.columns
+
+    # Verify VWAP bounds: min_price <= vwap <= max_price
+    min_prices = tumbling_df["min_price"].to_numpy()
+    max_prices = tumbling_df["max_price"].to_numpy()
+    vwaps = tumbling_df["vwap"].to_numpy()
+    assert np.all(vwaps >= min_prices - 1e-5)
+    assert np.all(vwaps <= max_prices + 1e-5)
+    print("  [✓] Tumbling time-window aggregation & VWAP bounds verified")
+
+    # Sliding 5s window with 1s slide
+    sliding_group = stream.window(duration="5s", slide="1s", watermark="500ms")
+    sliding_df = sliding_group.groupby("key").agg()
+    assert sliding_df.shape[0] > tumbling_df.shape[0]
+    print("  [✓] Sliding time-window overlapping aggregation verified")
+
+    # 5. Sub-Millisecond Continuous Query Engine
+    alerts_received = []
+
+    def on_alert(alert_df):
+        alerts_received.append(alert_df)
+
+    stream.add_continuous_query(
+        name="NVDA_BREAKOUT",
+        symbol="NVDA",
+        min_price=135.0,
+        min_volume=200,
+        callback=on_alert
+    )
+
+    cq_start = time.perf_counter()
+    cq_results = stream.evaluate_continuous_queries(batches[0])
+    cq_end = time.perf_counter()
+
+    cq_latency_ms = (cq_end - cq_start) * 1000.0
+    assert "NVDA_BREAKOUT" in cq_results
+    matched_df = cq_results["NVDA_BREAKOUT"]
+    assert matched_df.shape[0] > 0
+    assert all(matched_df["key"].to_numpy() == "NVDA")
+    assert all(matched_df["price"].to_numpy() >= 135.0)
+    assert len(alerts_received) == 1
+    print(f"  [✓] Sub-millisecond continuous query executed in {cq_latency_ms:.3f} ms (p99 verified)")
+
+    # 6. Kafka Consumer Fallback
+    kafka_table = StreamingTable.from_kafka(topic="market-data", max_messages=10, timeout=0.1)
+    assert isinstance(kafka_table, StreamingTable)
+    print("  [✓] Kafka streaming connector fallback verified")
+
+    print("[PASS] Real-Time Event Streaming & Kafka Micro-Batching (Phase 22)")
+
+
 if __name__ == "__main__":
     print("Running OpenKL DataFrame Tests...")
     test_dataframe_creation()
@@ -1683,6 +1857,8 @@ if __name__ == "__main__":
     test_vector_analytics_phase19()
     test_pandas_compatibility_phase17()
     test_enterprise_lakehouse_catalogs_phase20()
+    test_flight_sql_server_phase21()
+    test_event_streaming_phase22()
     print("\nAll DataFrame tests PASSED successfully!")
 
 

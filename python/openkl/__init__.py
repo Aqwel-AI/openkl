@@ -202,6 +202,22 @@ from .catalog import (
     merge_into,
 )
 
+# 17. Apache Arrow Flight SQL Remote Server (Phase 21)
+from .flight import (
+    FlightSQLServer,
+    FlightSQLClient,
+    MemoryGovernor,
+    connect as flight_connect,
+)
+
+# 18. Real-Time Event Streaming & Kafka Micro-Batching (Phase 22)
+from .streaming import (
+    StreamEvent,
+    StreamingTable,
+    StreamWindowGroup,
+    parse_time_duration_ns,
+)
+
 __version__ = "0.1.0"
 __all__ = [
     "Series",
@@ -336,5 +352,15 @@ __all__ = [
     "PolarisCatalog",
     "MergeBuilder",
     "merge_into",
+    # Arrow Flight SQL Remote Server (Phase 21)
+    "FlightSQLServer",
+    "FlightSQLClient",
+    "MemoryGovernor",
+    "flight_connect",
+    # Real-Time Event Streaming & Kafka Micro-Batching (Phase 22)
+    "StreamEvent",
+    "StreamingTable",
+    "StreamWindowGroup",
+    "parse_time_duration_ns",
 ]
 

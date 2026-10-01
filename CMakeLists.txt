@@ -55,6 +55,8 @@ set(OPENKL_CORE_SOURCES
     src/core/multi_gpu.cpp
     src/core/nvme_stream.cpp
     src/core/vector_engine.cpp
+    src/core/flight_server.cpp
+    src/core/stream_engine.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

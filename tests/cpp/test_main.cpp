@@ -1338,6 +1338,154 @@ int main() {
         std::cout << "[PASS] 26. Enterprise Lakehouse Catalogs & ACID Table Merge Invariants (Phase 20 Parity)" << std::endl;
     }
 
+    // --------------------------------------------------------------------------
+    // 27. Phase 21: Apache Arrow Flight SQL Remote Server & Multi-Tenant Memory Governance
+    // --------------------------------------------------------------------------
+    {
+        using namespace openkl;
+
+        FlightServerConfig config;
+        config.host = "127.0.0.1";
+        config.port = 8815;
+        config.max_memory_bytes = 1024 * 1024; // 1 MB cap
+        config.max_concurrent_queries = 8;
+        config.query_timeout_seconds = 5.0;
+
+        FlightServer server(config);
+
+        // 27.1 In-Memory Catalog Registration
+        auto col_id = Column::from_vector<int32_t>({1, 2, 3, 4}, DeviceType::CPU, "id");
+        auto col_score = Column::from_vector<float>({92.5f, 88.0f, 95.5f, 79.0f}, DeviceType::CPU, "score");
+        auto tbl_users = Table::create({col_id, col_score});
+
+        server.catalog().register_table("users", tbl_users);
+        ASSERT_TRUE(server.catalog().has_table("users"), "Catalog must have 'users' table");
+        ASSERT_TRUE(server.catalog().table_count() == 1, "Catalog table count must be 1");
+        auto tbl_list = server.catalog().list_tables();
+        ASSERT_TRUE(!tbl_list.empty() && tbl_list[0] == "users", "Catalog list must return 'users'");
+
+        // 27.2 Query Preparation & Flight Ticket Generation
+        FlightInfo info = server.prepare_query("q_001", "SELECT * FROM users", "tenant_a");
+        ASSERT_TRUE(info.ticket_id == "q_001", "Ticket ID mismatch");
+        ASSERT_TRUE(info.total_records == 4, "Total records in FlightInfo mismatch");
+        ASSERT_TRUE(server.governor().active_query_count() == 1, "Active queries must be 1");
+
+        // 27.3 Flight Ticket Execution & Memory Governance
+        FlightTicket ticket{"q_001", "SELECT * FROM users", "users", "tenant_a"};
+        auto result_tbl = server.execute_ticket(ticket);
+        ASSERT_TRUE(result_tbl != nullptr, "Ticket execution returned null");
+        ASSERT_TRUE(result_tbl->num_rows() == 4, "Result row count must be 4");
+        ASSERT_TRUE(server.governor().current_memory_usage() > 0, "Memory usage should be tracked");
+        ASSERT_TRUE(server.governor().peak_memory_usage() > 0, "Peak memory should be tracked");
+
+        server.governor().release_query_slot("q_001");
+        ASSERT_TRUE(server.governor().active_query_count() == 0, "Active queries must be 0 after release");
+        ASSERT_TRUE(server.governor().current_memory_usage() == 0, "Memory usage must be 0 after release");
+
+        // 27.4 Query Kill Switch / Cancellation
+        server.governor().acquire_query_slot("q_002", "tenant_b");
+        server.governor().cancel_query("q_002");
+        ASSERT_TRUE(server.governor().is_cancelled("q_002"), "Query q_002 must be cancelled");
+
+        FlightTicket ticket_cancelled{"q_002", "SELECT * FROM users", "users", "tenant_b"};
+        bool caught_cancelled = false;
+        try {
+            server.execute_ticket(ticket_cancelled);
+        } catch (const std::exception& e) {
+            caught_cancelled = true;
+        }
+        ASSERT_TRUE(caught_cancelled, "Cancelled query must throw runtime error");
+        server.governor().release_query_slot("q_002");
+
+        // 27.5 Quota Enforcement
+        server.governor().acquire_query_slot("q_003", "tenant_c");
+        bool quota_exceeded = !server.governor().track_allocation("q_003", 2 * 1024 * 1024); // Exceeds 1 MB cap
+        ASSERT_TRUE(quota_exceeded, "Tracking > max_memory_bytes must be rejected");
+        server.governor().release_query_slot("q_003");
+
+        std::cout << "[PASS] 27. Apache Arrow Flight SQL Remote Server & Multi-Tenant Memory Governance (Phase 21 Parity)" << std::endl;
+    }
+
+    // --------------------------------------------------------------------------
+    // 28. Phase 22: Real-Time Event Streaming & Kafka Micro-Batching (Fintech & HFT)
+    // --------------------------------------------------------------------------
+    {
+        using namespace openkl;
+        using namespace openkl::streaming;
+
+        const size_t NUM_EVENTS = 100000;
+        StreamRingBuffer ring_buffer(NUM_EVENTS * 2);
+
+        // 28.1 High-Throughput Stream Ingestion
+        std::vector<StreamEvent> events;
+        events.reserve(NUM_EVENTS);
+        int64_t base_ts = 1700000000000000000LL; // ns
+        std::vector<std::string> symbols = {"AAPL", "NVDA", "MSFT", "GOOGL"};
+
+        for (size_t i = 0; i < NUM_EVENTS; ++i) {
+            int64_t ts = base_ts + static_cast<int64_t>(i) * 100000000LL; // +100ms
+            std::string sym = symbols[i % symbols.size()];
+            double price = 100.0 + (i % 50);
+            int64_t volume = 100 + (i % 10) * 50;
+            events.emplace_back(ts, sym, price, volume);
+        }
+
+        auto start_t = std::chrono::high_resolution_clock::now();
+        size_t pushed = ring_buffer.push_batch(events);
+        auto end_t = std::chrono::high_resolution_clock::now();
+
+        double elapsed_sec = std::chrono::duration<double>(end_t - start_t).count();
+        double events_per_sec = static_cast<double>(pushed) / (elapsed_sec > 1e-9 ? elapsed_sec : 1e-9);
+
+        ASSERT_TRUE(pushed == NUM_EVENTS, "All events must be pushed to ring buffer");
+        ASSERT_TRUE(ring_buffer.size() == NUM_EVENTS, "Ring buffer size mismatch");
+
+        // 28.2 Zero-Copy Micro-Batch Extraction
+        auto micro_batch = ring_buffer.pop_micro_batch(10000);
+        ASSERT_TRUE(micro_batch->num_rows() == 10000, "Micro-batch row count must be 10000");
+        ASSERT_TRUE(micro_batch->has_column("timestamp"), "Batch must have timestamp column");
+        ASSERT_TRUE(micro_batch->has_column("key"), "Batch must have key column");
+        ASSERT_TRUE(micro_batch->has_column("price"), "Batch must have price column");
+        ASSERT_TRUE(micro_batch->has_column("volume"), "Batch must have volume column");
+
+        // 28.3 Sliding & Tumbling Time-Window Aggregations
+        WindowSpec tumbling_spec;
+        tumbling_spec.type = WindowType::Tumbling;
+        tumbling_spec.duration_ns = 5000000000LL; // 5s windows
+        tumbling_spec.slide_ns = 5000000000LL;
+        tumbling_spec.watermark_delay_ns = 1000000000LL; // 1s watermark
+
+        auto window_tbl = StreamingWindowEngine::compute_window_aggs(*micro_batch, tumbling_spec);
+        ASSERT_TRUE(window_tbl->num_rows() > 0, "Window aggregations must produce rows");
+        ASSERT_TRUE(window_tbl->has_column("window_start"), "Must have window_start");
+        ASSERT_TRUE(window_tbl->has_column("min_price"), "Must have min_price");
+        ASSERT_TRUE(window_tbl->has_column("max_price"), "Must have max_price");
+        ASSERT_TRUE(window_tbl->has_column("vwap"), "Must have vwap");
+
+        // 28.4 Sub-Millisecond Continuous Query Evaluation
+        ContinuousQueryEngine cq_engine;
+        ContinuousRule spike_rule;
+        spike_rule.name = "NVDA_HIGH_PRICE";
+        spike_rule.symbol_filter = "NVDA";
+        spike_rule.min_price = 140.0;
+        spike_rule.max_price = 1000.0;
+        cq_engine.add_rule(spike_rule);
+
+        std::vector<std::pair<std::string, size_t>> alerts;
+        auto cq_start = std::chrono::high_resolution_clock::now();
+        auto alert_tbl = cq_engine.evaluate(*micro_batch, alerts);
+        auto cq_end = std::chrono::high_resolution_clock::now();
+
+        double cq_latency_ms = std::chrono::duration<double, std::milli>(cq_end - cq_start).count();
+        ASSERT_TRUE(!alerts.empty(), "Continuous query must trigger alert");
+        ASSERT_TRUE(alerts[0].first == "NVDA_HIGH_PRICE", "Alert rule name mismatch");
+        ASSERT_TRUE(alert_tbl->num_rows() == alerts[0].second, "Alert table row count mismatch");
+
+        std::cout << "[PASS] 28. Real-Time Event Streaming & Kafka Micro-Batching ("
+                  << std::fixed << std::setprecision(1) << (events_per_sec / 1e6) << "M events/sec, "
+                  << "Continuous Query Latency: " << std::setprecision(3) << cq_latency_ms << " ms)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;
