@@ -396,3 +396,80 @@ kernel void bitwise_not_u8(device const uchar* a [[buffer(0)]],
                            uint id [[thread_position_in_grid]]) {
     if (id < n) out[id] = (a[id] == 0) ? 1 : 0;
 }
+
+// ==============================================================================
+// 6. Vector / AI Embeddings (Cosine Similarity, Dot Product, L2 Distance)
+// ==============================================================================
+
+kernel void vector_cosine_similarity(device const float* vectors [[buffer(0)]],
+                                     constant const float* query [[buffer(1)]],
+                                     constant float& query_norm [[buffer(2)]],
+                                     constant uint& dim [[buffer(3)]],
+                                     constant uint& num_vectors [[buffer(4)]],
+                                     device float* out_scores [[buffer(5)]],
+                                     uint gid [[thread_position_in_grid]]) {
+    if (gid >= num_vectors) return;
+    device const float* vec = vectors + (gid * dim);
+    float dot = 0.0f;
+    float norm_sq = 0.0f;
+    uint j = 0;
+    for (; j + 3 < dim; j += 4) {
+        float4 v = *reinterpret_cast<device const float4*>(vec + j);
+        float4 q = *reinterpret_cast<constant const float4*>(query + j);
+        dot += v.x * q.x + v.y * q.y + v.z * q.z + v.w * q.w;
+        norm_sq += v.x * v.x + v.y * v.y + v.z * v.z + v.w * v.w;
+    }
+    for (; j < dim; ++j) {
+        float v = vec[j];
+        float q = query[j];
+        dot += v * q;
+        norm_sq += v * v;
+    }
+    float vec_norm = sqrt(norm_sq);
+    float denom = query_norm * vec_norm;
+    out_scores[gid] = (denom > 1e-12f) ? (dot / denom) : 0.0f;
+}
+
+kernel void vector_dot_product(device const float* vectors [[buffer(0)]],
+                               constant const float* query [[buffer(1)]],
+                               constant uint& dim [[buffer(2)]],
+                               constant uint& num_vectors [[buffer(3)]],
+                               device float* out_scores [[buffer(4)]],
+                               uint gid [[thread_position_in_grid]]) {
+    if (gid >= num_vectors) return;
+    device const float* vec = vectors + (gid * dim);
+    float dot = 0.0f;
+    uint j = 0;
+    for (; j + 3 < dim; j += 4) {
+        float4 v = *reinterpret_cast<device const float4*>(vec + j);
+        float4 q = *reinterpret_cast<constant const float4*>(query + j);
+        dot += v.x * q.x + v.y * q.y + v.z * q.z + v.w * q.w;
+    }
+    for (; j < dim; ++j) {
+        dot += vec[j] * query[j];
+    }
+    out_scores[gid] = dot;
+}
+
+kernel void vector_l2_distance(device const float* vectors [[buffer(0)]],
+                               constant const float* query [[buffer(1)]],
+                               constant uint& dim [[buffer(2)]],
+                               constant uint& num_vectors [[buffer(3)]],
+                               device float* out_scores [[buffer(4)]],
+                               uint gid [[thread_position_in_grid]]) {
+    if (gid >= num_vectors) return;
+    device const float* vec = vectors + (gid * dim);
+    float dist_sq = 0.0f;
+    uint j = 0;
+    for (; j + 3 < dim; j += 4) {
+        float4 v = *reinterpret_cast<device const float4*>(vec + j);
+        float4 q = *reinterpret_cast<constant const float4*>(query + j);
+        float4 diff = v - q;
+        dist_sq += diff.x * diff.x + diff.y * diff.y + diff.z * diff.z + diff.w * diff.w;
+    }
+    for (; j < dim; ++j) {
+        float diff = vec[j] - query[j];
+        dist_sq += diff * diff;
+    }
+    out_scores[gid] = sqrt(dist_sq);
+}

@@ -53,6 +53,8 @@ set(OPENKL_CORE_SOURCES
     src/core/jit.cpp
     src/core/lakehouse.cpp
     src/core/multi_gpu.cpp
+    src/core/nvme_stream.cpp
+    src/core/vector_engine.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS
@@ -66,7 +68,7 @@ if(OPENKL_ENABLE_METAL)
 endif()
 
 if(OPENKL_ENABLE_CUDA)
-    list(APPEND OPENKL_CORE_SOURCES src/cuda/cuda_engine.cu)
+    list(APPEND OPENKL_CORE_SOURCES src/cuda/cuda_engine.cu src/cuda/cuda_gds.cpp)
 endif()
 
 add_library(openkl_core STATIC ${OPENKL_CORE_SOURCES})

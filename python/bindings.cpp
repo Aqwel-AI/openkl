@@ -9,8 +9,16 @@ using namespace openkl;
 
 static std::shared_ptr<Column> column_from_numpy(py::buffer b, DeviceType device, const std::string& name) {
     py::buffer_info info = b.request();
+    if (info.ndim == 2) {
+        if (info.format != py::format_descriptor<float>::format() && info.format != "f") {
+            throw std::runtime_error("Only float32 2D arrays are currently supported for Vector Column");
+        }
+        size_t n = static_cast<size_t>(info.shape[0]);
+        size_t dim = static_cast<size_t>(info.shape[1]);
+        return Column::from_flat_vectors(reinterpret_cast<const float*>(info.ptr), n, dim, device, name);
+    }
     if (info.ndim != 1) {
-        throw std::runtime_error("Only 1D arrays are currently supported for Column");
+        throw std::runtime_error("Only 1D or 2D (vector) arrays are currently supported for Column");
     }
 
     DataType dt;
@@ -39,6 +47,18 @@ static std::shared_ptr<Column> column_from_numpy(py::buffer b, DeviceType device
 }
 
 static py::array column_to_numpy(const Column& col) {
+    if (col.type() == DataType::Vector) {
+        size_t n = col.size();
+        size_t dim = col.dimension();
+        const void* ptr = col.buffer() ? col.buffer()->data() : nullptr;
+        return py::array(
+            py::dtype(py::format_descriptor<float>::format()),
+            {n, dim},
+            {dim * sizeof(float), sizeof(float)},
+            ptr
+        );
+    }
+
     if (col.type() == DataType::String || col.type() == DataType::Categorical) {
         py::list l;
         for (size_t i = 0; i < col.size(); ++i) {
@@ -127,6 +147,18 @@ static py::list column_to_list(const Column& col) {
             for (size_t i = 0; i < n; ++i) l.append(std::string(col.get_string(i)));
             break;
         }
+        case DataType::Vector: {
+            size_t dim = col.dimension();
+            const float* p = col.data<float>();
+            for (size_t i = 0; i < n; ++i) {
+                py::list vec_item;
+                for (size_t d = 0; d < dim; ++d) {
+                    vec_item.append(p[i * dim + d]);
+                }
+                l.append(vec_item);
+            }
+            break;
+        }
     }
     return l;
 }
@@ -145,6 +177,7 @@ PYBIND11_MODULE(_openkl, m) {
         .value("String", DataType::String)
         .value("Categorical", DataType::Categorical)
         .value("Timestamp", DataType::Timestamp)
+        .value("Vector", DataType::Vector)
         .export_values();
 
     py::enum_<DeviceType>(m, "DeviceType")
@@ -171,8 +204,19 @@ PYBIND11_MODULE(_openkl, m) {
                     py::arg("strings"), py::arg("device") = DeviceType::CPU, py::arg("name") = "")
         .def_static("from_categorical", &Column::from_categorical,
                     py::arg("strings"), py::arg("device") = DeviceType::CPU, py::arg("name") = "")
+        .def_static("from_vectors", &Column::from_vectors,
+                    py::arg("vectors"), py::arg("device") = DeviceType::CPU, py::arg("name") = "")
+        .def_static("from_flat_vectors", [](py::buffer b, size_t num_vectors, size_t dim, DeviceType device, const std::string& name) {
+            py::buffer_info info = b.request();
+            if (info.format != py::format_descriptor<float>::format() && info.format != "f") {
+                throw std::runtime_error("Only float32 buffers supported for from_flat_vectors");
+            }
+            return Column::from_flat_vectors(reinterpret_cast<const float*>(info.ptr), num_vectors, dim, device, name);
+        }, py::arg("data"), py::arg("num_vectors"), py::arg("dim"), py::arg("device") = DeviceType::CPU, py::arg("name") = "")
         .def("to_numpy", &column_to_numpy)
         .def("to_list", &column_to_list)
+        .def("dimension", &Column::dimension)
+        .def("is_vector", &Column::is_vector)
         .def("get_string", [](const Column& col, size_t idx) {
             return std::string(col.get_string(idx));
         })
@@ -530,6 +574,108 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("multi_device_add", &multi_device::multi_device_add, py::arg("a"), py::arg("b"), py::arg("num_devices") = 0);
     m.def("scatter_table", &multi_device::scatter_table, py::arg("table"), py::arg("num_devices"));
     m.def("gather_tables", &multi_device::gather_tables, py::arg("tables"));
+
+    // Phase 18: GPUDirect Storage (GDS) & NVMe Direct Streaming
+    py::class_<nvme::NVMeStreamStats>(m, "NVMeStreamStats")
+        .def_readonly("total_rows_streamed", &nvme::NVMeStreamStats::total_rows_streamed)
+        .def_readonly("total_bytes_read", &nvme::NVMeStreamStats::total_bytes_read)
+        .def_readonly("total_time_sec", &nvme::NVMeStreamStats::total_time_sec)
+        .def_readonly("throughput_gb_sec", &nvme::NVMeStreamStats::throughput_gb_sec)
+        .def_readonly("peak_ram_bytes", &nvme::NVMeStreamStats::peak_ram_bytes)
+        .def_readonly("gpu_direct_used", &nvme::NVMeStreamStats::gpu_direct_used)
+        .def_readonly("io_uring_used", &nvme::NVMeStreamStats::io_uring_used);
+
+    py::class_<nvme::NVMeDirectStreamer>(m, "NVMeDirectStreamer")
+        .def(py::init([](const std::string& path, size_t batch_size_rows, bool direct_io, bool enable_gpu_direct, const std::vector<std::string>& proj) {
+            nvme::NVMeStreamOptions opt;
+            opt.batch_size_rows = batch_size_rows;
+            opt.direct_io = direct_io;
+            opt.enable_gpu_direct = enable_gpu_direct;
+            opt.projection = proj;
+            return std::make_unique<nvme::NVMeDirectStreamer>(path, opt);
+        }), py::arg("filepath"), py::arg("batch_size_rows") = 100000, py::arg("direct_io") = true, py::arg("enable_gpu_direct") = true, py::arg("projection") = std::vector<std::string>())
+        .def("has_next", &nvme::NVMeDirectStreamer::has_next)
+        .def("next_batch", &nvme::NVMeDirectStreamer::next_batch)
+        .def("stats", &nvme::NVMeDirectStreamer::stats)
+        .def("total_rows", &nvme::NVMeDirectStreamer::total_rows)
+        .def("column_names", &nvme::NVMeDirectStreamer::column_names)
+        .def("reset", &nvme::NVMeDirectStreamer::reset);
+
+    m.def("write_nvme_dataset", &nvme::write_nvme_dataset, py::arg("filepath"), py::arg("table"));
+    m.def("generate_nvme_bench_dataset", &nvme::generate_nvme_bench_dataset, py::arg("filepath"), py::arg("num_rows"));
+    m.def("run_tpch_q6_nvme", [](const std::string& filepath, size_t batch_size_rows, bool direct_io, bool enable_gpu_direct) {
+        nvme::NVMeStreamOptions opt;
+        opt.batch_size_rows = batch_size_rows;
+        opt.direct_io = direct_io;
+        opt.enable_gpu_direct = enable_gpu_direct;
+        double rev = 0.0;
+        auto stats = nvme::run_tpch_q6_nvme(filepath, &rev, opt);
+        py::dict d;
+        d["revenue"] = rev;
+        d["total_rows"] = stats.total_rows_streamed;
+        d["total_bytes"] = stats.total_bytes_read;
+        d["throughput_gb_sec"] = stats.throughput_gb_sec;
+        d["peak_ram_bytes"] = stats.peak_ram_bytes;
+        d["gpu_direct_used"] = stats.gpu_direct_used;
+        return d;
+    }, py::arg("filepath"), py::arg("batch_size_rows") = 100000, py::arg("direct_io") = true, py::arg("enable_gpu_direct") = true);
+
+    // Phase 19: AI & LLM Native Vector Analytics
+    py::enum_<vector_engine::VectorMetric>(m, "VectorMetric")
+        .value("Cosine", vector_engine::VectorMetric::Cosine)
+        .value("DotProduct", vector_engine::VectorMetric::DotProduct)
+        .value("L2Distance", vector_engine::VectorMetric::L2Distance)
+        .value("SquaredL2", vector_engine::VectorMetric::SquaredL2)
+        .export_values();
+
+    py::class_<vector_engine::VectorSearchResult>(m, "VectorSearchResult")
+        .def_readonly("index", &vector_engine::VectorSearchResult::index)
+        .def_readonly("score", &vector_engine::VectorSearchResult::score);
+
+    m.def("vector_cosine_similarity", &vector_engine::cosine_similarity,
+          py::arg("vec_col"), py::arg("query"), py::arg("device") = DeviceType::Auto);
+    m.def("vector_dot_product", &vector_engine::dot_product,
+          py::arg("vec_col"), py::arg("query"), py::arg("device") = DeviceType::Auto);
+    m.def("vector_l2_distance", &vector_engine::l2_distance,
+          py::arg("vec_col"), py::arg("query"), py::arg("device") = DeviceType::Auto);
+
+    m.def("vector_top_k", [](const Column& col, const std::vector<float>& query, size_t k,
+                             const std::string& metric_name, const Column* filter_mask, DeviceType device) {
+        auto m = vector_engine::parse_vector_metric(metric_name);
+        auto results = vector_engine::top_k(col, query, k, m, filter_mask, device);
+        py::list py_results;
+        for (const auto& r : results) {
+            py::dict item;
+            item["index"] = r.index;
+            item["score"] = r.score;
+            py_results.append(item);
+        }
+        return py_results;
+    }, py::arg("vec_col"), py::arg("query"), py::arg("k") = 10,
+       py::arg("metric") = "cosine", py::arg("filter_mask") = nullptr, py::arg("device") = DeviceType::Auto);
+
+    py::class_<vector_engine::VectorIndex>(m, "VectorIndex")
+        .def(py::init([](const std::string& type_str, const std::string& metric_str) {
+            auto m = vector_engine::parse_vector_metric(metric_str);
+            vector_engine::VectorIndex::IndexType idx_type = vector_engine::VectorIndex::IndexType::IVFFlat;
+            if (type_str == "flat") idx_type = vector_engine::VectorIndex::IndexType::Flat;
+            else if (type_str == "hnsw") idx_type = vector_engine::VectorIndex::IndexType::HNSW;
+            return std::make_unique<vector_engine::VectorIndex>(idx_type, m);
+        }), py::arg("index_type") = "ivf", py::arg("metric") = "cosine")
+        .def("build", &vector_engine::VectorIndex::build, py::arg("vec_col"), py::arg("nlist") = 16)
+        .def("search", [](const vector_engine::VectorIndex& idx, const std::vector<float>& query, size_t k, size_t nprobe, const Column* filter_mask) {
+            auto results = idx.search(query, k, nprobe, filter_mask);
+            py::list py_results;
+            for (const auto& r : results) {
+                py::dict item;
+                item["index"] = r.index;
+                item["score"] = r.score;
+                py_results.append(item);
+            }
+            return py_results;
+        }, py::arg("query"), py::arg("k") = 10, py::arg("nprobe") = 4, py::arg("filter_mask") = nullptr)
+        .def_property_readonly("size", &vector_engine::VectorIndex::size)
+        .def_property_readonly("dimension", &vector_engine::VectorIndex::dimension);
 }
 
 

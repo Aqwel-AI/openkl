@@ -7,6 +7,9 @@
 #include <iostream>
 #include <limits>
 #include <cmath>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <fcntl.h>
 
 namespace openkl {
 namespace metal {
@@ -394,6 +397,80 @@ kernel void bitwise_not_u8(device const uchar* a [[buffer(0)]],
                            constant uint& n [[buffer(2)]],
                            uint id [[thread_position_in_grid]]) {
     if (id < n) out[id] = (a[id] == 0) ? 1 : 0;
+}
+
+// 6. Vector Kernels (AI / LLM Embeddings)
+kernel void vector_cosine_similarity(device const float* vectors [[buffer(0)]],
+                                     constant const float* query [[buffer(1)]],
+                                     constant float& query_norm [[buffer(2)]],
+                                     constant uint& dim [[buffer(3)]],
+                                     constant uint& num_vectors [[buffer(4)]],
+                                     device float* out_scores [[buffer(5)]],
+                                     uint gid [[thread_position_in_grid]]) {
+    if (gid >= num_vectors) return;
+    device const float* vec = vectors + (gid * dim);
+    float dot = 0.0f;
+    float norm_sq = 0.0f;
+    uint j = 0;
+    for (; j + 3 < dim; j += 4) {
+        float4 v = *reinterpret_cast<device const float4*>(vec + j);
+        float4 q = *reinterpret_cast<constant const float4*>(query + j);
+        dot += v.x * q.x + v.y * q.y + v.z * q.z + v.w * q.w;
+        norm_sq += v.x * v.x + v.y * v.y + v.z * v.z + v.w * v.w;
+    }
+    for (; j < dim; ++j) {
+        float v = vec[j];
+        float q = query[j];
+        dot += v * q;
+        norm_sq += v * v;
+    }
+    float vec_norm = sqrt(norm_sq);
+    float denom = query_norm * vec_norm;
+    out_scores[gid] = (denom > 1e-12f) ? (dot / denom) : 0.0f;
+}
+
+kernel void vector_dot_product(device const float* vectors [[buffer(0)]],
+                               constant const float* query [[buffer(1)]],
+                               constant uint& dim [[buffer(2)]],
+                               constant uint& num_vectors [[buffer(3)]],
+                               device float* out_scores [[buffer(4)]],
+                               uint gid [[thread_position_in_grid]]) {
+    if (gid >= num_vectors) return;
+    device const float* vec = vectors + (gid * dim);
+    float dot = 0.0f;
+    uint j = 0;
+    for (; j + 3 < dim; j += 4) {
+        float4 v = *reinterpret_cast<device const float4*>(vec + j);
+        float4 q = *reinterpret_cast<constant const float4*>(query + j);
+        dot += v.x * q.x + v.y * q.y + v.z * q.z + v.w * q.w;
+    }
+    for (; j < dim; ++j) {
+        dot += vec[j] * query[j];
+    }
+    out_scores[gid] = dot;
+}
+
+kernel void vector_l2_distance(device const float* vectors [[buffer(0)]],
+                               constant const float* query [[buffer(1)]],
+                               constant uint& dim [[buffer(2)]],
+                               constant uint& num_vectors [[buffer(3)]],
+                               device float* out_scores [[buffer(4)]],
+                               uint gid [[thread_position_in_grid]]) {
+    if (gid >= num_vectors) return;
+    device const float* vec = vectors + (gid * dim);
+    float dist_sq = 0.0f;
+    uint j = 0;
+    for (; j + 3 < dim; j += 4) {
+        float4 v = *reinterpret_cast<device const float4*>(vec + j);
+        float4 q = *reinterpret_cast<constant const float4*>(query + j);
+        float4 diff = v - q;
+        dist_sq += diff.x * diff.x + diff.y * diff.y + diff.z * diff.z + diff.w * diff.w;
+    }
+    for (; j < dim; ++j) {
+        float diff = vec[j] - query[j];
+        dist_sq += diff * diff;
+    }
+    out_scores[gid] = sqrt(dist_sq);
 }
 )MSL";
 
@@ -1498,6 +1575,173 @@ bool compile_and_run_multi_msl(const std::vector<const void*>& in_ptrs, void* ou
             std::memcpy(out, [out_buf contents], count * sizeof(float));
         }
         return true;
+    }
+}
+
+void* map_file_to_metal_buffer(int fd, size_t offset, size_t length, void** out_native_handle) {
+    if (!is_available() || length == 0 || fd < 0) {
+        if (out_native_handle) *out_native_handle = nullptr;
+        return nullptr;
+    }
+
+    long page_size = sysconf(_SC_PAGESIZE);
+    size_t page_offset = (offset / page_size) * page_size;
+    size_t offset_diff = offset - page_offset;
+    size_t map_len = ((length + offset_diff + page_size - 1) / page_size) * page_size;
+
+    void* mapped_ptr = mmap(nullptr, map_len, PROT_READ, MAP_SHARED, fd, page_offset);
+    if (mapped_ptr == MAP_FAILED) {
+        if (out_native_handle) *out_native_handle = nullptr;
+        return nullptr;
+    }
+
+    madvise(mapped_ptr, map_len, MADV_WILLNEED | MADV_SEQUENTIAL);
+
+    @autoreleasepool {
+        id<MTLDevice> dev = MetalContext::instance().device();
+        id<MTLBuffer> buf = [dev newBufferWithBytesNoCopy:mapped_ptr
+                                                   length:map_len
+                                                  options:MTLResourceStorageModeShared
+                                              deallocator:^(void* pointer, NSUInteger len) {
+            munmap(pointer, len);
+        }];
+        if (!buf) {
+            munmap(mapped_ptr, map_len);
+            if (out_native_handle) *out_native_handle = nullptr;
+            return nullptr;
+        }
+
+        if (out_native_handle) {
+            *out_native_handle = (__bridge_retained void*)buf;
+        }
+        return static_cast<char*>([buf contents]) + offset_diff;
+    }
+}
+
+void vector_cosine_similarity(const void* vectors, const float* query, float query_norm,
+                              uint32_t dim, uint32_t num_vectors, void* out_scores,
+                              void* handle_vectors, void* handle_out) {
+    if (num_vectors == 0 || !is_available()) return;
+
+    @autoreleasepool {
+        auto& ctx = MetalContext::instance();
+        id<MTLDevice> dev = ctx.device();
+        id<MTLComputePipelineState> pipeline = ctx.get_pipeline("vector_cosine_similarity");
+        if (!pipeline) return;
+
+        size_t total_vec_bytes = static_cast<size_t>(num_vectors) * dim * sizeof(float);
+        id<MTLBuffer> buf_vec = get_or_create_buffer(dev, vectors, total_vec_bytes, handle_vectors);
+        id<MTLBuffer> buf_out = get_or_create_buffer(dev, out_scores, num_vectors * sizeof(float), handle_out);
+
+        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
+
+        [enc setComputePipelineState:pipeline];
+        [enc setBuffer:buf_vec offset:0 atIndex:0];
+        [enc setBytes:query length:dim * sizeof(float) atIndex:1];
+        [enc setBytes:&query_norm length:sizeof(float) atIndex:2];
+        [enc setBytes:&dim length:sizeof(uint32_t) atIndex:3];
+        [enc setBytes:&num_vectors length:sizeof(uint32_t) atIndex:4];
+        [enc setBuffer:buf_out offset:0 atIndex:5];
+
+        NSUInteger threads_per_group = std::min((NSUInteger)256, pipeline.maxTotalThreadsPerThreadgroup);
+        NSUInteger num_groups = (num_vectors + threads_per_group - 1) / threads_per_group;
+        MTLSize gridSize = MTLSizeMake(num_groups * threads_per_group, 1, 1);
+        MTLSize groupSize = MTLSizeMake(threads_per_group, 1, 1);
+
+        [enc dispatchThreads:gridSize threadsPerThreadgroup:groupSize];
+        [enc endEncoding];
+
+        [cmd commit];
+        [cmd waitUntilCompleted];
+
+        if (!handle_out) {
+            std::memcpy(out_scores, [buf_out contents], num_vectors * sizeof(float));
+        }
+    }
+}
+
+void vector_dot_product(const void* vectors, const float* query,
+                        uint32_t dim, uint32_t num_vectors, void* out_scores,
+                        void* handle_vectors, void* handle_out) {
+    if (num_vectors == 0 || !is_available()) return;
+
+    @autoreleasepool {
+        auto& ctx = MetalContext::instance();
+        id<MTLDevice> dev = ctx.device();
+        id<MTLComputePipelineState> pipeline = ctx.get_pipeline("vector_dot_product");
+        if (!pipeline) return;
+
+        size_t total_vec_bytes = static_cast<size_t>(num_vectors) * dim * sizeof(float);
+        id<MTLBuffer> buf_vec = get_or_create_buffer(dev, vectors, total_vec_bytes, handle_vectors);
+        id<MTLBuffer> buf_out = get_or_create_buffer(dev, out_scores, num_vectors * sizeof(float), handle_out);
+
+        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
+
+        [enc setComputePipelineState:pipeline];
+        [enc setBuffer:buf_vec offset:0 atIndex:0];
+        [enc setBytes:query length:dim * sizeof(float) atIndex:1];
+        [enc setBytes:&dim length:sizeof(uint32_t) atIndex:2];
+        [enc setBytes:&num_vectors length:sizeof(uint32_t) atIndex:3];
+        [enc setBuffer:buf_out offset:0 atIndex:4];
+
+        NSUInteger threads_per_group = std::min((NSUInteger)256, pipeline.maxTotalThreadsPerThreadgroup);
+        NSUInteger num_groups = (num_vectors + threads_per_group - 1) / threads_per_group;
+        MTLSize gridSize = MTLSizeMake(num_groups * threads_per_group, 1, 1);
+        MTLSize groupSize = MTLSizeMake(threads_per_group, 1, 1);
+
+        [enc dispatchThreads:gridSize threadsPerThreadgroup:groupSize];
+        [enc endEncoding];
+
+        [cmd commit];
+        [cmd waitUntilCompleted];
+
+        if (!handle_out) {
+            std::memcpy(out_scores, [buf_out contents], num_vectors * sizeof(float));
+        }
+    }
+}
+
+void vector_l2_distance(const void* vectors, const float* query,
+                        uint32_t dim, uint32_t num_vectors, void* out_scores,
+                        void* handle_vectors, void* handle_out) {
+    if (num_vectors == 0 || !is_available()) return;
+
+    @autoreleasepool {
+        auto& ctx = MetalContext::instance();
+        id<MTLDevice> dev = ctx.device();
+        id<MTLComputePipelineState> pipeline = ctx.get_pipeline("vector_l2_distance");
+        if (!pipeline) return;
+
+        size_t total_vec_bytes = static_cast<size_t>(num_vectors) * dim * sizeof(float);
+        id<MTLBuffer> buf_vec = get_or_create_buffer(dev, vectors, total_vec_bytes, handle_vectors);
+        id<MTLBuffer> buf_out = get_or_create_buffer(dev, out_scores, num_vectors * sizeof(float), handle_out);
+
+        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
+
+        [enc setComputePipelineState:pipeline];
+        [enc setBuffer:buf_vec offset:0 atIndex:0];
+        [enc setBytes:query length:dim * sizeof(float) atIndex:1];
+        [enc setBytes:&dim length:sizeof(uint32_t) atIndex:2];
+        [enc setBytes:&num_vectors length:sizeof(uint32_t) atIndex:3];
+        [enc setBuffer:buf_out offset:0 atIndex:4];
+
+        NSUInteger threads_per_group = std::min((NSUInteger)256, pipeline.maxTotalThreadsPerThreadgroup);
+        NSUInteger num_groups = (num_vectors + threads_per_group - 1) / threads_per_group;
+        MTLSize gridSize = MTLSizeMake(num_groups * threads_per_group, 1, 1);
+        MTLSize groupSize = MTLSizeMake(threads_per_group, 1, 1);
+
+        [enc dispatchThreads:gridSize threadsPerThreadgroup:groupSize];
+        [enc endEncoding];
+
+        [cmd commit];
+        [cmd waitUntilCompleted];
+
+        if (!handle_out) {
+            std::memcpy(out_scores, [buf_out contents], num_vectors * sizeof(float));
+        }
     }
 }
 

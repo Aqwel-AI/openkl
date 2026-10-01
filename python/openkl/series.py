@@ -50,12 +50,16 @@ class Series:
             self._col = _openkl.to_timestamp_column(col_int)
         else:
             if not isinstance(data, np.ndarray):
-                # Default floating-point lists to float32 for maximum GPU throughput
-                data = np.asarray(data)
-                if data.dtype == np.float64:
-                    data = data.astype(np.float32)
-                elif data.dtype == np.int64:
-                    data = data.astype(np.int32)
+                if isinstance(data, (list, tuple)) and len(data) > 0 and isinstance(data[0], (list, tuple, np.ndarray)):
+                    data = np.asarray(data, dtype=np.float32)
+                else:
+                    data = np.asarray(data)
+                    if data.dtype == np.float64:
+                        data = data.astype(np.float32)
+                    elif data.dtype == np.int64:
+                        data = data.astype(np.int32)
+            elif data.ndim == 2 and data.dtype != np.float32:
+                data = data.astype(np.float32)
 
             if not data.flags['C_CONTIGUOUS']:
                 data = np.ascontiguousarray(data)
@@ -73,6 +77,23 @@ class Series:
         from .temporal import DatetimeProperties
         return DatetimeProperties(self)
 
+    @property
+    def vec(self):
+        """Vectorized AI embedding accessor for OpenKL Series."""
+        from .vector import VectorAccessor
+        return VectorAccessor(self)
+
+    def cosine_similarity(self, query, device="auto"):
+        """Compute Cosine Similarity against a query vector."""
+        return self.vec.cosine_similarity(query, device=device)
+
+    def dot_product(self, query, device="auto"):
+        """Compute Dot Product against a query vector."""
+        return self.vec.dot_product(query, device=device)
+
+    def l2_distance(self, query, device="auto"):
+        """Compute Euclidean (L2) Distance against a query vector."""
+        return self.vec.l2_distance(query, device=device)
 
     @property
     def name(self):

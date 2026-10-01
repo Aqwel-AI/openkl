@@ -90,6 +90,8 @@ int compare_cross_rows(const Column& col_a, uint64_t row_a, const Column& col_b,
             int cmp = sa.compare(sb);
             return (cmp < 0) ? -1 : ((cmp > 0) ? 1 : 0);
         }
+        case DataType::Vector:
+            return 0;
     }
     return 0;
 }
@@ -119,6 +121,8 @@ uint64_t hash_cell(const Column& col, uint64_t row) {
         case DataType::String:
         case DataType::Categorical:
             return std::hash<std::string_view>{}(col.get_string(row));
+        case DataType::Vector:
+            return 0;
     }
     return 0;
 }

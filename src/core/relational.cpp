@@ -54,6 +54,8 @@ int compare_row(const Column& col, uint64_t a, uint64_t b) {
             int cmp = sa.compare(sb);
             return (cmp < 0) ? -1 : ((cmp > 0) ? 1 : 0);
         }
+        case DataType::Vector:
+            return 0;
     }
     return 0;
 }
@@ -83,6 +85,8 @@ uint64_t hash_col_val(const Column& col, uint64_t row) {
         case DataType::String:
         case DataType::Categorical:
             return std::hash<std::string_view>{}(col.get_string(row));
+        case DataType::Vector:
+            return 0;
     }
     return 0;
 }
@@ -161,6 +165,8 @@ KeyValue extract_key(const Column& col, uint64_t row) {
         case DataType::Categorical:
             k.is_str = true;
             k.s_val = std::string(col.get_string(row));
+            break;
+        case DataType::Vector:
             break;
     }
     return k;
@@ -249,6 +255,24 @@ std::shared_ptr<Column> take(const Column& col, const uint64_t* indices, size_t 
                 }
             }
             return Column::from_categorical(gathered, col.device(), col.name());
+        }
+        case DataType::Vector: {
+            size_t dim = col.dimension();
+            size_t total_elements = count * dim;
+            auto buf = Buffer::create(total_elements * sizeof(float), col.device());
+            auto out_vec = std::make_shared<Column>(DataType::Vector, count, std::move(buf), nullptr, col.name());
+            out_vec->set_dimension(dim);
+            float* dst = out_vec->data<float>();
+            const float* src = col.data<float>();
+            for (size_t i = 0; i < count; ++i) {
+                uint64_t idx = indices[i];
+                if (idx == INVALID_INDEX || idx >= col.size()) {
+                    std::memset(dst + i * dim, 0, dim * sizeof(float));
+                } else {
+                    std::memcpy(dst + i * dim, src + idx * dim, dim * sizeof(float));
+                }
+            }
+            return out_vec;
         }
     }
 

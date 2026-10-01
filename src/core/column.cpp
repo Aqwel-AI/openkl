@@ -103,6 +103,51 @@ std::shared_ptr<Column> Column::from_categorical(const std::vector<std::string>&
     return cat_col;
 }
 
+std::shared_ptr<Column> Column::from_vectors(const std::vector<std::vector<float>>& vectors,
+                                            DeviceType device,
+                                            const std::string& name) {
+    size_t length = vectors.size();
+    if (length == 0) {
+        auto col = std::make_shared<Column>(DataType::Vector, 0, Buffer::create(0, device), nullptr, name);
+        col->set_dimension(0);
+        return col;
+    }
+
+    size_t dim = vectors[0].size();
+    for (size_t i = 1; i < length; ++i) {
+        if (vectors[i].size() != dim) {
+            throw std::runtime_error("All vectors in Column must have identical dimension. Expected " +
+                                     std::to_string(dim) + ", got " + std::to_string(vectors[i].size()));
+        }
+    }
+
+    size_t total_elements = length * dim;
+    auto buf = Buffer::create(total_elements * sizeof(float), device);
+    float* dst = buf->as<float>();
+
+    for (size_t i = 0; i < length; ++i) {
+        if (dim > 0) {
+            std::memcpy(dst + i * dim, vectors[i].data(), dim * sizeof(float));
+        }
+    }
+
+    auto col = std::make_shared<Column>(DataType::Vector, length, std::move(buf), nullptr, name);
+    col->set_dimension(dim);
+    return col;
+}
+
+std::shared_ptr<Column> Column::from_flat_vectors(const float* data,
+                                                 size_t num_vectors,
+                                                 size_t dim,
+                                                 DeviceType device,
+                                                 const std::string& name) {
+    size_t total_elements = num_vectors * dim;
+    auto buf = Buffer::from_data(data, total_elements * sizeof(float), device);
+    auto col = std::make_shared<Column>(DataType::Vector, num_vectors, std::move(buf), nullptr, name);
+    col->set_dimension(dim);
+    return col;
+}
+
 std::vector<std::string> Column::to_string_vector() const {
     std::vector<std::string> res;
     res.reserve(length_);
@@ -206,6 +251,21 @@ std::string Column::to_string(size_t max_rows) const {
             case DataType::Timestamp:
                 ss << reinterpret_cast<const int64_t*>(data_buffer_->data())[idx];
                 break;
+            case DataType::Vector: {
+                ss << "[";
+                size_t dim = vector_dim_;
+                const float* v = vector_data(idx);
+                size_t print_d = std::min(dim, size_t(4));
+                for (size_t d = 0; d < print_d; ++d) {
+                    if (d > 0) ss << ", ";
+                    ss << v[d];
+                }
+                if (dim > print_d) {
+                    ss << ", ... (" << dim << " dims)";
+                }
+                ss << "]";
+                break;
+            }
         }
     };
 

@@ -217,6 +217,9 @@ void write_csv(const Table& table, const std::string& filepath, char delimiter) 
                 case DataType::Categorical:
                     out << col->get_string(r);
                     break;
+                case DataType::Vector:
+                    out << "\"[vector]\"";
+                    break;
             }
             if (c + 1 < num_cols) out << delimiter;
         }

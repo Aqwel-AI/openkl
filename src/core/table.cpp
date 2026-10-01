@@ -246,6 +246,9 @@ std::string Table::to_string(size_t max_rows) const {
                 case DataType::Categorical:
                     cell << col->get_string(r);
                     break;
+                case DataType::Vector:
+                    cell << "[vector]";
+                    break;
             }
             ss << std::setw(16) << cell.str();
             if (c + 1 < columns_.size()) ss << " | ";

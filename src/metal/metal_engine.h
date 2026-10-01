@@ -120,5 +120,21 @@ bool compile_and_run_multi_msl(const std::vector<const void*>& in_ptrs, void* ou
                                const std::vector<void*>& in_handles = {},
                                void* handle_out = nullptr);
 
+// Direct NVMe Memory-Mapped Unified Buffer Streaming
+void* map_file_to_metal_buffer(int fd, size_t offset, size_t length, void** out_native_handle);
+
+// Vector Distance Kernels (AI / LLM Embeddings)
+void vector_cosine_similarity(const void* vectors, const float* query, float query_norm,
+                              uint32_t dim, uint32_t num_vectors, void* out_scores,
+                              void* handle_vectors = nullptr, void* handle_out = nullptr);
+
+void vector_dot_product(const void* vectors, const float* query,
+                        uint32_t dim, uint32_t num_vectors, void* out_scores,
+                        void* handle_vectors = nullptr, void* handle_out = nullptr);
+
+void vector_l2_distance(const void* vectors, const float* query,
+                        uint32_t dim, uint32_t num_vectors, void* out_scores,
+                        void* handle_vectors = nullptr, void* handle_out = nullptr);
+
 } // namespace metal
 } // namespace openkl

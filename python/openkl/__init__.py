@@ -161,6 +161,22 @@ from .multi_gpu import (
     gather,
 )
 
+# 13. GPUDirect Storage & NVMe Direct Streaming (Phase 18)
+from .nvme_stream import (
+    NVMeStreamReader,
+    stream_nvme,
+    write_nvme,
+    generate_benchmark_dataset,
+    run_tpch_q6_nvme,
+)
+
+# 14. AI & LLM Native Vector Analytics (Phase 19)
+from .vector import (
+    from_vectors,
+    VectorIndex,
+    VectorAccessor,
+)
+
 
 __version__ = "0.1.0"
 __all__ = [
@@ -268,5 +284,15 @@ __all__ = [
     "multi_gpu_add",
     "scatter",
     "gather",
+    # GPUDirect Storage & NVMe Direct Streaming (Phase 18)
+    "NVMeStreamReader",
+    "stream_nvme",
+    "write_nvme",
+    "generate_benchmark_dataset",
+    "run_tpch_q6_nvme",
+    # AI & LLM Native Vector Analytics (Phase 19)
+    "from_vectors",
+    "VectorIndex",
+    "VectorAccessor",
 ]
 

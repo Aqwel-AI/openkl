@@ -59,6 +59,8 @@ int compare_col_rows(const Column& col, uint64_t a, uint64_t b) {
             int cmp = sa.compare(sb);
             return (cmp < 0) ? -1 : ((cmp > 0) ? 1 : 0);
         }
+        case DataType::Vector:
+            return 0;
     }
     return 0;
 }

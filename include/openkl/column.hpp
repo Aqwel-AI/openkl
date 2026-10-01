@@ -40,6 +40,17 @@ public:
 
     bool is_string() const noexcept { return type_ == DataType::String; }
     bool is_categorical() const noexcept { return type_ == DataType::Categorical; }
+    bool is_vector() const noexcept { return type_ == DataType::Vector; }
+
+    // Vector layout accessors (N vectors of dimension D, dense Float32)
+    size_t dimension() const noexcept { return vector_dim_; }
+    void set_dimension(size_t dim) noexcept { vector_dim_ = dim; }
+    const float* vector_data(size_t index) const noexcept {
+        return (data_buffer_ && vector_dim_ > 0) ? (data<float>() + index * vector_dim_) : nullptr;
+    }
+    float* vector_data(size_t index) noexcept {
+        return (data_buffer_ && vector_dim_ > 0) ? (data<float>() + index * vector_dim_) : nullptr;
+    }
 
     // String layout accessors (Arrow format: contiguous UTF-8 bytes + int32 offsets)
     const int32_t* offsets() const noexcept {
@@ -86,6 +97,16 @@ public:
                                                     DeviceType device = DeviceType::CPU,
                                                     const std::string& name = "");
 
+    static std::shared_ptr<Column> from_vectors(const std::vector<std::vector<float>>& vectors,
+                                                DeviceType device = DeviceType::CPU,
+                                                const std::string& name = "");
+
+    static std::shared_ptr<Column> from_flat_vectors(const float* data,
+                                                     size_t num_vectors,
+                                                     size_t dim,
+                                                     DeviceType device = DeviceType::CPU,
+                                                     const std::string& name = "");
+
     std::vector<std::string> to_string_vector() const;
 
     std::string to_string(size_t max_rows = 10) const;
@@ -98,6 +119,7 @@ private:
     std::shared_ptr<Buffer> null_bitmap_;
     std::string name_;
     std::vector<std::string> categories_; // for DataType::Categorical
+    size_t vector_dim_ = 0;               // for DataType::Vector
 };
 
 } // namespace openkl

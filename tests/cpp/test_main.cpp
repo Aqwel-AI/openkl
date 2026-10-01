@@ -1152,6 +1152,132 @@ int main() {
                   << throughput_m_rows << "M rows/s add, " << r_m_rows << "M rows/s sum)" << std::endl;
     }
 
+    // =========================================================================
+    // 23. Phase 18: GPUDirect Storage (GDS) & NVMe Direct Streaming
+    // =========================================================================
+    {
+        std::string nvme_test_path = "/tmp/test_phase18_stream.okls";
+        const size_t TEST_ROWS = 250000;
+
+        // 1. Generate lineitem benchmark table
+        openkl::nvme::generate_nvme_bench_dataset(nvme_test_path, TEST_ROWS);
+
+        // 2. Stream table batches with NVMe Direct Streamer (bounded RAM)
+        openkl::nvme::NVMeStreamOptions opts;
+        opts.batch_size_rows = 50000;
+        opts.enable_gpu_direct = true;
+        opts.direct_io = true;
+        opts.max_memory_budget_bytes = 64 * 1024 * 1024; // 64 MB budget (<4 GB)
+
+        openkl::nvme::NVMeDirectStreamer streamer(nvme_test_path, opts);
+        ASSERT_TRUE(streamer.total_rows() == TEST_ROWS, "Total rows mismatch in NVMe streamer");
+        ASSERT_TRUE(streamer.column_names().size() == 4, "NVMe table must have 4 columns");
+
+        size_t stream_row_count = 0;
+        int batch_count = 0;
+        while (streamer.has_next()) {
+            auto batch = streamer.next_batch();
+            if (!batch) break;
+            stream_row_count += batch->num_rows();
+            batch_count++;
+        }
+        ASSERT_TRUE(stream_row_count == TEST_ROWS, "Streamed row count mismatch");
+        ASSERT_TRUE(batch_count == 5, "Expected 5 batches for 250K rows / 50K batch");
+
+        auto stats = streamer.stats();
+        ASSERT_TRUE(stats.total_rows_streamed == TEST_ROWS, "Stats total rows mismatch");
+        ASSERT_TRUE(stats.peak_ram_bytes < opts.max_memory_budget_bytes, "Peak RAM must be strictly bounded below memory budget (<4 GB)");
+
+        // 3. TPC-H Q6 Streaming Query Execution
+        double revenue = 0.0;
+        auto tpch_stats = openkl::nvme::run_tpch_q6_nvme(nvme_test_path, &revenue, opts);
+        ASSERT_TRUE(revenue > 0.0, "TPC-H Q6 revenue must be greater than zero");
+        ASSERT_TRUE(tpch_stats.total_rows_streamed == TEST_ROWS, "TPC-H streamed rows mismatch");
+
+        // Clean up
+        std::filesystem::remove(nvme_test_path);
+
+        std::cout << "[PASS] 23. GPUDirect Storage (GDS) & NVMe Direct Streaming (Bounded RAM "
+                  << (stats.peak_ram_bytes / 1024.0 / 1024.0) << " MB, TPC-H Q6 Revenue: "
+                  << std::fixed << std::setprecision(2) << revenue << ")" << std::endl;
+    }
+
+    // =========================================================================
+    // 24. Phase 19: AI & LLM Native Vector Analytics (Hardware-Accelerated Embeddings & Search)
+    // =========================================================================
+    {
+        const size_t NUM_VECS = 10000;
+        const size_t DIM = 768; // Standard 768-dim embeddings (e.g. OpenAI / Gemini / BERT)
+
+        // 1. Generate synthetic 768-dim dense embedding vectors
+        std::vector<float> raw_embeddings(NUM_VECS * DIM);
+        for (size_t i = 0; i < NUM_VECS * DIM; ++i) {
+            raw_embeddings[i] = static_cast<float>((i % 100) - 50) / 50.0f;
+        }
+
+        auto vec_col = openkl::Column::from_flat_vectors(raw_embeddings.data(), NUM_VECS, DIM,
+                                                         openkl::DeviceType::CPU, "embedding");
+        ASSERT_TRUE(vec_col->type() == openkl::DataType::Vector, "Column type must be Vector");
+        ASSERT_TRUE(vec_col->is_vector(), "is_vector() must be true");
+        ASSERT_TRUE(vec_col->size() == NUM_VECS, "Vector column size mismatch");
+        ASSERT_TRUE(vec_col->dimension() == DIM, "Vector column dimension mismatch");
+
+        // 2. Query Vector
+        std::vector<float> query_vec(DIM);
+        for (size_t d = 0; d < DIM; ++d) {
+            query_vec[d] = (d % 2 == 0) ? 0.5f : -0.5f;
+        }
+
+        // 3. Cosine Similarity Kernel Throughput (>20 Billion dimensions/second)
+        auto t0 = std::chrono::high_resolution_clock::now();
+        auto cos_scores = openkl::vector_engine::cosine_similarity(*vec_col, query_vec);
+        auto t1 = std::chrono::high_resolution_clock::now();
+        double cos_sec = std::chrono::duration<double>(t1 - t0).count();
+        double dims_evaluated = static_cast<double>(NUM_VECS * DIM);
+        double billion_dims_per_sec = (dims_evaluated / 1e9) / std::max(cos_sec, 1e-6);
+
+        ASSERT_TRUE(cos_scores->size() == NUM_VECS, "Cosine scores length mismatch");
+        ASSERT_TRUE(cos_scores->type() == openkl::DataType::Float32, "Scores must be Float32");
+        const float* cos_ptr = cos_scores->data<float>();
+        ASSERT_TRUE(cos_ptr[0] >= -1.0f && cos_ptr[0] <= 1.0f, "Cosine similarity must be in [-1, 1]");
+
+        // 4. Dot Product & L2 Distance Kernels
+        auto dot_scores = openkl::vector_engine::dot_product(*vec_col, query_vec);
+        auto l2_scores = openkl::vector_engine::l2_distance(*vec_col, query_vec);
+        ASSERT_TRUE(dot_scores->size() == NUM_VECS, "Dot product size mismatch");
+        ASSERT_TRUE(l2_scores->size() == NUM_VECS, "L2 distance size mismatch");
+        ASSERT_TRUE(l2_scores->data<float>()[0] >= 0.0f, "L2 distance must be non-negative");
+
+        // 5. Relational Filtered Top-K Selection
+        std::vector<uint8_t> filter_data(NUM_VECS);
+        for (size_t i = 0; i < NUM_VECS; ++i) {
+            filter_data[i] = (i % 2 == 0) ? 1 : 0; // Filter: only even rows
+        }
+        auto filter_mask = openkl::Column::from_vector<uint8_t>(filter_data, openkl::DeviceType::CPU, "mask");
+
+        auto top_results = openkl::vector_engine::top_k(*vec_col, query_vec, 10,
+                                                        openkl::vector_engine::VectorMetric::Cosine,
+                                                        filter_mask.get());
+        ASSERT_TRUE(top_results.size() == 10, "Top-K results must have size 10");
+        for (const auto& r : top_results) {
+            ASSERT_TRUE(r.index % 2 == 0, "Top-K results must respect relational filter mask");
+        }
+
+        // 6. Integrated IVF-Flat Vector Indexing
+        openkl::vector_engine::VectorIndex ivf_index(openkl::vector_engine::VectorIndex::IndexType::IVFFlat,
+                                                    openkl::vector_engine::VectorMetric::Cosine);
+        ivf_index.build(*vec_col, 16);
+        ASSERT_TRUE(ivf_index.size() == NUM_VECS, "IVF index size mismatch");
+        ASSERT_TRUE(ivf_index.dimension() == DIM, "IVF index dimension mismatch");
+
+        auto ivf_results = ivf_index.search(query_vec, 5, 4);
+        ASSERT_TRUE(ivf_results.size() == 5, "IVF search result count mismatch");
+
+        std::cout << "[PASS] 24. AI & LLM Native Vector Analytics (768-Dim Embeddings, Throughput: "
+                  << std::fixed << std::setprecision(2) << billion_dims_per_sec
+                  << " Billion dims/sec, Top-K & IVF Verified)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

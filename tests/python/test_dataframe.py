@@ -1276,6 +1276,162 @@ def test_benchmarks_and_packaging():
     print("[PASS] Automated Packaging & Benchmark Suite vs Pandas & Polars")
 
 
+def test_nvme_streaming_phase18():
+    """Verify Phase 18: GPUDirect Storage (GDS) & NVMe Direct Streaming (Bounded RAM < 4 GB)."""
+    import tempfile
+    test_file = os.path.join(tempfile.gettempdir(), "test_phase18_nvme.okls")
+    try:
+        NUM_ROWS = 100000
+        BATCH_SIZE = 25000
+
+        # 1. Generate lineitem benchmark dataset
+        okl.generate_benchmark_dataset(test_file, NUM_ROWS)
+        assert os.path.exists(test_file)
+        assert os.path.getsize(test_file) > 0
+        print(f"  [✓] Generated {NUM_ROWS} row NVMe dataset ({os.path.getsize(test_file) / 1024 / 1024:.2f} MB)")
+
+        # 2. Stream table batches using NVMeStreamReader
+        reader = okl.NVMeStreamReader(test_file, batch_size=BATCH_SIZE, direct_io=True, enable_gpu_direct=True)
+        assert reader.total_rows == NUM_ROWS
+        assert "l_shipdate" in reader.column_names
+        assert "l_extendedprice" in reader.column_names
+
+        batch_count = 0
+        total_rows_read = 0
+        for batch in reader:
+            assert isinstance(batch, okl.DataFrame)
+            assert len(batch) == BATCH_SIZE
+            total_rows_read += len(batch)
+            batch_count += 1
+        assert batch_count == 4
+        assert total_rows_read == NUM_ROWS
+        stats = reader.stats
+        assert stats["total_rows_streamed"] == NUM_ROWS
+        assert stats["peak_ram_bytes"] < 64 * 1024 * 1024 # Strictly bounded (<64 MB << 4 GB)
+        print(f"  [✓] Streamed {NUM_ROWS} rows in {batch_count} batches with peak RAM = {stats['peak_ram_bytes'] / 1024 / 1024:.2f} MB")
+
+        # 3. Projection pushdown
+        proj_batches = list(okl.stream_nvme(test_file, batch_size=BATCH_SIZE, projection=["l_quantity", "l_discount"]))
+        assert len(proj_batches) == 4
+        assert set(proj_batches[0].columns) == {"l_quantity", "l_discount"}
+        print("  [✓] Projection pushdown successfully loaded only requested columns")
+
+        # 4. TPC-H Q6 streaming aggregation within bounded RAM
+        tpch_res = okl.run_tpch_q6_nvme(test_file, batch_size=BATCH_SIZE)
+        assert tpch_res["total_rows"] == NUM_ROWS
+        assert tpch_res["revenue"] > 0.0
+        assert tpch_res["peak_ram_bytes"] < 64 * 1024 * 1024
+        print(f"  [✓] TPC-H Q6 streaming query executed successfully: revenue={tpch_res['revenue']:.2f}")
+
+        # 5. DataFrame to_nvme export
+        df_small = okl.DataFrame({"id": list(range(1000)), "val": [float(i * 1.5) for i in range(1000)]})
+        custom_nvme_path = os.path.join(tempfile.gettempdir(), "test_custom_df.okls")
+        try:
+            df_small.to_nvme(custom_nvme_path)
+            read_batches = list(okl.stream_nvme(custom_nvme_path, batch_size=500))
+            assert len(read_batches) == 2
+            assert read_batches[0]["val"].to_numpy()[0] == 0.0
+            print("  [✓] df.to_nvme() exported DataFrame and streamed back with 100% integrity")
+        finally:
+            if os.path.exists(custom_nvme_path):
+                os.remove(custom_nvme_path)
+
+    finally:
+        if os.path.exists(test_file):
+            os.remove(test_file)
+
+    print("[PASS] GPUDirect Storage (GDS) & NVMe Direct Streaming (Bounded RAM < 4 GB)")
+
+
+def test_vector_analytics_phase19():
+    """Verify Phase 19: AI & LLM Native Vector Analytics (Hardware-Accelerated Embeddings & Search)."""
+    np.random.seed(42)
+    NUM_VECS = 1000
+    DIM = 128
+
+    # 1. Vector Column Creation & .vec Accessor
+    embeddings = np.random.randn(NUM_VECS, DIM).astype(np.float32)
+    s_vec = okl.from_vectors(embeddings, name="embedding")
+    assert len(s_vec) == NUM_VECS
+    assert s_vec.vec.dimension == DIM
+    assert s_vec.dtype == okl.DataType.Vector
+    vec_np = s_vec.vec.to_numpy()
+    assert vec_np.shape == (NUM_VECS, DIM)
+    assert np.allclose(vec_np, embeddings)
+    print(f"  [✓] Vector Series created with {NUM_VECS} vectors of dimension {DIM}")
+
+    # 2. Distance Compute Kernels (Cosine Similarity, Dot Product, L2 Distance)
+    query = np.random.randn(DIM).astype(np.float32)
+
+    # Cosine Similarity
+    cos_sim = s_vec.cosine_similarity(query)
+    assert len(cos_sim) == NUM_VECS
+    assert cos_sim.dtype == okl.DataType.Float32
+    # Verify against numpy cosine similarity
+    q_norm = np.linalg.norm(query)
+    expected_cos = np.dot(embeddings, query) / (np.linalg.norm(embeddings, axis=1) * q_norm)
+    assert np.allclose(cos_sim.to_numpy(), expected_cos, atol=1e-4)
+
+    # Dot Product
+    dot_prod = s_vec.dot_product(query)
+    expected_dot = np.dot(embeddings, query)
+    assert np.allclose(dot_prod.to_numpy(), expected_dot, atol=1e-3)
+
+    # L2 Distance
+    l2_dist = s_vec.l2_distance(query)
+    expected_l2 = np.linalg.norm(embeddings - query, axis=1)
+    assert np.allclose(l2_dist.to_numpy(), expected_l2, atol=1e-3)
+    print("  [✓] Vector distance kernels (Cosine, Dot Product, L2) verified against NumPy ground truth")
+
+    # 3. Tabular Top-K Vector Search on DataFrame
+    categories = ["AI" if i % 2 == 0 else "Cloud" for i in range(NUM_VECS)]
+    df = okl.DataFrame({
+        "id": list(range(NUM_VECS)),
+        "embedding": s_vec,
+        "category": categories,
+    })
+
+    top5 = df.top_k_vector("embedding", query, k=5, metric="cosine")
+    assert len(top5) == 5
+    assert "similarity" in top5.columns
+    assert "category" in top5.columns
+    # Scores must be in descending order
+    sims = top5["similarity"].to_numpy()
+    assert np.all(sims[:-1] >= sims[1:])
+    # Match against true top 5
+    true_top5_idx = np.argsort(expected_cos)[::-1][:5]
+    assert np.allclose(top5["id"].to_numpy(), true_top5_idx)
+    print("  [✓] df.top_k_vector() exact Top-5 matches verified against true ranking")
+
+    # 4. Hybrid Relational Filter + Vector Search
+    top5_ai = df.top_k_vector("embedding", query, k=5, metric="cosine", filter=df["category"] == "AI")
+    assert len(top5_ai) == 5
+    assert all(cat == "AI" for cat in top5_ai["category"].to_list())
+    print("  [✓] Hybrid Relational Predicate Filter + Vector Search verified")
+
+    # 5. Integrated IVF-Flat Vector Indexing
+    index = df.create_vector_index("embedding", metric="cosine", index_type="ivf", nlist=8)
+    assert index.size == NUM_VECS
+    assert index.dimension == DIM
+
+    ivf_results = index.search(query, k=5, nprobe=4)
+    assert len(ivf_results) == 5
+    ivf_matched_ids = [r["index"] for r in ivf_results]
+    # Recall check: the top 1 true match should be among top IVF results
+    assert true_top5_idx[0] in ivf_matched_ids
+    print(f"  [✓] IVF-Flat index built and queried with high recall (Top match {true_top5_idx[0]} retrieved)")
+
+    # 6. Hybrid IVF Search with filter mask
+    mask_series = df["category"] == "Cloud"
+    filtered_ivf = index.search(query, k=5, nprobe=4, filter_mask=mask_series)
+    assert len(filtered_ivf) > 0
+    for r in filtered_ivf:
+        assert categories[r["index"]] == "Cloud"
+    print("  [✓] IVF-Flat search with relational filter mask verified")
+
+    print("[PASS] AI & LLM Native Vector Analytics (Hardware-Accelerated Embeddings & Search)")
+
+
 if __name__ == "__main__":
     print("Running OpenKL DataFrame Tests...")
     test_dataframe_creation()
@@ -1304,6 +1460,8 @@ if __name__ == "__main__":
     test_lakehouse_connectors()
     test_multi_gpu_and_device_orchestration()
     test_benchmarks_and_packaging()
+    test_nvme_streaming_phase18()
+    test_vector_analytics_phase19()
     print("\nAll DataFrame tests PASSED successfully!")
 
 

@@ -15,7 +15,8 @@ enum class DataType {
     Bool,
     String,
     Categorical,
-    Timestamp
+    Timestamp,
+    Vector
 };
 
 enum class DeviceType {
@@ -36,6 +37,7 @@ inline size_t data_type_size(DataType type) {
         case DataType::String:      return sizeof(int32_t); // offset index size
         case DataType::Categorical: return sizeof(int32_t); // category code size
         case DataType::Timestamp:   return sizeof(int64_t); // epoch nanoseconds
+        case DataType::Vector:      return sizeof(float);   // element size
     }
     return 0;
 }
@@ -51,6 +53,7 @@ inline std::string data_type_name(DataType type) {
         case DataType::String:      return "string";
         case DataType::Categorical: return "categorical";
         case DataType::Timestamp:   return "timestamp[ns]";
+        case DataType::Vector:      return "vector[float32]";
     }
     return "unknown";
 }
