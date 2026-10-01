@@ -23,8 +23,9 @@ class Series:
     OpenKL hardware-accelerated 1D columnar Series.
     Designed for high-throughput analytics on Apple Silicon (Metal) and multi-core CPUs.
     """
-    def __init__(self, data, name=None, dtype=None, device="auto"):
+    def __init__(self, data, name=None, dtype=None, device="auto", index=None):
         self._name = name or ""
+        self._index = [str(x) for x in index] if index is not None else None
         dev = _parse_device(device)
 
         if isinstance(data, _openkl.Column):
@@ -60,6 +61,10 @@ class Series:
                         data = data.astype(np.int32)
             elif data.ndim == 2 and data.dtype != np.float32:
                 data = data.astype(np.float32)
+
+            if data.dtype.kind in ('U', 'S', 'O'):
+                self._col = _openkl.Column.from_strings([str(x) for x in data], dev, str(self._name))
+                return
 
             if not data.flags['C_CONTIGUOUS']:
                 data = np.ascontiguousarray(data)
@@ -442,7 +447,149 @@ class Series:
         elif isinstance(key, slice):
             sliced_arr = self.to_numpy()[key]
             return Series(sliced_arr, name=self.name, device=self.device)
+        elif isinstance(key, str):
+            if self._index and key in self._index:
+                idx = self._index.index(key)
+                return self.to_numpy()[idx]
+            raise KeyError(f"Label '{key}' not found in Series index")
         raise NotImplementedError(f"Indexing with type {type(key)} not supported")
+
+    @property
+    def iloc(self):
+        """Pure integer-location based indexing for Series (.iloc)."""
+        from .indexing import _ILocIndexer
+        return _ILocIndexer(self)
+
+    @property
+    def loc(self):
+        """Label and boolean-mask based indexing for Series (.loc)."""
+        from .indexing import _LocIndexer
+        return _LocIndexer(self)
+
+    # =========================================================================
+    # Data Cleaning & Conversion (Pandas API Parity)
+    # =========================================================================
+
+    def fillna(self, value=None, method=None, inplace=False):
+        """Fill NA/NaN values using specified value or propagation method ('ffill', 'bfill')."""
+        arr = self.to_numpy().copy()
+        if np.issubdtype(arr.dtype, np.floating):
+            nan_mask = np.isnan(arr)
+        else:
+            nan_mask = np.isin(arr, [None, np.nan])
+        if method == "ffill":
+            for i in range(1, len(arr)):
+                if nan_mask[i]:
+                    arr[i] = arr[i - 1]
+                    nan_mask[i] = False
+        elif method == "bfill":
+            for i in range(len(arr) - 2, -1, -1):
+                if nan_mask[i]:
+                    arr[i] = arr[i + 1]
+                    nan_mask[i] = False
+        elif value is not None:
+            arr[nan_mask] = value
+        res = Series(arr, name=self.name, device=self.device)
+        if inplace:
+            self._col = res._col
+            return None
+        return res
+
+    def isna(self):
+        """Detect missing values (NaN or None)."""
+        arr = self.to_numpy()
+        if np.issubdtype(arr.dtype, np.floating):
+            mask = np.isnan(arr)
+        else:
+            mask = np.isin(arr, [None, np.nan])
+        return Series(mask.astype(bool), name=f"{self.name}_isna", device=self.device)
+
+    def isnull(self):
+        """Alias for isna."""
+        return self.isna()
+
+    def notna(self):
+        """Detect non-missing values."""
+        return ~self.isna()
+
+    def notnull(self):
+        """Alias for notna."""
+        return self.notna()
+
+    def dropna(self, inplace=False):
+        """Return Series with missing values removed."""
+        mask = self.notna()
+        res = self.filter(mask)
+        if inplace:
+            self._col = res._col
+            return None
+        return res
+
+    def replace(self, to_replace, value=None, inplace=False):
+        """Replace values given in to_replace with value."""
+        arr = self.to_numpy().copy()
+        if isinstance(to_replace, dict):
+            for old_v, new_v in to_replace.items():
+                try:
+                    mask = (arr == old_v)
+                    if np.any(mask):
+                        if arr.dtype.kind in ('i', 'u', 'f') and isinstance(new_v, str):
+                            arr = arr.astype(object)
+                        arr[mask] = new_v
+                except Exception:
+                    pass
+        else:
+            try:
+                mask = (arr == to_replace)
+                if np.any(mask):
+                    if arr.dtype.kind in ('i', 'u', 'f') and isinstance(value, str):
+                        arr = arr.astype(object)
+                    arr[mask] = value
+            except Exception:
+                pass
+        res = Series(arr, name=self.name, device=self.device)
+        if inplace:
+            self._col = res._col
+            return None
+        return res
+
+    def astype(self, dtype):
+        """Cast Series to specified data type."""
+        target = str(dtype).lower()
+        arr = self.to_numpy()
+        if "int32" in target or target in ("int", "int_"):
+            return Series(arr.astype(np.int32), name=self.name, device=self.device)
+        elif "int64" in target:
+            return Series(arr.astype(np.int64), name=self.name, device=self.device)
+        elif "float32" in target or target in ("float", "float_"):
+            return Series(arr.astype(np.float32), name=self.name, device=self.device)
+        elif "float64" in target or "double" in target:
+            return Series(arr.astype(np.float64), name=self.name, device=self.device)
+        elif target in ("str", "string"):
+            return Series([str(x) for x in arr], name=self.name, device=self.device)
+        elif target in ("bool", "boolean"):
+            return Series(arr.astype(bool), name=self.name, device=self.device)
+        elif target in ("category", "categorical"):
+            return Series(list(arr), name=self.name, dtype="category", device=self.device)
+        elif target in ("timestamp", "datetime", "datetime64"):
+            from .temporal import to_datetime
+            return to_datetime(self)
+        raise ValueError(f"Unsupported astype target: {dtype}")
+
+    def copy(self, deep=True):
+        """Return a copy of the Series."""
+        return Series(self.to_numpy().copy(), name=self.name, device=self.device)
+
+    def reset_index(self, drop=True):
+        """Reset the index of the Series."""
+        return self.copy()
+
+    def __getattr__(self, name):
+        from .pandas_compat import is_pandas_compat_enabled, execute_pandas_fallback
+        if is_pandas_compat_enabled():
+            return lambda *args, **kwargs: execute_pandas_fallback(self, name, *args, **kwargs)
+        raise AttributeError(f"'Series' object has no attribute '{name}'")
+
 
     # =========================================================================
     # Relational & Sorting Operations

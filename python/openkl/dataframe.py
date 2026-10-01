@@ -177,6 +177,134 @@ class DataFrame:
         else:
             raise TypeError(f"Cannot assign value of type {type(value)} to DataFrame column")
 
+    @property
+    def iloc(self):
+        """Pure integer-location based indexing for DataFrame (.iloc)."""
+        from .indexing import _ILocIndexer
+        return _ILocIndexer(self)
+
+    @property
+    def loc(self):
+        """Label and boolean-mask based indexing for DataFrame (.loc)."""
+        from .indexing import _LocIndexer
+        return _LocIndexer(self)
+
+    # =========================================================================
+    # Data Cleaning & Conversion (Pandas API Parity)
+    # =========================================================================
+
+    def fillna(self, value=None, method=None, axis=None, inplace=False):
+        """Fill NA/NaN values across DataFrame columns."""
+        res_dict = {}
+        for c in self.columns:
+            val = value.get(c) if isinstance(value, dict) else value
+            res_dict[c] = self[c].fillna(value=val, method=method)
+        res_df = DataFrame(res_dict, device=self.device)
+        if inplace:
+            self._tbl = res_df._tbl
+            return None
+        return res_df
+
+    def isna(self):
+        """Detect missing values across all DataFrame columns."""
+        return DataFrame({c: self[c].isna() for c in self.columns}, device=self.device)
+
+    def isnull(self):
+        """Alias for isna."""
+        return self.isna()
+
+    def notna(self):
+        """Detect non-missing values across all DataFrame columns."""
+        return DataFrame({c: self[c].notna() for c in self.columns}, device=self.device)
+
+    def notnull(self):
+        """Alias for notna."""
+        return self.notna()
+
+    def dropna(self, axis=0, how="any", subset=None, inplace=False):
+        """Remove missing values along row axis."""
+        cols_to_check = [str(c) for c in subset] if subset is not None else list(self.columns)
+        if not cols_to_check or self.empty:
+            return self.copy() if not inplace else None
+
+        valid_masks = [self[c].notna().to_numpy() for c in cols_to_check]
+        if how == "all":
+            combined_mask = np.bitwise_or.reduce(valid_masks)
+        else: # "any"
+            combined_mask = np.bitwise_and.reduce(valid_masks)
+
+        res_df = self.filter(Series(combined_mask))
+        if inplace:
+            self._tbl = res_df._tbl
+            return None
+        return res_df
+
+    def replace(self, to_replace, value=None, inplace=False):
+        """Replace values given in to_replace with value."""
+        res_dict = {}
+        for c in self.columns:
+            if isinstance(to_replace, dict) and c in to_replace:
+                res_dict[c] = self[c].replace(to_replace[c])
+            else:
+                res_dict[c] = self[c].replace(to_replace, value)
+        res_df = DataFrame(res_dict, device=self.device)
+        if inplace:
+            self._tbl = res_df._tbl
+            return None
+        return res_df
+
+    def astype(self, dtype):
+        """Cast DataFrame column(s) to specified dtype."""
+        res_dict = {}
+        if isinstance(dtype, dict):
+            for c in self.columns:
+                if c in dtype:
+                    res_dict[c] = self[c].astype(dtype[c])
+                else:
+                    res_dict[c] = self[c]
+        else:
+            for c in self.columns:
+                res_dict[c] = self[c].astype(dtype)
+        return DataFrame(res_dict, device=self.device)
+
+    def rename(self, columns=None, inplace=False):
+        """Alter column labels."""
+        if columns is None or not isinstance(columns, dict):
+            return self.copy() if not inplace else None
+        res_dict = {}
+        for c in self.columns:
+            new_name = columns.get(c, c)
+            res_dict[str(new_name)] = self[c].to_numpy()
+        res_df = DataFrame(res_dict, device=self.device)
+        if inplace:
+            self._tbl = res_df._tbl
+            return None
+        return res_df
+
+    def reset_index(self, drop=True, inplace=False):
+        """Reset DataFrame index to default sequential integers."""
+        return self.copy() if not inplace else None
+
+    def copy(self, deep=True):
+        """Return a copy of the DataFrame."""
+        return DataFrame({c: self[c].to_numpy().copy() for c in self.columns}, device=self.device)
+
+    def to_records(self, index=False):
+        """Convert DataFrame to a NumPy structured record array."""
+        cols = [self[c].to_numpy() for c in self.columns]
+        dtypes = [(c, cols[i].dtype) for i, c in enumerate(self.columns)]
+        n = len(self)
+        rec = np.empty(n, dtype=dtypes)
+        for c in self.columns:
+            rec[c] = self[c].to_numpy()
+        return rec
+
+    def __getattr__(self, name):
+        from .pandas_compat import is_pandas_compat_enabled, execute_pandas_fallback
+        if is_pandas_compat_enabled():
+            return lambda *args, **kwargs: execute_pandas_fallback(self, name, *args, **kwargs)
+        raise AttributeError(f"'DataFrame' object has no attribute '{name}'")
+
     # =========================================================================
     # Reductions & Statistics
     # =========================================================================
@@ -364,8 +492,18 @@ class DataFrame:
             sub_data[name] = self[name].to_numpy()[start:]
         return DataFrame(sub_data)
 
-    def to_dict(self):
-        """Convert the DataFrame to a dictionary of NumPy arrays."""
+    def to_dict(self, orient="dict"):
+        """
+        Convert the DataFrame to a dictionary.
+        Supports orient='dict' (default), 'list', or 'records'.
+        """
+        if orient == "list":
+            return {name: self[name].to_list() if hasattr(self[name], "to_list") else list(self[name].to_numpy()) for name in self.columns}
+        elif orient == "records":
+            n = len(self)
+            cols = self.columns
+            col_data = {c: self[c].to_numpy() for c in cols}
+            return [{c: col_data[c][i] for c in cols} for i in range(n)]
         return {name: self[name].to_numpy() for name in self.columns}
 
     def to_numpy(self):
@@ -403,6 +541,14 @@ class DataFrame:
         """Write DataFrame directly to a Delta Lake table with ACID transaction guarantees."""
         from .lakehouse import to_delta
         to_delta(self, table_uri, mode=mode, partition_by=partition_by, storage_options=storage_options)
+
+    def merge_into(self, source, on):
+        """
+        Create an ACID MergeBuilder to execute MERGE INTO (upsert) queries.
+        Supports when_matched_update, when_matched_delete, and when_not_matched_insert.
+        """
+        from .catalog import MergeBuilder
+        return MergeBuilder(target=self, source=source, on=on)
 
     def iter_batches(self, batch_size=50000):
         """Yield DataFrame chunks of batch_size with constant memory footprint."""

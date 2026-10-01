@@ -177,6 +177,30 @@ from .vector import (
     VectorAccessor,
 )
 
+# 15. Enterprise Drop-In Pandas API Compatibility (Phase 17)
+from .pandas_compat import (
+    enable_pandas_compat,
+    disable_pandas_compat,
+    is_pandas_compat_enabled,
+    to_pandas,
+    from_pandas,
+    isna,
+    isnull,
+    notna,
+    notnull,
+    concat,
+)
+
+# 16. Enterprise Lakehouse Catalogs & ACID Merge (Phase 20)
+from .catalog import (
+    CatalogTable,
+    BaseCatalog,
+    UnityCatalog,
+    AWSGlueCatalog,
+    PolarisCatalog,
+    MergeBuilder,
+    merge_into,
+)
 
 __version__ = "0.1.0"
 __all__ = [
@@ -294,5 +318,23 @@ __all__ = [
     "from_vectors",
     "VectorIndex",
     "VectorAccessor",
+    # Enterprise Drop-In Pandas API Compatibility (Phase 17)
+    "enable_pandas_compat",
+    "disable_pandas_compat",
+    "is_pandas_compat_enabled",
+    "to_pandas",
+    "from_pandas",
+    "isna",
+    "isnull",
+    "notna",
+    "notnull",
+    # Enterprise Lakehouse Catalogs & ACID Merge (Phase 20)
+    "CatalogTable",
+    "BaseCatalog",
+    "UnityCatalog",
+    "AWSGlueCatalog",
+    "PolarisCatalog",
+    "MergeBuilder",
+    "merge_into",
 ]
 

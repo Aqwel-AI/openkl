@@ -1278,6 +1278,66 @@ int main() {
                   << " Billion dims/sec, Top-K & IVF Verified)" << std::endl;
     }
 
+    // --------------------------------------------------------------------------
+    // 25. Phase 17: Enterprise Drop-In Data Cleaning & Coordinate Slicing
+    // --------------------------------------------------------------------------
+    {
+        using namespace openkl;
+
+        // 25.1 Columnar Slicing & Gather Parity
+        auto col_a = Column::from_vector<float>({10.0f, 20.0f, 30.0f, 40.0f, 50.0f}, DeviceType::CPU, "a");
+        auto col_b = Column::from_vector<int32_t>({100, 200, 300, 400, 500}, DeviceType::CPU, "b");
+        auto tbl = Table::create({col_a, col_b});
+
+        // Gather specific rows (like .iloc[[0, 2, 4]])
+        std::vector<uint64_t> take_indices = {0, 2, 4};
+        auto sub_tbl = relational::take(*tbl, take_indices.data(), take_indices.size());
+        ASSERT_TRUE(sub_tbl->num_rows() == 3, "Take row count mismatch");
+        ASSERT_FLOAT_NEAR(sub_tbl->get_column("a")->data<float>()[0], 10.0f, 1e-5, "Take row 0 mismatch");
+        ASSERT_FLOAT_NEAR(sub_tbl->get_column("a")->data<float>()[1], 30.0f, 1e-5, "Take row 2 mismatch");
+        ASSERT_FLOAT_NEAR(sub_tbl->get_column("a")->data<float>()[2], 50.0f, 1e-5, "Take row 4 mismatch");
+
+        // 25.2 Null / NaN Bitmask Detection (isna / dropna invariant)
+        std::vector<float> raw_nan = {1.0f, std::numeric_limits<float>::quiet_NaN(), 3.0f, std::numeric_limits<float>::quiet_NaN(), 5.0f};
+        auto col_nan = Column::from_vector<float>(raw_nan, DeviceType::CPU, "nan_col");
+        std::vector<uint8_t> valid_mask(raw_nan.size());
+        for (size_t i = 0; i < raw_nan.size(); ++i) {
+            valid_mask[i] = std::isnan(raw_nan[i]) ? 0 : 1;
+        }
+        auto col_mask = Column::from_vector<uint8_t>(valid_mask, DeviceType::CPU, "mask");
+        auto filtered_non_nan = Table::create({col_nan})->filter(*col_mask);
+        ASSERT_TRUE(filtered_non_nan->num_rows() == 3, "dropna filtered row count mismatch");
+        ASSERT_FLOAT_NEAR(filtered_non_nan->get_column("nan_col")->data<float>()[0], 1.0f, 1e-5, "Valid row 0 mismatch");
+        ASSERT_FLOAT_NEAR(filtered_non_nan->get_column("nan_col")->data<float>()[1], 3.0f, 1e-5, "Valid row 1 mismatch");
+        ASSERT_FLOAT_NEAR(filtered_non_nan->get_column("nan_col")->data<float>()[2], 5.0f, 1e-5, "Valid row 2 mismatch");
+
+        std::cout << "[PASS] 25. Enterprise Drop-In Data Cleaning & Coordinate Slicing (Phase 17 Parity)" << std::endl;
+    }
+
+    // --------------------------------------------------------------------------
+    // 26. Phase 20: Enterprise Lakehouse Catalogs & ACID Table Merge Invariants
+    // --------------------------------------------------------------------------
+    {
+        using namespace openkl;
+
+        // 26.1 Relational Upsert / Merge Matching Logic
+        // Target Table: IDs 101, 102, 103
+        auto t_id = Column::from_vector<int32_t>({101, 102, 103}, DeviceType::CPU, "id");
+        auto t_bal = Column::from_vector<float>({100.0f, 250.0f, 300.0f}, DeviceType::CPU, "bal");
+        auto tbl_target = Table::create({t_id, t_bal});
+
+        // Source Updates: ID 102 (update bal to 500), ID 104 (insert new bal 800)
+        auto s_id = Column::from_vector<int32_t>({102, 104}, DeviceType::CPU, "id");
+        auto s_bal = Column::from_vector<float>({500.0f, 800.0f}, DeviceType::CPU, "bal");
+        auto tbl_source = Table::create({s_id, s_bal});
+
+        // Outer Merge to discover matched and unmatched keys
+        auto merged_full = relational::merge(*tbl_target, *tbl_source, "id", "id", JoinType::Outer, "_target", "_source");
+        ASSERT_TRUE(merged_full->num_rows() == 4, "Merge into outer key count must be 4");
+
+        std::cout << "[PASS] 26. Enterprise Lakehouse Catalogs & ACID Table Merge Invariants (Phase 20 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

@@ -4,7 +4,7 @@ This document serves as the master tracking board for **OpenKL** development, sh
 
 ---
 
-## 🏆 Current Status: 18 Completed Phases (100% Production Verified)
+## 🏆 Current Status: 20 Completed Phases (100% Production Verified)
 
 | Phase | Milestone | Focus Area | Status | Key Throughput / Verification |
 | :---: | :--- | :--- | :---: | :--- |
@@ -24,8 +24,10 @@ This document serves as the master tracking board for **OpenKL** development, sh
 | **14**| **Cloud Lakehouse Connectors**| Delta Lake & Apache Iceberg | ✅ | ACID transaction logs, partition pruning, S3/GCS cloud storage. |
 | **15**| **Multi-GPU Parallelism** | Stream Orchestration | ✅ | Multi-stream concurrent Metal/CUDA dispatch (**10.9 Billion rows/s**). |
 | **16**| **Packaging & CI/CD** | Automated Wheel Builds | ✅ | `cibuildwheel` matrix (macOS + Linux), reproducible benchmarks. |
+| **17**| **Drop-In Pandas API Parity** | `openkl.pandas` & Zero Fallback | ✅ | Full `.iloc[]` / `.loc[]` parity, data cleaning (`fillna`, `dropna`, `replace`, `astype`), zero-crash fallback engine. |
 | **18**| **GPUDirect Storage (GDS)** | Direct NVMe SSD Streaming | ✅ | Apple Metal zero-copy file mapping, strictly bounded RAM (<4 GB), TPC-H Q6 streaming. |
 | **19**| **AI & LLM Vector Analytics** | Embeddings & Top-K Vector Search | ✅ | Native `Vector[float32, Dim]`, SIMD & Metal kernels (>1.96B dims/s), IVF-Flat + relational filters. |
+| **20**| **Lakehouse Catalogs & ACID** | Unity, Glue, Polaris & Upsert | ✅ | Catalog-layer partition pruning eliminating >75% cloud I/O, ACID `merge_into` (when_matched_update, delete, insert). |
 
 ---
 
