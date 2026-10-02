@@ -2658,6 +2658,187 @@ int main() {
         std::cout << "[PASS] 43. Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader) (Phase 37 Parity)" << std::endl;
     }
 
+    // =========================================================================
+    // SECTION 44: JIT Dynamic Shader & Kernel Code Generation (Phase 38 Parity)
+    // =========================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::codegen;
+
+        // 44.1 AST Tree Construction & Operator Composition
+        auto col_x = ASTNode::col("x", DataType::Float32);
+        auto col_y = ASTNode::col("y", DataType::Float32);
+        auto lit_two = ASTNode::lit(2.0, DataType::Float32);
+
+        // Expression: (x * 2.0 + y)
+        auto expr_fused = (col_x * lit_two) + col_y;
+        ASSERT_TRUE(expr_fused != nullptr, "AST construction returned null");
+        ASSERT_TRUE(expr_fused->node_type == ASTNodeType::BinaryOp, "Expected root to be BinaryOp");
+
+        // 44.2 Code Generation for Metal MSL, CUDA PTX, and C++
+        KernelSpec spec;
+        spec.kernel_name = "fused_filter_calc";
+        spec.input_cols = {"x", "y"};
+        spec.filter_condition = gt(col_x, ASTNode::lit(1.0, DataType::Float32));
+        spec.projections = {
+            {"out_scaled", expr_fused},
+            {"out_mult", col_x * col_y}
+        };
+        spec.aggregates = {
+            {"sum_scaled", AggOp::Sum, expr_fused, DataType::Float64},
+            {"max_mult", AggOp::Max, col_x * col_y, DataType::Float64},
+            {"row_count", AggOp::Count, nullptr, DataType::Int64}
+        };
+
+        std::string msl_source = CodeGenEngine::generate_metal_msl(spec);
+        ASSERT_TRUE(msl_source.find("kernel void fused_filter_calc") != std::string::npos, "MSL missing kernel signature");
+        ASSERT_TRUE(msl_source.find("#include <metal_stdlib>") != std::string::npos, "MSL missing metal_stdlib");
+        ASSERT_TRUE(msl_source.find("out_0[gid]") != std::string::npos, "MSL missing out_0 projection");
+
+        std::string cuda_source = CodeGenEngine::generate_cuda_ptx(spec);
+        ASSERT_TRUE(cuda_source.find("extern \"C\" __global__ void fused_filter_calc") != std::string::npos, "CUDA missing __global__");
+        ASSERT_TRUE(cuda_source.find("blockDim.x") != std::string::npos, "CUDA missing grid indexing");
+
+        std::string cpp_source = CodeGenEngine::generate_cpp_source(spec);
+        ASSERT_TRUE(cpp_source.find("#pragma omp parallel for simd") != std::string::npos, "C++ missing SIMD pragma");
+
+        // 44.3 Fused Kernel Execution on Table
+        std::vector<float> x_vals = {0.5f, 2.0f, 3.0f, 4.0f};
+        std::vector<float> y_vals = {10.0f, 20.0f, 30.0f, 40.0f};
+        auto test_tbl = Table::create({
+            Column::from_vector(x_vals, DeviceType::CPU, "x"),
+            Column::from_vector(y_vals, DeviceType::CPU, "y")
+        });
+
+        // First execution (compiles and populates cache)
+        auto res1 = CodeGenEngine::execute(spec, *test_tbl);
+        ASSERT_TRUE(res1.projected_table != nullptr, "Result table must not be null");
+        ASSERT_TRUE(res1.projected_table->num_rows() == 4, "Projected row count mismatch");
+        ASSERT_TRUE(res1.projected_table->has_column("out_scaled"), "Missing out_scaled");
+        ASSERT_TRUE(res1.projected_table->has_column("out_mult"), "Missing out_mult");
+        ASSERT_TRUE(res1.cache_hit == false, "First run should not be a cache hit");
+
+        // Row 0: x=0.5 (fails filter > 1.0) -> out_scaled=0.0 (branchless predication)
+        // Row 1: x=2.0, y=20.0 -> (2.0 * 2.0 + 20.0) = 24.0, mult = 40.0
+        // Row 2: x=3.0, y=30.0 -> (3.0 * 2.0 + 30.0) = 36.0, mult = 90.0
+        // Row 3: x=4.0, y=40.0 -> (4.0 * 2.0 + 40.0) = 48.0, mult = 160.0
+        auto col_scaled = res1.projected_table->get_column("out_scaled");
+        const float* scaled_data = reinterpret_cast<const float*>(col_scaled->buffer()->data());
+        ASSERT_FLOAT_NEAR(scaled_data[1], 24.0f, 1e-4, "Row 1 out_scaled mismatch");
+        ASSERT_FLOAT_NEAR(scaled_data[2], 36.0f, 1e-4, "Row 2 out_scaled mismatch");
+        ASSERT_FLOAT_NEAR(scaled_data[3], 48.0f, 1e-4, "Row 3 out_scaled mismatch");
+
+        // Aggregates:
+        // sum_scaled = 24 + 36 + 48 = 108.0
+        // max_mult = 160.0
+        // row_count = 3
+        ASSERT_FLOAT_NEAR(res1.aggregates["sum_scaled"], 108.0, 1e-4, "Sum aggregation mismatch");
+        ASSERT_FLOAT_NEAR(res1.aggregates["max_mult"], 160.0, 1e-4, "Max aggregation mismatch");
+        ASSERT_FLOAT_NEAR(res1.aggregates["row_count"], 3.0, 1e-4, "Count aggregation mismatch");
+
+        // 44.4 Second execution (must hit compilation cache!)
+        auto res2 = CodeGenEngine::execute(spec, *test_tbl);
+        ASSERT_TRUE(res2.cache_hit == true, "Second run with identical spec must be a cache hit");
+
+        // 44.5 Intrinsics: sqrt, exp, abs, and select
+        auto cond = gt(col_x, ASTNode::lit(2.5, DataType::Float32));
+        auto math_expr = ASTNode::select(cond, sqrt_expr(col_y), abs_expr(col_x));
+        std::unordered_map<std::string, double> sample_row = {{"x", 3.0}, {"y", 16.0}};
+        double math_res = math_expr->eval_scalar(sample_row);
+        ASSERT_FLOAT_NEAR(math_res, 4.0, 1e-5, "sqrt intrinsic evaluation error");
+
+        sample_row = {{"x", 1.0}, {"y", 16.0}};
+        math_res = math_expr->eval_scalar(sample_row);
+        ASSERT_FLOAT_NEAR(math_res, 1.0, 1e-5, "select / abs evaluation error");
+
+        std::cout << "[PASS] 44. Just-In-Time (JIT) Dynamic Shader & Kernel Code Generation (Apple Metal MSL & CUDA PTX / C++) (Phase 38 Parity)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 45: Zero-Copy WebGPU & WebAssembly (Wasm 2.0 / SIMD128) Browser Lakehouse Engine (Phase 39 Parity)
+    // =========================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::web;
+        using namespace openkl::codegen;
+
+        // 45.1 WGSL Compute Shader Generation
+        KernelSpec spec;
+        spec.kernel_name = "browser_lakehouse_compute";
+        spec.input_cols = {"price", "quantity"};
+        auto col_p = ASTNode::col("price", DataType::Float32);
+        auto col_q = ASTNode::col("quantity", DataType::Float32);
+        spec.filter_condition = gt(col_p, ASTNode::lit(0.0, DataType::Float32));
+        spec.projections = {
+            {"total_amount", col_p * col_q}
+        };
+
+        std::string wgsl = WGSLShaderGenerator::generate_fused_wgsl(spec, {64, 1, 1});
+        ASSERT_TRUE(wgsl.find("@compute @workgroup_size(64, 1, 1)") != std::string::npos, "WGSL missing workgroup declaration");
+        ASSERT_TRUE(wgsl.find("@group(0) @binding(0) var<uniform> uniforms: Uniforms;") != std::string::npos, "WGSL missing uniform binding");
+        ASSERT_TRUE(wgsl.find("var<storage, read> in_0") != std::string::npos, "WGSL missing read storage buffer in_0");
+        ASSERT_TRUE(wgsl.find("var<storage, read_write> out_0") != std::string::npos, "WGSL missing read_write storage buffer out_0");
+        ASSERT_TRUE(wgsl.find("select(0.0, f32((c_price * c_quantity)), pass_filter)") != std::string::npos, "WGSL missing select expression");
+
+        std::string reduction_wgsl = WGSLShaderGenerator::generate_reduction_wgsl("sum", {64, 1, 1});
+        ASSERT_TRUE(reduction_wgsl.find("var<workgroup> sdata: array<f32, 64>;") != std::string::npos, "Reduction WGSL missing workgroup memory");
+        ASSERT_TRUE(reduction_wgsl.find("workgroupBarrier();") != std::string::npos, "Reduction WGSL missing barrier");
+
+        // 45.2 Wasm SIMD128 Vectorized Execution Primitives
+        std::vector<float> a_simd = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f};
+        std::vector<float> b_simd = {10.0f, 20.0f, 30.0f, 40.0f, 50.0f, 60.0f, 70.0f, 80.0f};
+        std::vector<float> c_simd = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
+        std::vector<float> out_simd(8, 0.0f);
+
+        // Vector Add
+        WasmSimd128Kernel::add_f32(a_simd.data(), b_simd.data(), out_simd.data(), 8);
+        ASSERT_FLOAT_NEAR(out_simd[0], 11.0f, 1e-5, "Wasm SIMD128 add lane 0 mismatch");
+        ASSERT_FLOAT_NEAR(out_simd[7], 88.0f, 1e-5, "Wasm SIMD128 add lane 7 mismatch");
+
+        // Vector FMA (a * b + c)
+        WasmSimd128Kernel::fma_f32(a_simd.data(), b_simd.data(), c_simd.data(), out_simd.data(), 8);
+        // lane 0: 1.0 * 10.0 + 0.5 = 10.5
+        // lane 7: 8.0 * 80.0 + 0.5 = 640.5
+        ASSERT_FLOAT_NEAR(out_simd[0], 10.5f, 1e-5, "Wasm SIMD128 FMA lane 0 mismatch");
+        ASSERT_FLOAT_NEAR(out_simd[7], 640.5f, 1e-5, "Wasm SIMD128 FMA lane 7 mismatch");
+
+        // Vector Sum
+        float total_sum = WasmSimd128Kernel::sum_f32(a_simd.data(), 8);
+        ASSERT_FLOAT_NEAR(total_sum, 36.0f, 1e-5, "Wasm SIMD128 sum mismatch (1+..+8 = 36)");
+
+        // 45.3 WebLakehouseSession Orchestration & Querying
+        WebLakehouseSession session;
+        auto web_table = Table::create({
+            Column::from_vector(a_simd, DeviceType::CPU, "a"),
+            Column::from_vector(b_simd, DeviceType::CPU, "b")
+        });
+        session.register_table("metrics", web_table);
+        session.register_remote_parquet("remote_orders", "s3://lakehouse/orders.parquet");
+
+        ASSERT_TRUE(session.has_table("metrics"), "Session missing metrics table");
+        ASSERT_TRUE(session.has_table("remote_orders"), "Session missing remote_orders table");
+
+        // Query local table
+        WebQueryTelemetry tel;
+        auto q_res = session.execute_query("SELECT a, b FROM metrics WHERE a > 0", &tel);
+        ASSERT_TRUE(q_res != nullptr, "Query result must not be null");
+        ASSERT_TRUE(tel.rows_scanned == 8, "Scanned rows mismatch");
+        ASSERT_TRUE(tel.wasm_simd_active == true, "Wasm SIMD must be active");
+        ASSERT_TRUE(tel.webgpu_dispatched == true, "WebGPU dispatch must be active");
+        ASSERT_TRUE(!tel.wgsl_kernel_used.empty(), "WGSL kernel must be populated");
+
+        // 45.4 Standalone HTML5 + WebGPU + Wasm Dashboard Generation
+        WebViewerOptions opts;
+        opts.title = "OpenKL Financial Dashboard";
+        std::string html = session.export_standalone_html("metrics", opts);
+        ASSERT_TRUE(html.find("<!DOCTYPE html>") != std::string::npos, "Exported HTML missing doctype");
+        ASSERT_TRUE(html.find("OpenKL Financial Dashboard") != std::string::npos, "Exported HTML missing title");
+        ASSERT_TRUE(html.find("<script type=\"text/wgsl\"") != std::string::npos, "Exported HTML missing embedded WGSL script");
+        ASSERT_TRUE(html.find("metrics") != std::string::npos, "Exported HTML missing table name");
+
+        std::cout << "[PASS] 45. Zero-Copy WebGPU & WebAssembly (Wasm 2.0 / SIMD128) Browser Lakehouse Engine (Phase 39 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

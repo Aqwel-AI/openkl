@@ -344,6 +344,40 @@ from .cloud import (
     read_parquet_cloud,
 )
 
+# 34. JIT Dynamic Shader & Kernel Code Generation (Phase 38)
+from .codegen import (
+    ShaderTarget,
+    AggOp,
+    ASTNode,
+    KernelSpec,
+    KernelExecutionResult,
+    CodeGenEngine,
+    CodeGenAccessor,
+    col as codegen_col,
+    lit as codegen_lit,
+    select as codegen_select,
+    sqrt as codegen_sqrt,
+    exp as codegen_exp,
+    log as codegen_log,
+    abs_ as codegen_abs,
+    sum_ as codegen_sum,
+    min_ as codegen_min,
+    max_ as codegen_max,
+    count_ as codegen_count,
+    avg_ as codegen_avg,
+)
+
+# 35. Zero-Copy WebGPU & WebAssembly Lakehouse Engine (Phase 39)
+from .web import (
+    WebGPUWorkgroupSize,
+    WGSLShaderGenerator,
+    WebQueryTelemetry,
+    WebViewerOptions,
+    WebLakehouseSession,
+    WebAccessor,
+    create_web_session,
+)
+
 __version__ = "0.1.0"
 
 
@@ -572,6 +606,34 @@ __all__ = [
     "MultiPartRangeReader",
     "CloudStorageRegistry",
     "read_parquet_cloud",
+    # JIT Dynamic Shader & Kernel Code Generation (Phase 38)
+    "ShaderTarget",
+    "AggOp",
+    "ASTNode",
+    "KernelSpec",
+    "KernelExecutionResult",
+    "CodeGenEngine",
+    "CodeGenAccessor",
+    "codegen_col",
+    "codegen_lit",
+    "codegen_select",
+    "codegen_sqrt",
+    "codegen_exp",
+    "codegen_log",
+    "codegen_abs",
+    "codegen_sum",
+    "codegen_min",
+    "codegen_max",
+    "codegen_count",
+    "codegen_avg",
+    # Zero-Copy WebGPU & WebAssembly Lakehouse Engine (Phase 39)
+    "WebGPUWorkgroupSize",
+    "WGSLShaderGenerator",
+    "WebQueryTelemetry",
+    "WebViewerOptions",
+    "WebLakehouseSession",
+    "WebAccessor",
+    "create_web_session",
 ]
 
 

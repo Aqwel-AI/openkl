@@ -30,16 +30,16 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build build-essential libarrow-dev libparquet-dev
+          sudo apt-get install -y cmake ninja-build build-essential
 
       - name: Install System Dependencies (macOS)
         if: runner.os == 'macOS'
         run: |
-          brew install cmake ninja apache-arrow
+          which cmake ninja || brew install cmake ninja
 
       - name: Install Python Build & Test Dependencies
         run: |
-          pip install --upgrade pip setuptools wheel pybind11 pytest numpy pyarrow pandas polars deltalake pyiceberg numba jupyter nbconvert
+          pip install --upgrade pip setuptools wheel pybind11 pytest numpy pyarrow pandas polars deltalake pyiceberg numba nbconvert ipykernel
 
       - name: Configure CMake
         run: |
@@ -49,9 +49,9 @@ jobs:
 
       - name: Build C++ Core and Test Executable
         run: |
-          cmake --build build --config Release
+          cmake --build build --config Release -j
 
-      - name: Run C++ Test Suite (All 22 Suites)
+      - name: Run C++ Test Suite
         run: |
           ./build/openkl_cpp_tests
 
@@ -65,4 +65,4 @@ jobs:
 
       - name: Run End-to-End Jupyter Verification Notebook
         run: |
-          jupyter nbconvert --to notebook --execute --inplace tests/python/main.ipynb
+          PYTHONPATH=python jupyter nbconvert --to notebook --execute --inplace tests/python/main.ipynb

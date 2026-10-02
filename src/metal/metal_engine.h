@@ -120,6 +120,16 @@ bool compile_and_run_multi_msl(const std::vector<const void*>& in_ptrs, void* ou
                                const std::vector<void*>& in_handles = {},
                                void* handle_out = nullptr);
 
+bool compile_and_run_fused_msl(const std::string& shader_source,
+                               const std::string& kernel_name,
+                               const std::vector<const void*>& in_ptrs,
+                               const std::vector<size_t>& in_bytes,
+                               const std::vector<void*>& out_ptrs,
+                               const std::vector<size_t>& out_bytes,
+                               size_t count,
+                               void* agg_reduction_ptr = nullptr,
+                               size_t agg_bytes = 0);
+
 // Direct NVMe Memory-Mapped Unified Buffer Streaming
 void* map_file_to_metal_buffer(int fd, size_t offset, size_t length, void** out_native_handle);
 

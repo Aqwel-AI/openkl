@@ -676,6 +676,161 @@ PYBIND11_MODULE(_openkl, m) {
         }, py::arg("query"), py::arg("k") = 10, py::arg("nprobe") = 4, py::arg("filter_mask") = nullptr)
         .def_property_readonly("size", &vector_engine::VectorIndex::size)
         .def_property_readonly("dimension", &vector_engine::VectorIndex::dimension);
+
+    // Phase 38: JIT Dynamic Shader & Kernel Code Generation (Apple Metal MSL & CUDA PTX / C++)
+    py::enum_<codegen::ShaderTarget>(m, "ShaderTarget")
+        .value("Auto", codegen::ShaderTarget::Auto)
+        .value("MetalMSL", codegen::ShaderTarget::MetalMSL)
+        .value("CUDAPTX", codegen::ShaderTarget::CUDAPTX)
+        .value("CPPCStyle", codegen::ShaderTarget::CPPCStyle)
+        .export_values();
+
+    py::enum_<codegen::AggOp>(m, "AggOp")
+        .value("Sum", codegen::AggOp::Sum)
+        .value("Min", codegen::AggOp::Min)
+        .value("Max", codegen::AggOp::Max)
+        .value("Count", codegen::AggOp::Count)
+        .value("Avg", codegen::AggOp::Avg)
+        .export_values();
+
+    py::class_<codegen::ASTNode, std::shared_ptr<codegen::ASTNode>>(m, "ASTNode")
+        .def_static("col", &codegen::ASTNode::col, py::arg("col_name"), py::arg("dt") = DataType::Float32)
+        .def_static("lit", &codegen::ASTNode::lit, py::arg("val"), py::arg("dt") = DataType::Float64)
+        .def_static("lit_int", &codegen::ASTNode::lit_int, py::arg("val"), py::arg("dt") = DataType::Int64)
+        .def_static("lit_bool", &codegen::ASTNode::lit_bool, py::arg("val"))
+        .def_static("binary", &codegen::ASTNode::binary, py::arg("left"), py::arg("op"), py::arg("right"))
+        .def_static("unary", &codegen::ASTNode::unary, py::arg("op"), py::arg("child"))
+        .def_static("select", &codegen::ASTNode::select, py::arg("cond"), py::arg("if_true"), py::arg("if_false"))
+        .def_static("cast", &codegen::ASTNode::cast, py::arg("child"), py::arg("target_type"))
+        .def("__str__", &codegen::ASTNode::to_string)
+        .def("__repr__", &codegen::ASTNode::to_string)
+        .def("__add__", [](std::shared_ptr<codegen::ASTNode> a, std::shared_ptr<codegen::ASTNode> b) { return a + b; })
+        .def("__add__", [](std::shared_ptr<codegen::ASTNode> a, double val) { return a + codegen::ASTNode::lit(val); })
+        .def("__radd__", [](std::shared_ptr<codegen::ASTNode> a, double val) { return codegen::ASTNode::lit(val) + a; })
+        .def("__sub__", [](std::shared_ptr<codegen::ASTNode> a, std::shared_ptr<codegen::ASTNode> b) { return a - b; })
+        .def("__sub__", [](std::shared_ptr<codegen::ASTNode> a, double val) { return a - codegen::ASTNode::lit(val); })
+        .def("__rsub__", [](std::shared_ptr<codegen::ASTNode> a, double val) { return codegen::ASTNode::lit(val) - a; })
+        .def("__mul__", [](std::shared_ptr<codegen::ASTNode> a, std::shared_ptr<codegen::ASTNode> b) { return a * b; })
+        .def("__mul__", [](std::shared_ptr<codegen::ASTNode> a, double val) { return a * codegen::ASTNode::lit(val); })
+        .def("__rmul__", [](std::shared_ptr<codegen::ASTNode> a, double val) { return codegen::ASTNode::lit(val) * a; })
+        .def("__truediv__", [](std::shared_ptr<codegen::ASTNode> a, std::shared_ptr<codegen::ASTNode> b) { return a / b; })
+        .def("__truediv__", [](std::shared_ptr<codegen::ASTNode> a, double val) { return a / codegen::ASTNode::lit(val); })
+        .def("__rtruediv__", [](std::shared_ptr<codegen::ASTNode> a, double val) { return codegen::ASTNode::lit(val) / a; })
+        .def("__lt__", [](std::shared_ptr<codegen::ASTNode> a, std::shared_ptr<codegen::ASTNode> b) { return codegen::lt(a, b); })
+        .def("__lt__", [](std::shared_ptr<codegen::ASTNode> a, double val) { return codegen::lt(a, codegen::ASTNode::lit(val)); })
+        .def("__le__", [](std::shared_ptr<codegen::ASTNode> a, std::shared_ptr<codegen::ASTNode> b) { return codegen::le(a, b); })
+        .def("__le__", [](std::shared_ptr<codegen::ASTNode> a, double val) { return codegen::le(a, codegen::ASTNode::lit(val)); })
+        .def("__gt__", [](std::shared_ptr<codegen::ASTNode> a, std::shared_ptr<codegen::ASTNode> b) { return codegen::gt(a, b); })
+        .def("__gt__", [](std::shared_ptr<codegen::ASTNode> a, double val) { return codegen::gt(a, codegen::ASTNode::lit(val)); })
+        .def("__ge__", [](std::shared_ptr<codegen::ASTNode> a, std::shared_ptr<codegen::ASTNode> b) { return codegen::ge(a, b); })
+        .def("__ge__", [](std::shared_ptr<codegen::ASTNode> a, double val) { return codegen::ge(a, codegen::ASTNode::lit(val)); })
+        .def("__eq__", [](std::shared_ptr<codegen::ASTNode> a, std::shared_ptr<codegen::ASTNode> b) { return codegen::eq(a, b); })
+        .def("__eq__", [](std::shared_ptr<codegen::ASTNode> a, double val) { return codegen::eq(a, codegen::ASTNode::lit(val)); })
+        .def("__ne__", [](std::shared_ptr<codegen::ASTNode> a, std::shared_ptr<codegen::ASTNode> b) { return codegen::ne(a, b); })
+        .def("__ne__", [](std::shared_ptr<codegen::ASTNode> a, double val) { return codegen::ne(a, codegen::ASTNode::lit(val)); })
+        .def("__and__", [](std::shared_ptr<codegen::ASTNode> a, std::shared_ptr<codegen::ASTNode> b) { return codegen::and_expr(a, b); })
+        .def("__or__", [](std::shared_ptr<codegen::ASTNode> a, std::shared_ptr<codegen::ASTNode> b) { return codegen::or_expr(a, b); })
+        .def("__invert__", [](std::shared_ptr<codegen::ASTNode> a) { return codegen::not_expr(a); });
+
+    py::class_<codegen::AggSpec>(m, "AggSpec")
+        .def(py::init([](const std::string& name, codegen::AggOp op, std::shared_ptr<codegen::ASTNode> expr) {
+            auto s = std::make_unique<codegen::AggSpec>();
+            s->name = name;
+            s->op = op;
+            s->expr = expr;
+            return s;
+        }), py::arg("name"), py::arg("op") = codegen::AggOp::Sum, py::arg("expr") = nullptr)
+        .def_readwrite("name", &codegen::AggSpec::name)
+        .def_readwrite("op", &codegen::AggSpec::op)
+        .def_readwrite("expr", &codegen::AggSpec::expr)
+        .def("__str__", &codegen::AggSpec::to_string)
+        .def("__repr__", &codegen::AggSpec::to_string);
+
+    py::class_<codegen::KernelSpec>(m, "KernelSpec")
+        .def(py::init<>())
+        .def_readwrite("kernel_name", &codegen::KernelSpec::kernel_name)
+        .def_readwrite("input_cols", &codegen::KernelSpec::input_cols)
+        .def_readwrite("filter_condition", &codegen::KernelSpec::filter_condition)
+        .def_readwrite("projections", &codegen::KernelSpec::projections)
+        .def_readwrite("aggregates", &codegen::KernelSpec::aggregates)
+        .def_readwrite("target", &codegen::KernelSpec::target)
+        .def_readwrite("fast_math", &codegen::KernelSpec::fast_math)
+        .def_readwrite("unroll_factor", &codegen::KernelSpec::unroll_factor)
+        .def_readwrite("branchless_predication", &codegen::KernelSpec::branchless_predication)
+        .def("fingerprint", &codegen::KernelSpec::fingerprint);
+
+    py::class_<codegen::KernelExecutionResult>(m, "KernelExecutionResult")
+        .def_readonly("projected_table", &codegen::KernelExecutionResult::projected_table)
+        .def_readonly("aggregates", &codegen::KernelExecutionResult::aggregates)
+        .def_readonly("generated_source", &codegen::KernelExecutionResult::generated_source)
+        .def_readonly("resolved_target", &codegen::KernelExecutionResult::resolved_target)
+        .def_readonly("compile_time_ms", &codegen::KernelExecutionResult::compile_time_ms)
+        .def_readonly("exec_time_ms", &codegen::KernelExecutionResult::exec_time_ms)
+        .def_readonly("cache_hit", &codegen::KernelExecutionResult::cache_hit)
+        .def_readonly("rows_processed", &codegen::KernelExecutionResult::rows_processed)
+        .def_readonly("rows_passed_filter", &codegen::KernelExecutionResult::rows_passed_filter);
+
+    py::class_<codegen::CodeGenEngine>(m, "CodeGenEngine")
+        .def_static("generate_source", &codegen::CodeGenEngine::generate_source, py::arg("spec"), py::arg("target"))
+        .def_static("generate_metal_msl", &codegen::CodeGenEngine::generate_metal_msl, py::arg("spec"))
+        .def_static("generate_cuda_ptx", &codegen::CodeGenEngine::generate_cuda_ptx, py::arg("spec"))
+        .def_static("generate_cpp_source", &codegen::CodeGenEngine::generate_cpp_source, py::arg("spec"))
+        .def_static("execute", &codegen::CodeGenEngine::execute, py::arg("spec"), py::arg("table"))
+        .def_static("clear_cache", &codegen::CodeGenEngine::clear_cache)
+        .def_static("cache_size", &codegen::CodeGenEngine::cache_size);
+
+    // Phase 39: Zero-Copy WebGPU & WebAssembly (Wasm 2.0 / SIMD128) Browser Lakehouse Engine
+    py::class_<web::WebGPUWorkgroupSize>(m, "WebGPUWorkgroupSize")
+        .def(py::init<uint32_t, uint32_t, uint32_t>(), py::arg("x") = 64, py::arg("y") = 1, py::arg("z") = 1)
+        .def_readwrite("x", &web::WebGPUWorkgroupSize::x)
+        .def_readwrite("y", &web::WebGPUWorkgroupSize::y)
+        .def_readwrite("z", &web::WebGPUWorkgroupSize::z);
+
+    py::class_<web::WGSLShaderGenerator>(m, "WGSLShaderGenerator")
+        .def_static("generate_fused_wgsl", &web::WGSLShaderGenerator::generate_fused_wgsl,
+                    py::arg("spec"), py::arg("wg_size") = web::WebGPUWorkgroupSize{64, 1, 1})
+        .def_static("generate_vector_arithmetic_wgsl", &web::WGSLShaderGenerator::generate_vector_arithmetic_wgsl,
+                    py::arg("op"), py::arg("num_inputs") = 2, py::arg("wg_size") = web::WebGPUWorkgroupSize{64, 1, 1})
+        .def_static("generate_reduction_wgsl", &web::WGSLShaderGenerator::generate_reduction_wgsl,
+                    py::arg("agg_op"), py::arg("wg_size") = web::WebGPUWorkgroupSize{64, 1, 1})
+        .def_static("generate_filter_project_wgsl", &web::WGSLShaderGenerator::generate_filter_project_wgsl,
+                    py::arg("filter_expr"), py::arg("projections"), py::arg("input_cols"), py::arg("wg_size") = web::WebGPUWorkgroupSize{64, 1, 1});
+
+    py::class_<web::WebQueryTelemetry>(m, "WebQueryTelemetry")
+        .def_readonly("query_sql", &web::WebQueryTelemetry::query_sql)
+        .def_readonly("latency_ms", &web::WebQueryTelemetry::latency_ms)
+        .def_readonly("rows_scanned", &web::WebQueryTelemetry::rows_scanned)
+        .def_readonly("rows_returned", &web::WebQueryTelemetry::rows_returned)
+        .def_readonly("range_requests_issued", &web::WebQueryTelemetry::range_requests_issued)
+        .def_readonly("bytes_streamed_via_range", &web::WebQueryTelemetry::bytes_streamed_via_range)
+        .def_readonly("wasm_simd_active", &web::WebQueryTelemetry::wasm_simd_active)
+        .def_readonly("webgpu_dispatched", &web::WebQueryTelemetry::webgpu_dispatched)
+        .def_readonly("wgsl_kernel_used", &web::WebQueryTelemetry::wgsl_kernel_used);
+
+    py::class_<web::WebViewerOptions>(m, "WebViewerOptions")
+        .def(py::init<>())
+        .def_readwrite("title", &web::WebViewerOptions::title)
+        .def_readwrite("enable_webgpu", &web::WebViewerOptions::enable_webgpu)
+        .def_readwrite("enable_wasm_simd", &web::WebViewerOptions::enable_wasm_simd)
+        .def_readwrite("page_size", &web::WebViewerOptions::page_size)
+        .def_readwrite("theme", &web::WebViewerOptions::theme)
+        .def_readwrite("include_charts", &web::WebViewerOptions::include_charts);
+
+    py::class_<web::WebLakehouseSession, std::shared_ptr<web::WebLakehouseSession>>(m, "WebLakehouseSession")
+        .def(py::init<>())
+        .def("register_table", &web::WebLakehouseSession::register_table, py::arg("name"), py::arg("table"))
+        .def("register_remote_parquet", &web::WebLakehouseSession::register_remote_parquet, py::arg("name"), py::arg("url"))
+        .def("execute_query", [](web::WebLakehouseSession& sess, const std::string& query) {
+            web::WebQueryTelemetry tel;
+            auto tbl = sess.execute_query(query, &tel);
+            return py::make_tuple(tbl, tel);
+        }, py::arg("query"))
+        .def("get_last_telemetry", &web::WebLakehouseSession::get_last_telemetry)
+        .def("export_standalone_html", &web::WebLakehouseSession::export_standalone_html,
+             py::arg("table_name"), py::arg("options") = web::WebViewerOptions())
+        .def("has_table", &web::WebLakehouseSession::has_table, py::arg("name"))
+        .def("list_tables", &web::WebLakehouseSession::list_tables)
+        .def("get_table", &web::WebLakehouseSession::get_table, py::arg("name"));
 }
 
 

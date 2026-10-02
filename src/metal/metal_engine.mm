@@ -517,7 +517,8 @@ public:
 
     id<MTLComputePipelineState> get_or_compile_dynamic_pipeline(const std::string& shader_source, const std::string& kernel_name) {
         std::lock_guard<std::mutex> lock(mutex_);
-        auto it = pipelines_.find(kernel_name);
+        std::string cache_key = kernel_name + "_" + std::to_string(std::hash<std::string>{}(shader_source));
+        auto it = pipelines_.find(cache_key);
         if (it != pipelines_.end()) return it->second;
 
         NSString* source = [NSString stringWithUTF8String:shader_source.c_str()];
@@ -543,7 +544,7 @@ public:
             return nil;
         }
 
-        pipelines_[kernel_name] = pipeline;
+        pipelines_[cache_key] = pipeline;
         return pipeline;
     }
 
@@ -1574,6 +1575,87 @@ bool compile_and_run_multi_msl(const std::vector<const void*>& in_ptrs, void* ou
         if (!handle_out) {
             std::memcpy(out, [out_buf contents], count * sizeof(float));
         }
+        return true;
+    }
+}
+
+bool compile_and_run_fused_msl(const std::string& shader_source,
+                               const std::string& kernel_name,
+                               const std::vector<const void*>& in_ptrs,
+                               const std::vector<size_t>& in_bytes,
+                               const std::vector<void*>& out_ptrs,
+                               const std::vector<size_t>& out_bytes,
+                               size_t count,
+                               void* agg_reduction_ptr,
+                               size_t agg_bytes) {
+    if (count == 0 || !is_available()) return false;
+
+    @autoreleasepool {
+        auto& ctx = MetalContext::instance();
+        id<MTLDevice> dev = ctx.device();
+
+        id<MTLComputePipelineState> pipeline = ctx.get_or_compile_dynamic_pipeline(shader_source, kernel_name);
+        if (!pipeline) return false;
+
+        std::vector<id<MTLBuffer>> in_bufs;
+        in_bufs.reserve(in_ptrs.size());
+        for (size_t i = 0; i < in_ptrs.size(); ++i) {
+            size_t sz = in_bytes[i];
+            id<MTLBuffer> b = get_or_create_buffer(dev, in_ptrs[i], sz, nullptr);
+            in_bufs.push_back(b);
+        }
+
+        std::vector<id<MTLBuffer>> out_bufs;
+        out_bufs.reserve(out_ptrs.size());
+        for (size_t j = 0; j < out_ptrs.size(); ++j) {
+            size_t sz = out_bytes[j];
+            id<MTLBuffer> b = get_or_create_buffer(dev, out_ptrs[j], sz, nullptr);
+            out_bufs.push_back(b);
+        }
+
+        id<MTLBuffer> agg_buf = nil;
+        if (agg_reduction_ptr && agg_bytes > 0) {
+            agg_buf = get_or_create_buffer(dev, agg_reduction_ptr, agg_bytes, nullptr);
+        }
+
+        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
+
+        [enc setComputePipelineState:pipeline];
+
+        size_t buf_idx = 0;
+        for (size_t i = 0; i < in_bufs.size(); ++i) {
+            [enc setBuffer:in_bufs[i] offset:0 atIndex:buf_idx++];
+        }
+        for (size_t j = 0; j < out_bufs.size(); ++j) {
+            [enc setBuffer:out_bufs[j] offset:0 atIndex:buf_idx++];
+        }
+
+        uint32_t n = static_cast<uint32_t>(count);
+        [enc setBytes:&n length:sizeof(uint32_t) atIndex:buf_idx++];
+
+        if (agg_buf) {
+            [enc setBuffer:agg_buf offset:0 atIndex:buf_idx++];
+        }
+
+        NSUInteger threads_per_group = std::min((NSUInteger)256, pipeline.maxTotalThreadsPerThreadgroup);
+        NSUInteger num_groups = (count + threads_per_group - 1) / threads_per_group;
+        MTLSize gridSize = MTLSizeMake(num_groups * threads_per_group, 1, 1);
+        MTLSize groupSize = MTLSizeMake(threads_per_group, 1, 1);
+
+        [enc dispatchThreads:gridSize threadsPerThreadgroup:groupSize];
+        [enc endEncoding];
+
+        [cmd commit];
+        [cmd waitUntilCompleted];
+
+        for (size_t j = 0; j < out_ptrs.size(); ++j) {
+            std::memcpy(out_ptrs[j], [out_bufs[j] contents], out_bytes[j]);
+        }
+        if (agg_buf && agg_reduction_ptr) {
+            std::memcpy(agg_reduction_ptr, [agg_buf contents], agg_bytes);
+        }
+
         return true;
     }
 }

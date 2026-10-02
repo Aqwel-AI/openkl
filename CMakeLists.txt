@@ -72,6 +72,8 @@ set(OPENKL_CORE_SOURCES
     src/core/ivm_engine.cpp
     src/core/dl_loader.cpp
     src/core/cloud_storage.cpp
+    src/core/codegen.cpp
+    src/core/web_engine.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

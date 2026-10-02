@@ -33,3 +33,5 @@
 #include "ivm_engine.hpp"
 #include "dl_loader.hpp"
 #include "cloud_storage.hpp"
+#include "codegen.hpp"
+#include "web_engine.hpp"

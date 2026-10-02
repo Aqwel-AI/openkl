@@ -1009,6 +1009,54 @@ class DataFrame:
             as_torch=as_torch,
         )
 
+    @property
+    def codegen(self):
+        """JIT dynamic kernel and shader code generation accessor."""
+        from .codegen import CodeGenAccessor
+        return CodeGenAccessor(self)
+
+    def fused_pipeline(
+        self,
+        projections,
+        filter_condition=None,
+        aggregates=None,
+        target="auto",
+    ):
+        """Execute a fused JIT shader pipeline in a single pass over device memory."""
+        return self.codegen.fused(
+            projections=projections,
+            filter_condition=filter_condition,
+            aggregates=aggregates,
+            target=target,
+        )
+
+    @property
+    def web(self):
+        """Zero-Copy WebGPU and WebAssembly browser lakehouse accessor."""
+        from .web import WebAccessor
+        return WebAccessor(self)
+
+    def export_web_viewer(
+        self,
+        output_path=None,
+        title="OpenKL In-Browser Lakehouse",
+        enable_webgpu=True,
+        enable_wasm_simd=True,
+        page_size=50,
+        theme="dark",
+        include_charts=True,
+    ):
+        """Export DataFrame as a standalone interactive HTML5+WebGPU+Wasm dashboard."""
+        return self.web.export_html(
+            output_path=output_path,
+            title=title,
+            enable_webgpu=enable_webgpu,
+            enable_wasm_simd=enable_wasm_simd,
+            page_size=page_size,
+            theme=theme,
+            include_charts=include_charts,
+        )
+
 def _parse_agg_type(name):
     name = str(name).lower()
     if name in ("sum", "add"):
