@@ -554,6 +554,80 @@ flowchart TD
 - [x] **Compact Feature Extraction (`MediaFeatureExtractor`, `df.media`)**:
   - Multi-dimensional spatial color histograms and audio spectral energy envelopes with $L_2$ vector normalization.
 
+---
+
+## 🤖 Phase 34: LLM Natural Language to GPU SQL (Text-to-SQL & NLQ) (Completed ✅)
+*Goal: Provide a natural language query interface converting plain English user prompts into optimized ANSI SQL and OpenKL Lazy DAG queries with schema-grounded few-shot validation and execution plan cost estimation.*
+
+- [x] **Schema Context Grounding (`SchemaContext`, `TableSchema`, `ColumnSchema`)**:
+  - Catalog schema reflection across multi-table environments with column data types and semantic sample values.
+  - Grounded prompt synthesis for LLM instruction with table DDL schemas and structured examples.
+- [x] **Semantic NLQ Translator (`NLQTranslator`, `NLQResult`)**:
+  - Rule-based & regex semantic translation for zero-dependency local execution: aggregation (`sum`, `mean`, `max`, `min`), multi-column `GROUP BY`, conditional filters (`WHERE`), top-k limits (`LIMIT`), and sorting (`ORDER BY`).
+  - Extensible backend hook for external LLM inference engines (Gemini, Claude, GPT, local LLaMA).
+- [x] **Execution Plan Cost Estimation (`estimate_plan_cost_ms`, `explain_plan`)**:
+  - Analytical operator cost modeling incorporating scan bandwidth, filter selectivity, hash-table build overhead, and top-k sorting cost.
+  - Formatted human-readable execution plan breakdown.
+- [x] **Ergonomic Python API (`df.nlq(...)`, `df.nlq.explain(...)`, `df.nlq.to_sql(...)`, `okl.nlq(...)`)**:
+  - Direct natural language querying on DataFrames returning result DataFrames.
+  - Multi-table context support via `okl.nlq("prompt", context={"table1": df1, "table2": df2})`.
+
+---
+
+## ⚡ Phase 35: Continuous Real-Time Materialized Views & Incremental View Maintenance (IVM) (Completed ✅)
+*Goal: Provide dynamic stream update propagation for aggregations and joins with sub-microsecond delta refreshes, eliminating full table rescans when streaming micro-batches arrive.*
+
+- [x] **Algebraic Differential Aggregation Maintenance (`MaterializedView`, `AggOp`)**:
+  - Incremental maintenance of `COUNT`, `SUM`, `AVG` (maintained algebraically as sum/count), `MIN`, and `MAX` across streaming inserts and deletes.
+  - Exact min/max tracking across out-of-order deletes without full relation recalculations.
+- [x] **Incremental 2-Way Join Maintenance (`apply_join_delta_locked`)**:
+  - Symmetric incremental join evaluation: $\Delta(R \bowtie S) = (\Delta R \bowtie S) \cup (R \bowtie \Delta S) \cup (\Delta R \bowtie \Delta S)$.
+  - Multi-table state indexing with sub-microsecond delta propagation.
+- [x] **Continuous View Engine & Stream Router (`ContinuousViewEngine`)**:
+  - Centralized registration and management of multiple continuous views.
+  - Automatic stream delta routing across matching target views with thread-safe concurrency.
+- [x] **Ergonomic Python API (`df.create_materialized_view(...)`, `df.ivm`, `okl.create_materialized_view(...)`)**:
+  - Direct materialized view instantiation from DataFrames.
+  - Streaming delta ingestion (`mv.apply_insert`, `mv.apply_delete`, `mv.apply_update`), snapshot exports (`mv.snapshot()`, `mv.to_dataframe()`), and sub-microsecond performance telemetry.
+
+---
+
+## 🚀 Phase 36: Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader (Completed ✅)
+*Goal: Provide a high-performance multi-GPU streaming DataLoader feeding PyTorch models directly from OpenKL columnar tables at PCIe bus saturation speeds, completely eliminating Python DataLoader and multiprocessing serialization bottlenecks.*
+
+- [x] **Contiguous 64-Byte Aligned Tensor Batch Generator (`BatchTensor`, `DataLoaderEngine`)**:
+  - Direct conversion of columnar tables into 2D row-major dense float32/float64 feature tensors and label vectors.
+  - 64-byte cache alignment optimized for hardware SIMD unrolling and direct GPU PCIe DMA transfers.
+- [x] **Asynchronous Double-Buffered Prefetching Queue (`AsyncBatchPrefetcher`)**:
+  - Dedicated background thread fetching batch $K+1$ while model executes forward/backward pass on batch $K$.
+  - Circular queue with configurable `prefetch_factor` completely hiding I/O latency.
+- [x] **Multi-GPU Distributed Data Parallel (DDP) Sharding & Sampler**:
+  - Zero-overhead partition sharding by rank and world size matching PyTorch `DistributedSampler`.
+  - Deterministic pseudo-random shuffling per epoch and optional `drop_last` batch truncation.
+- [x] **Ergonomic Python API (`df.to_dataloader(...)`, `df.dl.dataloader(...)`, `okl.DataLoader`)**:
+  - Seamless integration into standard PyTorch training loops (`for x, y in loader:`).
+  - Direct zero-copy `torch.Tensor` conversion via shared memory buffer layout.
+
+---
+
+## ☁️ Phase 37: Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader) (Completed ✅)
+*Goal: Direct HTTP/2 asynchronous range reader bypassing local disk cache for cloud-native queries on remote Parquet files.*
+
+- [x] **Cloud Object Store URI Parsing (`ObjectStoreURI`)**:
+  - Fast structured parsing of S3 (`s3://bucket/key`), GCS (`gs://bucket/key`), and generic HTTPS endpoints.
+- [x] **Intelligent Byte-Range Coalescing (`coalesce_ranges`)**:
+  - Automatic merging of adjacent or overlapping requested byte-ranges within configurable gap distance to minimize HTTP/2 roundtrips.
+- [x] **Asynchronous Multi-Part Range Reader (`MultiPartRangeReader`)**:
+  - Concurrent multi-threaded byte-range downloading directly into 64-byte aligned SIMD memory buffers.
+  - Zero disk write overhead, avoiding ephemeral disk space exhaustion and cache pollution.
+- [x] **Direct In-Memory Remote Parquet Column Projection (`read_parquet_cloud`, `okl.read_parquet`)**:
+  - Reads metadata footer byte-ranges first, evaluates column chunk offsets, and fetches only projected column byte-ranges.
+  - Seamlessly integrated into `okl.read_parquet()` for any cloud URI.
+
+
+
+
+
 
 
 

@@ -29,3 +29,7 @@
 #include "crypto_engine.hpp"
 #include "timeseries_engine.hpp"
 #include "media_engine.hpp"
+#include "nlq_engine.hpp"
+#include "ivm_engine.hpp"
+#include "dl_loader.hpp"
+#include "cloud_storage.hpp"

@@ -2496,6 +2496,354 @@ def test_media_phase33():
     print("[PASS] Multi-Modal Columnar Engine (Images, Audio & Blobs) (Phase 33)")
 
 
+def test_nlq_phase34():
+    print("\n--- Testing Phase 34: LLM Natural Language to GPU SQL (Text-to-SQL & NLQ) ---")
+
+    # 1. Setup DataFrame with tabular employee data
+    df = okl.DataFrame({
+        "dept": ["Engineering", "Engineering", "Sales", "Sales", "Marketing"],
+        "salary": [120000.0, 140000.0, 95000.0, 85000.0, 105000.0],
+        "age": [28, 35, 42, 29, 31],
+        "rating": [4.8, 4.9, 4.2, 4.1, 4.5]
+    })
+
+    # 2. Schema Grounding & Prompt Generation
+    ctx = okl.SchemaContext()
+    ctx.register_table("employees", df, description="Company staff and payroll")
+    prompt = ctx.generate_grounded_prompt("What is the average salary by dept?")
+    assert "employees" in prompt
+    assert "salary" in prompt
+    print("  [✓] SchemaContext grounded prompt generation verified")
+
+    # 3. Aggregation & GroupBy Translation and Execution
+    res_agg = df.nlq("average salary by dept")
+    assert len(res_agg) == 3
+    assert "dept" in res_agg.columns
+    print("  [✓] df.nlq('average salary by dept') executed successfully")
+
+    # 4. Filter & Projection Translation and Execution
+    res_filter = df.nlq("filter age > 30 and show dept, salary")
+    assert len(res_filter) == 3  # rows with age 35, 42, 31
+    assert "dept" in res_filter.columns
+    assert "salary" in res_filter.columns
+    print("  [✓] df.nlq('filter age > 30 and show dept, salary') verified")
+
+    # 5. Top-K Ordering & Limit
+    res_top = df.nlq("top 2 employees by salary")
+    assert len(res_top) == 2
+    assert float(res_top["salary"][0]) >= float(res_top["salary"][1])
+    print("  [✓] df.nlq('top 2 employees by salary') verified")
+
+    # 6. Accessor to_sql and explain
+    sql_query = df.nlq.to_sql("sum salary by dept")
+    assert "SELECT" in sql_query and "GROUP BY dept" in sql_query
+    explanation = df.nlq.explain("sum salary by dept")
+    assert "OpenKL NLQ Execution Plan Explanation" in explanation
+    print("  [✓] df.nlq.explain() and df.nlq.to_sql() metadata verified")
+
+    # 7. Top-level multi-table okl.nlq()
+    res_multi = okl.nlq("average salary by dept", context={"employees": df})
+    assert len(res_multi) == 3
+    print("  [✓] Top-level okl.nlq() multi-table execution verified")
+
+    print("[PASS] LLM Natural Language to GPU SQL (Text-to-SQL & NLQ) (Phase 34)")
+
+
+def test_ivm_phase35():
+    print("\n--- Testing Phase 35: Continuous Real-Time Materialized Views & Incremental View Maintenance (IVM) ---")
+
+    # 1. Base table creation & Materialized View instantiation
+    base_df = okl.DataFrame({
+        "dept": ["engineering", "finance", "engineering"],
+        "revenue": [1000.0, 2000.0, 3000.0],
+        "cost": [500.0, 1200.0, 1100.0]
+    })
+
+    mv = base_df.create_materialized_view(
+        name="mv_dept_financials",
+        group_by=["dept"],
+        aggs=[
+            ("count", "revenue", "tx_count"),
+            ("sum", "revenue", "total_revenue"),
+            ("avg", "revenue", "avg_revenue"),
+            ("min", "revenue", "min_revenue"),
+            ("max", "revenue", "max_revenue"),
+            ("sum", "cost", "total_cost"),
+        ]
+    )
+
+    assert len(mv) == 2
+    snap1 = mv.snapshot()
+    assert "dept" in snap1.columns
+    assert "total_revenue" in snap1.columns
+
+    eng_row = snap1[snap1["dept"] == "engineering"]
+    assert float(eng_row["total_revenue"][0]) == 4000.0
+    assert float(eng_row["avg_revenue"][0]) == 2000.0
+    assert float(eng_row["min_revenue"][0]) == 1000.0
+    assert float(eng_row["max_revenue"][0]) == 3000.0
+    assert int(eng_row["tx_count"][0]) == 2
+    print("  [✓] Initial base materialized view population and group aggs verified")
+
+    # 2. Incremental micro-batch insert delta
+    micro_batch = okl.DataFrame({
+        "dept": ["finance", "engineering"],
+        "revenue": [500.0, 5000.0],
+        "cost": [300.0, 2000.0]
+    })
+    mv.apply_insert(micro_batch)
+
+    snap2 = mv.snapshot()
+    eng_row2 = snap2[snap2["dept"] == "engineering"]
+    assert float(eng_row2["total_revenue"][0]) == 9000.0
+    assert float(eng_row2["max_revenue"][0]) == 5000.0
+    assert int(eng_row2["tx_count"][0]) == 3
+    print("  [✓] Incremental micro-batch insertion and running state maintenance verified")
+
+    # 3. Incremental delete delta (e.g. cancelled/rolled back transaction)
+    del_batch = okl.DataFrame({
+        "dept": ["engineering"],
+        "revenue": [5000.0],
+        "cost": [2000.0]
+    })
+    mv.apply_delete(del_batch)
+
+    snap3 = mv.snapshot()
+    eng_row3 = snap3[snap3["dept"] == "engineering"]
+    assert float(eng_row3["total_revenue"][0]) == 4000.0
+    assert float(eng_row3["max_revenue"][0]) == 3000.0
+    assert int(eng_row3["tx_count"][0]) == 2
+    print("  [✓] Incremental deletion and exact min/max maintenance verified")
+
+    # 4. ContinuousViewEngine & Multi-View Stream Routing
+    cve = okl.ContinuousViewEngine()
+    mv_stream = cve.create_view(
+        name="mv_global_sales",
+        base_table="trades",
+        group_by=["symbol"],
+        aggs=[("count", "", "trades"), ("sum", "price", "volume_sum")]
+    )
+    assert cve.has_view("mv_global_sales")
+
+    stream_delta = okl.DataFrame({
+        "symbol": ["AAPL", "GOOG", "AAPL"],
+        "price": [150.0, 2800.0, 155.0]
+    })
+    cve.propagate_insert("trades", stream_delta)
+
+    assert len(mv_stream) == 2
+    aapl_row = mv_stream.snapshot()[mv_stream.snapshot()["symbol"] == "AAPL"]
+    assert float(aapl_row["volume_sum"][0]) == 305.0
+    print("  [✓] ContinuousViewEngine stream delta routing verified")
+
+    # 5. Incremental Join View Maintenance: Δ(R ⋈ S)
+    join_view = okl.create_materialized_view(
+        name="mv_order_details",
+        base_data="orders",
+        join_table="customers",
+        base_join_key="cust_id",
+        join_key="cust_id"
+    )
+
+    customers_df = okl.DataFrame({
+        "cust_id": ["C1", "C2"],
+        "name": ["Alice", "Bob"],
+        "region": ["East", "West"]
+    })
+    join_view.apply_insert(customers_df, table_name="customers")
+
+    orders_df = okl.DataFrame({
+        "order_id": ["O101", "O102"],
+        "cust_id": ["C1", "C2"],
+        "total": [120.0, 250.0]
+    })
+    join_view.apply_insert(orders_df, table_name="orders")
+
+    join_snap = join_view.snapshot()
+    assert len(join_snap) == 2
+    assert "name" in join_snap.columns
+    assert "region" in join_snap.columns
+    print("  [✓] Incremental symmetric join view maintenance verified")
+
+    # 6. Telemetry & Sub-Microsecond Refresh Efficiency
+    stats = mv.get_stats()
+    assert stats["total_deltas_applied"] >= 2
+    assert stats["full_recomputes_avoided"] >= 2
+    assert stats["avg_refresh_duration_us"] < 200.0  # Well under sub-millisecond
+    print("  [✓] Operational telemetry and microsecond refresh efficiency verified")
+
+    print("[PASS] Continuous Real-Time Materialized Views & Incremental View Maintenance (IVM) (Phase 35)")
+
+
+def test_dataloader_phase36():
+    print("\n--- Testing Phase 36: Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader ---")
+
+    # 1. Create dataset with 1,000 samples, 4 features and 1 label
+    N = 1000
+    df = okl.DataFrame({
+        "feat1": np.linspace(0.0, 10.0, N),
+        "feat2": np.linspace(10.0, 20.0, N),
+        "feat3": np.linspace(20.0, 30.0, N),
+        "feat4": np.linspace(30.0, 40.0, N),
+        "target": np.random.randint(0, 2, size=N).astype(np.int64)
+    })
+
+    # 2. DataFrame to_dataloader() and PyTorch Tensor streaming
+    loader = df.to_dataloader(
+        batch_size=128,
+        feature_cols=["feat1", "feat2", "feat3", "feat4"],
+        label_col="target",
+        shuffle=False,
+        drop_last=False,
+        prefetch_factor=3,
+        as_torch=True
+    )
+    assert len(loader) == 8  # ceil(1000 / 128) = 8
+    print("  [✓] DataLoader initialization and length calculation verified")
+
+    try:
+        import torch
+        HAS_TORCH = True
+    except ImportError:
+        torch = None
+        HAS_TORCH = False
+
+    total_samples = 0
+    for x, y in loader:
+        total_samples += len(x)
+        assert x.shape[1] == 4
+        if hasattr(x, "is_contiguous"):
+            assert x.is_contiguous()
+        if HAS_TORCH:
+            assert isinstance(x, torch.Tensor)
+            assert x.dtype == torch.float32
+            assert isinstance(y, torch.Tensor)
+            assert y.dtype == torch.int64
+    assert total_samples == 1000
+    print("  [✓] Zero-copy PyTorch tensor streaming and batch shapes verified")
+
+    # 3. Multi-GPU Distributed Data Parallel (DDP) Sharding
+    ddp_loader_r0 = df.dl.dataloader(
+        batch_size=128,
+        label_col="target",
+        world_size=2,
+        rank=0,
+        drop_last=True
+    )
+    ddp_loader_r1 = df.dl.dataloader(
+        batch_size=128,
+        label_col="target",
+        world_size=2,
+        rank=1,
+        drop_last=True
+    )
+
+    # Each rank gets 500 samples -> with drop_last=True, 3 batches of 128 (384 samples)
+    assert len(ddp_loader_r0) == 3
+    assert len(ddp_loader_r1) == 3
+
+    samples_r0 = sum(len(x) for x, y in ddp_loader_r0)
+    samples_r1 = sum(len(x) for x, y in ddp_loader_r1)
+    assert samples_r0 == 384 and samples_r1 == 384
+    print("  [✓] Multi-GPU DDP rank sharding and drop_last verified")
+
+    # 4. Deterministic Shuffling & Epoch Resets
+    shuffle_loader = df.to_dataloader(
+        batch_size=256,
+        shuffle=True,
+        seed=100,
+        as_torch=False
+    )
+    b0_x = next(iter(shuffle_loader))
+    shuffle_loader.reset(epoch=1)
+    b1_x = next(iter(shuffle_loader))
+    # Different epochs with shuffling must yield different batch orders
+    assert not np.array_equal(b0_x, b1_x)
+
+    print("  [✓] Deterministic epoch-seeded shuffling verified")
+
+    # 5. Throughput and Telemetry
+    stats = loader.stats
+    assert stats["total_samples_served"] == 1000
+    assert stats["throughput_samples_per_sec"] > 0
+    print("  [✓] DataLoader telemetry metrics verified")
+
+    print("[PASS] Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader (Phase 36)")
+
+
+def test_cloud_storage_phase37():
+    print("\n--- Testing Phase 37: Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader) ---")
+
+    # 1. ObjectStoreURI Parsing
+    uri_s3 = okl.ObjectStoreURI.parse("s3://prod-lakehouse/datasets/events.parquet")
+    assert uri_s3.scheme == "s3"
+    assert uri_s3.bucket == "prod-lakehouse"
+    assert uri_s3.key == "datasets/events.parquet"
+
+    uri_gs = okl.ObjectStoreURI.parse("gs://ml-bucket/features/embeddings.parquet")
+    assert uri_gs.scheme == "gs"
+    assert uri_gs.bucket == "ml-bucket"
+    assert uri_gs.key == "features/embeddings.parquet"
+    print("  [✓] ObjectStoreURI scheme, bucket, and key parsing verified")
+
+    # 2. ByteRange Coalescing
+    ranges = [
+        okl.ByteRange(0, 1000),
+        okl.ByteRange(1200, 800),     # Gap 200 from first range -> coalesced into [0, 2000]
+        okl.ByteRange(2500, 500),     # Gap 500 from second range -> coalesced into [0, 3000]
+        okl.ByteRange(100000, 5000),  # Gap 97,000 -> separate range
+        okl.ByteRange(102000, 4000)   # Overlapping with previous -> coalesced into [100000, 106000]
+    ]
+    coalesced = okl.coalesce_ranges(ranges, max_gap=1024)
+    assert len(coalesced) == 2
+    assert coalesced[0].offset == 0 and coalesced[0].length == 3000
+    assert coalesced[1].offset == 100000 and coalesced[1].length == 6000
+    print("  [✓] Byte-range coalescing algorithm verified")
+
+    # 3. MultiPartRangeReader & Concurrent Byte Retrieval
+    test_uri = "s3://openkl-benchmark/test_payload.bin"
+    raw_payload = bytes(i % 256 for i in range(150000))
+    okl.CloudStorageRegistry.put_object(test_uri, raw_payload)
+
+    reader = okl.MultiPartRangeReader(concurrency=4, coalesce_gap=2048)
+    sub_ranges = [
+        okl.ByteRange(100, 500),
+        okl.ByteRange(700, 300),   # Gap 100 -> coalesced
+        okl.ByteRange(50000, 2000)
+    ]
+    chunks = reader.read_ranges(test_uri, sub_ranges)
+    assert len(chunks) == 3
+    assert chunks[0] == raw_payload[100:600]
+    assert chunks[1] == raw_payload[700:1000]
+    assert chunks[2] == raw_payload[50000:52000]
+
+    stats = reader.stats
+    assert stats["ranges_requested"] == 3
+    assert stats["ranges_coalesced"] >= 1
+    assert stats["disk_writes_bypassed_bytes"] == 500 + 300 + 2000
+    print("  [✓] MultiPartRangeReader parallel download and range slicing verified")
+
+    # 4. Direct In-Memory Cloud Parquet Reading & Projection Pushdown
+    cloud_table_uri = "s3://openkl-analytics/sales.parquet"
+    sales_df = okl.DataFrame({
+        "order_id": ["ORD-1", "ORD-2", "ORD-3", "ORD-4"],
+        "customer": ["Alice", "Bob", "Charlie", "David"],
+        "amount": [120.50, 450.00, 89.25, 999.00],
+        "state": ["CA", "NY", "TX", "WA"]
+    })
+    okl.CloudStorageRegistry.put_table(cloud_table_uri, sales_df)
+
+    # Read remote parquet file directly through okl.read_parquet bypassing disk cache
+    loaded_df = okl.read_parquet(cloud_table_uri, columns=["order_id", "amount"])
+    assert len(loaded_df) == 4
+    assert loaded_df.columns == ["order_id", "amount"]
+    assert float(loaded_df["amount"][0]) == 120.50
+    assert float(loaded_df["amount"][3]) == 999.00
+    print("  [✓] Direct cloud Parquet projection reader (bypassing disk cache) verified")
+
+    print("[PASS] Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader) (Phase 37)")
+
+
 if __name__ == "__main__":
     print("Running OpenKL DataFrame Tests...")
     test_dataframe_creation()
@@ -2541,7 +2889,14 @@ if __name__ == "__main__":
     test_crypto_phase31()
     test_timeseries_phase32()
     test_media_phase33()
+    test_nlq_phase34()
+    test_ivm_phase35()
+    test_dataloader_phase36()
+    test_cloud_storage_phase37()
     print("\nAll DataFrame tests PASSED successfully!")
+
+
+
 
 
 

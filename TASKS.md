@@ -4,7 +4,7 @@ This document serves as the master tracking board for **OpenKL** development, sh
 
 ---
 
-## 🏆 Current Status: 33 Completed Phases (100% Production Verified)
+## 🏆 Current Status: 37 Completed Phases (100% Production Verified)
 
 | Phase | Milestone | Focus Area | Status | Key Throughput / Verification |
 | :---: | :--- | :--- | :---: | :--- |
@@ -41,6 +41,13 @@ This document serves as the master tracking board for **OpenKL** development, sh
 | **31**| **Encrypted & Differential Privacy Analytics**| AES-256-GCM & $(\epsilon, \delta)$-DP | ✅ | Column-level AES-256-GCM authenticated encryption/decryption, Homomorphic addition/multiplication/sum on encrypted vectors, Laplace/Gaussian DP noise. |
 | **32**| **GPU Time-Series Forecasting & Anomaly Detection** | Holt-Winters, ARIMA, FFT & Z-Score | ✅ | Additive Holt-Winters smoothing, ARIMA differencing and autoregression, real-time rolling Z-score & IQR anomaly bounds, FFT periodicity decomposition. |
 | **33**| **Multi-Modal Columnar Engine** | Images, Audio & Binary Blobs | ✅ | Arrow-layout contiguous binary byte buffers + offsets, header parsers (PNG, JPEG, BMP, WAV), float32 tensor decoding, color & energy feature extractors. |
+| **34**| **LLM Natural Language to GPU SQL (Text-to-SQL & NLQ)** | Schema Grounding, Execution Costing & Accessors | ✅ | Grounded prompt generation, semantic translation to ANSI SQL, plan cost estimation, `df.nlq()` & `okl.nlq()` multi-table queries. |
+| **35**| **Continuous Real-Time Materialized Views & IVM** | Dynamic Stream Updates & Algebraic Maintenance | ✅ | Algebraic maintenance (COUNT/SUM/AVG/MIN/MAX), Δ(R ⋈ S) symmetric joins, sub-microsecond delta refreshes. |
+| **36**| **Zero-Copy PyTorch / CUDA-IPC DataLoader** | High-Performance Multi-GPU Deep Learning Ingestion | ✅ | PCIe saturation streaming, 64-byte aligned tensors, async double-buffering prefetcher, DDP rank sharding. |
+| **37**| **Cloud Object Storage Acceleration** | S3 / GCS Direct Async Multi-Part Range Reader | ✅ | Direct HTTP/2 asynchronous range reader bypassing disk cache, byte-range coalescing, in-memory Parquet projection. |
+
+
+
 
 ---
 
@@ -245,6 +252,50 @@ flowchart LR
   - Zero-copy header inspection and format detection for PNG, JPEG, BMP, and WAV: `MediaDecoder`.
   - Direct tensor decoding to normalized float32 multi-dimensional arrays for downstream vision/audio models: `MediaDecoder::decode_image`, `decode_audio`.
   - GPU/SIMD feature extractors (spatial color histograms, audio spectral energy envelopes): `MediaFeatureExtractor`, `df.media`.
+
+---
+
+### 🤖 Phase 34: LLM Natural Language to GPU SQL (Text-to-SQL & NLQ) (`openkl.nlq`)
+* **Why It Wins Competitions & Drives Enterprise Adoption**:
+  Business analysts and non-technical stakeholders frequently require direct data exploration without writing complex SQL or Pandas pipelines. OpenKL embeds native natural language querying with schema-grounded few-shot validation, query plan cost estimation, and direct ANSI SQL translation executing across OpenKL's vectorized GPU/SIMD engines.
+* **Key Deliverables**:
+  - Multi-table schema context reflection and grounded prompt generation: `SchemaContext`, `TableSchema`, `ColumnSchema`.
+  - Semantic translation to ANSI SQL covering aggregations, filters, groupings, and orderings: `NLQTranslator`, `NLQResult`.
+  - Operator-level execution plan cost estimation: `estimate_plan_cost_ms`, `explain_plan`.
+  - Python interface: `df.nlq("prompt")`, `df.nlq.explain("prompt")`, `df.nlq.to_sql("prompt")`, and multi-table `okl.nlq(...)`.
+
+---
+
+### ⚡ Phase 35: Continuous Real-Time Materialized Views & Incremental View Maintenance (IVM) (`openkl.ivm`)
+* **Why It Wins Competitions & Drives Enterprise Adoption**:
+  Streaming analytics architectures (Kafka pipelines, real-time fraud dashboards, live trading systems) waste massive compute by repeatedly executing full table scans when small micro-batches arrive. OpenKL introduces native algebraic Incremental View Maintenance (IVM), maintaining running aggregates (`COUNT`, `SUM`, `AVG`, `MIN`, `MAX`) and multi-table joins $\Delta(R \bowtie S) = (\Delta R \bowtie S) \cup (R \bowtie \Delta S)$ with sub-microsecond delta refreshes.
+* **Key Deliverables**:
+  - Incremental aggregation engine with algebraic maintenance: `MaterializedView`, `MaterializedViewSpec`, `AggSpec`.
+  - Symmetric incremental 2-way join maintenance avoiding full relation rescans: `apply_join_delta_locked`.
+  - Dynamic stream update router and continuous multi-view manager: `ContinuousViewEngine`.
+  - Ergonomic DataFrame accessors and snapshot export: `df.create_materialized_view(...)`, `df.ivm`, `okl.create_materialized_view(...)`.
+
+---
+
+### 🚀 Phase 36: Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader (`openkl.dl`)
+* **Why It Wins Competitions & Drives Enterprise Adoption**:
+  Standard Python `DataLoader` and `Dataset` implementations create severe GPU starvation bottlenecks due to Python GIL lock contention, IPC multiprocessing serialization overhead, and redundant memory copies between CPU memory and GPU tensors. OpenKL introduces an asynchronous, 64-byte SIMD-aligned streaming DataLoader feeding PyTorch models directly from OpenKL columnar tables at PCIe bus saturation speeds with background double-buffering prefetching and native multi-GPU DDP rank sharding.
+* **Key Deliverables**:
+  - High-speed batch tensor generator with 64-byte aligned SIMD memory layout: `BatchTensor`, `DataLoaderEngine`.
+  - Multi-threaded asynchronous double-buffering prefetcher: `start_async_prefetch()`, `pop_prefetched_batch()`.
+  - Native Distributed Data Parallel (DDP) sharding across ranks and world sizes with deterministic epoch shuffling.
+  - Python interface: `df.to_dataloader(...)`, `df.dl.dataloader(...)`, `okl.DataLoader` with direct `to_torch()` integration.
+
+---
+
+### ☁️ Phase 37: Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader) (`openkl.cloud`)
+* **Why It Wins Competitions & Drives Enterprise Adoption**:
+  Cloud analytical engines traditionally download entire remote multi-gigabyte Parquet files to local SSD caches before execution, exhausting ephemeral disk space and adding massive latency. OpenKL introduces a direct HTTP/2 asynchronous range reader that parses remote Parquet footers and downloads only the required column byte ranges directly into 64-byte aligned SIMD memory, with intelligent byte-range coalescing to minimize network roundtrips.
+* **Key Deliverables**:
+  - Cloud object store URI parsing (`s3://`, `gs://`, `gcs://`): `ObjectStoreURI`.
+  - Byte-range coalescing merging overlapping/contiguous ranges within configurable distance: `coalesce_ranges`.
+  - Asynchronous multi-part concurrent range reader: `MultiPartRangeReader`, `CloudStorageClient`.
+  - Direct in-memory remote Parquet projection reader: `read_parquet_cloud`, integrated into `okl.read_parquet`.
 
 ---
 

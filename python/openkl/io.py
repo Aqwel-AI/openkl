@@ -154,11 +154,17 @@ def read_parquet(filepath, columns=None, device="auto"):
     if not _HAS_PYARROW:
         raise ImportError("pyarrow is required to read Parquet files. Please install pyarrow.")
 
+    str_path = str(filepath)
+    if str_path.startswith(("s3://", "s3a://", "gs://", "gcs://", "mock://")):
+        from .cloud import read_parquet_cloud
+        return read_parquet_cloud(str_path, columns=columns, device=device)
+
     if not os.path.exists(filepath):
         raise FileNotFoundError(f"File not found: {filepath}")
 
     arrow_tbl = pq.read_table(filepath, columns=columns)
     return from_arrow(arrow_tbl, device=device)
+
 
 def to_parquet(df, filepath, compression='snappy'):
     """

@@ -68,6 +68,10 @@ set(OPENKL_CORE_SOURCES
     src/core/crypto_engine.cpp
     src/core/timeseries_engine.cpp
     src/core/media_engine.cpp
+    src/core/nlq_engine.cpp
+    src/core/ivm_engine.cpp
+    src/core/dl_loader.cpp
+    src/core/cloud_storage.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

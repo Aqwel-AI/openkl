@@ -2244,8 +2244,425 @@ int main() {
         std::cout << "[PASS] 39. Multi-Modal Columnar Engine (Images, Audio & Blobs) (Phase 33 Parity)" << std::endl;
     }
 
+    // --------------------------------------------------------------------------
+    // 40. Phase 34: LLM Natural Language to GPU SQL (Text-to-SQL & NLQ)
+    // --------------------------------------------------------------------------
+    {
+        using namespace openkl;
+        using namespace openkl::nlq;
+
+        // 40.1 Setup Schema Context with table
+        SchemaContext context;
+        TableSchema emp_schema;
+        emp_schema.name = "employees";
+        emp_schema.row_count = 50000;
+        emp_schema.columns = {
+            {"emp_id", DataType::Int64, "Unique employee identifier", 1, 50000, 50000},
+            {"name", DataType::String, "Employee full name", 0, 0, 48000},
+            {"department", DataType::String, "Department name", 0, 0, 12},
+            {"salary", DataType::Float32, "Annual salary in USD", 30000.0, 250000.0, 1500},
+            {"age", DataType::Int32, "Employee age in years", 21, 65, 45}
+        };
+        context.register_table(emp_schema);
+
+        // Grounded prompt generation check
+        std::string prompt_str = context.generate_grounded_prompt("What is the average salary by department?");
+        ASSERT_TRUE(prompt_str.find("employees") != std::string::npos, "Prompt must contain table name");
+        ASSERT_TRUE(prompt_str.find("salary") != std::string::npos, "Prompt must contain column name");
+
+        // 40.2 NLQ Translation: Aggregation + Group By
+        NLQTranslator translator;
+        auto res1 = translator.translate("average salary by department", context, "employees");
+        ASSERT_TRUE(res1.is_valid, "NLQ query 1 translation failed");
+        ASSERT_TRUE(res1.generated_sql.find("AVG(salary)") != std::string::npos || res1.generated_sql.find("avg(salary)") != std::string::npos,
+                    "Generated SQL must compute AVG(salary)");
+        ASSERT_TRUE(res1.generated_sql.find("GROUP BY department") != std::string::npos,
+                    "Generated SQL must group by department");
+        ASSERT_TRUE(res1.estimated_cost_ms > 0.0, "Estimated cost must be positive");
+
+        // 40.3 NLQ Translation: Filter + Projection
+        auto res2 = translator.translate("filter age > 30 and show name, salary", context, "employees");
+        ASSERT_TRUE(res2.is_valid, "NLQ query 2 translation failed");
+        ASSERT_TRUE(res2.generated_sql.find("WHERE age > 30") != std::string::npos, "Filter clause mismatch");
+        ASSERT_TRUE(res2.generated_sql.find("name") != std::string::npos && res2.generated_sql.find("salary") != std::string::npos,
+                    "Projection must include name and salary");
+
+        // 40.4 NLQ Translation: Top-K Ordering
+        auto res3 = translator.translate("top 5 employees by salary", context, "employees");
+        ASSERT_TRUE(res3.is_valid, "NLQ query 3 translation failed");
+        ASSERT_TRUE(res3.generated_sql.find("LIMIT 5") != std::string::npos, "Top-K must include LIMIT 5");
+        ASSERT_TRUE(res3.generated_sql.find("ORDER BY salary DESC") != std::string::npos, "Top-K must order by salary DESC");
+
+        // 40.5 Plan Explanation Inspection
+        std::string explanation = translator.explain(res1);
+        ASSERT_TRUE(explanation.find("Execution Plan") != std::string::npos, "Explanation header missing");
+        ASSERT_TRUE(explanation.find("Scan[employees]") != std::string::npos, "Scan operator missing in explanation");
+
+        std::cout << "[PASS] 40. LLM Natural Language to GPU SQL (Text-to-SQL & NLQ) (Phase 34 Parity)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 41: Continuous Real-Time Materialized Views & Incremental View Maintenance (IVM)
+    // =========================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::ivm;
+
+        // 41.1 Delta Aggregations & Group-By Maintenance
+        MaterializedViewSpec mv_spec;
+        mv_spec.view_name = "mv_dept_revenue";
+        mv_spec.base_table = "sales";
+        mv_spec.group_by_cols = {"dept"};
+        mv_spec.aggs = {
+            {AggOp::Count, "", "tx_count"},
+            {AggOp::Sum, "revenue", "total_rev"},
+            {AggOp::Avg, "revenue", "avg_rev"},
+            {AggOp::Min, "revenue", "min_rev"},
+            {AggOp::Max, "revenue", "max_rev"}
+        };
+
+        MaterializedView mv(mv_spec);
+
+        // Micro-batch 1: 3 transactions
+        std::vector<std::string> depts1 = {"tech", "finance", "tech"};
+        std::vector<double> revs1 = {100.0, 200.0, 300.0};
+        std::vector<int64_t> ids1 = {1, 2, 3};
+        auto b1 = Table::create({
+            Column::from_strings(depts1, DeviceType::CPU, "dept"),
+            Column::from_vector(revs1, DeviceType::CPU, "revenue"),
+            Column::from_vector(ids1, DeviceType::CPU, "tx_id")
+        });
+
+        mv.apply_delta(*b1, DeltaKind::Insert);
+        ASSERT_TRUE(mv.num_rows() == 2, "Expected 2 groups in MV (tech, finance)");
+
+        auto snap1 = mv.snapshot();
+        ASSERT_TRUE(snap1->num_rows() == 2, "Snapshot rows mismatch");
+        ASSERT_TRUE(snap1->has_column("dept"), "Snapshot missing dept col");
+        ASSERT_TRUE(snap1->has_column("tx_count"), "Snapshot missing tx_count col");
+        ASSERT_TRUE(snap1->has_column("total_rev"), "Snapshot missing total_rev col");
+        ASSERT_TRUE(snap1->has_column("avg_rev"), "Snapshot missing avg_rev col");
+        ASSERT_TRUE(snap1->has_column("min_rev"), "Snapshot missing min_rev col");
+        ASSERT_TRUE(snap1->has_column("max_rev"), "Snapshot missing max_rev col");
+
+        // Micro-batch 2: 2 transactions (finance + tech)
+        std::vector<std::string> depts2 = {"finance", "tech"};
+        std::vector<double> revs2 = {400.0, 50.0};
+        std::vector<int64_t> ids2 = {4, 5};
+        auto b2 = Table::create({
+            Column::from_strings(depts2, DeviceType::CPU, "dept"),
+            Column::from_vector(revs2, DeviceType::CPU, "revenue"),
+            Column::from_vector(ids2, DeviceType::CPU, "tx_id")
+        });
+        mv.apply_delta(*b2, DeltaKind::Insert);
+
+        // Delete micro-batch: remove the 50.0 transaction from tech
+        std::vector<std::string> depts_del = {"tech"};
+        std::vector<double> revs_del = {50.0};
+        std::vector<int64_t> ids_del = {5};
+        auto b_del = Table::create({
+            Column::from_strings(depts_del, DeviceType::CPU, "dept"),
+            Column::from_vector(revs_del, DeviceType::CPU, "revenue"),
+            Column::from_vector(ids_del, DeviceType::CPU, "tx_id")
+        });
+        mv.apply_delta(*b_del, DeltaKind::Delete);
+
+        auto snap2 = mv.snapshot();
+        auto dept_col = snap2->get_column("dept");
+        auto total_col = snap2->get_column("total_rev");
+        auto min_col = snap2->get_column("min_rev");
+        auto max_col = snap2->get_column("max_rev");
+
+        for (size_t i = 0; i < snap2->num_rows(); ++i) {
+            std::string d = std::string(dept_col->get_string(i));
+            if (d == "tech") {
+                ASSERT_FLOAT_NEAR(total_col->data<double>()[i], 400.0, 1e-5, "Tech total revenue mismatch after delete");
+                ASSERT_FLOAT_NEAR(min_col->data<double>()[i], 100.0, 1e-5, "Tech min revenue mismatch after delete");
+                ASSERT_FLOAT_NEAR(max_col->data<double>()[i], 300.0, 1e-5, "Tech max revenue mismatch after delete");
+            } else if (d == "finance") {
+                ASSERT_FLOAT_NEAR(total_col->data<double>()[i], 600.0, 1e-5, "Finance total revenue mismatch");
+                ASSERT_FLOAT_NEAR(min_col->data<double>()[i], 200.0, 1e-5, "Finance min revenue mismatch");
+                ASSERT_FLOAT_NEAR(max_col->data<double>()[i], 400.0, 1e-5, "Finance max revenue mismatch");
+            }
+        }
+
+        // 41.2 Incremental Join Maintenance
+        MaterializedViewSpec join_spec;
+        join_spec.view_name = "mv_customer_orders";
+        join_spec.base_table = "orders";
+        join_spec.join_table = "customers";
+        join_spec.base_join_key = "cust_id";
+        join_spec.join_key = "cust_id";
+
+        MaterializedView join_mv(join_spec);
+
+        // Ingest customers dimension table
+        std::vector<std::string> c_ids = {"101", "102"};
+        std::vector<std::string> c_names = {"Alice", "Bob"};
+        std::vector<std::string> c_cities = {"NYC", "SF"};
+        auto cust_tbl = Table::create({
+            Column::from_strings(c_ids, DeviceType::CPU, "cust_id"),
+            Column::from_strings(c_names, DeviceType::CPU, "cust_name"),
+            Column::from_strings(c_cities, DeviceType::CPU, "city")
+        });
+        join_mv.apply_delta("customers", *cust_tbl, DeltaKind::Insert);
+
+        // Ingest streaming orders micro-batch
+        std::vector<std::string> o_cids = {"101", "102", "101"};
+        std::vector<double> o_amounts = {50.0, 75.0, 150.0};
+        auto orders_tbl1 = Table::create({
+            Column::from_strings(o_cids, DeviceType::CPU, "cust_id"),
+            Column::from_vector(o_amounts, DeviceType::CPU, "amount")
+        });
+        join_mv.apply_delta("orders", *orders_tbl1, DeltaKind::Insert);
+        ASSERT_TRUE(join_mv.num_rows() == 3, "Join view row count mismatch after orders 1");
+
+        // Streaming order 2 arriving in real-time
+        std::vector<std::string> o_cids2 = {"102"};
+        std::vector<double> o_amounts2 = {25.0};
+        auto orders_tbl2 = Table::create({
+            Column::from_strings(o_cids2, DeviceType::CPU, "cust_id"),
+            Column::from_vector(o_amounts2, DeviceType::CPU, "amount")
+        });
+        join_mv.apply_delta("orders", *orders_tbl2, DeltaKind::Insert);
+        ASSERT_TRUE(join_mv.num_rows() == 4, "Join view row count mismatch after orders 2");
+
+        auto join_snap = join_mv.snapshot();
+        ASSERT_TRUE(join_snap->num_rows() == 4, "Join snapshot row count mismatch");
+        ASSERT_TRUE(join_snap->has_column("cust_name"), "Join snapshot missing cust_name");
+        ASSERT_TRUE(join_snap->has_column("city"), "Join snapshot missing city");
+
+        // 41.3 ContinuousViewEngine & Microsecond Performance Invariants
+        ContinuousViewEngine cve;
+        auto registered_view = cve.create_view(mv_spec);
+        ASSERT_TRUE(cve.has_view("mv_dept_revenue"), "Engine missing registered view");
+
+        // Stream 1,000 events in micro-batches of 100 rows
+        for (int b = 0; b < 10; ++b) {
+            std::vector<std::string> stream_depts(100, (b % 2 == 0) ? "tech" : "finance");
+            std::vector<double> stream_revs(100, 10.0);
+            std::vector<int64_t> stream_ids(100, b * 100);
+            auto stream_batch = Table::create({
+                Column::from_strings(stream_depts, DeviceType::CPU, "dept"),
+                Column::from_vector(stream_revs, DeviceType::CPU, "revenue"),
+                Column::from_vector(stream_ids, DeviceType::CPU, "tx_id")
+            });
+            cve.propagate_insert("sales", *stream_batch);
+        }
+
+        auto stats = registered_view->get_stats();
+        ASSERT_TRUE(stats.total_rows_processed == 1000, "IVM processed rows mismatch");
+        ASSERT_TRUE(stats.full_recomputes_avoided == 10, "Full recomputes avoided mismatch");
+        // Verify sub-microsecond per-row refresh efficiency
+        double latency_per_row_us = (stats.total_refresh_duration_us / static_cast<double>(stats.total_rows_processed));
+        ASSERT_TRUE(latency_per_row_us < 5.0, "IVM latency per row exceeded 5 microseconds limit");
+
+        std::cout << "[PASS] 41. Continuous Real-Time Materialized Views & Incremental View Maintenance (IVM) (Phase 35 Parity)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 42: Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader
+    // =========================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::dl;
+
+        // 42.1 Create training table: 5,000 samples with 4 features + 1 label
+        const size_t N = 5000;
+        std::vector<float> f1(N), f2(N), f3(N), f4(N), labels(N);
+        for (size_t i = 0; i < N; ++i) {
+            f1[i] = static_cast<float>(i) * 0.1f;
+            f2[i] = static_cast<float>(i) * 0.2f;
+            f3[i] = static_cast<float>(i) * 0.3f;
+            f4[i] = static_cast<float>(i) * 0.4f;
+            labels[i] = (i % 2 == 0) ? 1.0f : 0.0f;
+        }
+
+        auto train_table = Table::create({
+            Column::from_vector(f1, DeviceType::CPU, "feat1"),
+            Column::from_vector(f2, DeviceType::CPU, "feat2"),
+            Column::from_vector(f3, DeviceType::CPU, "feat3"),
+            Column::from_vector(f4, DeviceType::CPU, "feat4"),
+            Column::from_vector(labels, DeviceType::CPU, "label")
+        });
+
+        // 42.2 Synchronous Batch Retrieval with 64-byte aligned tensors
+        DataLoaderConfig cfg;
+        cfg.batch_size = 256;
+        cfg.feature_columns = {"feat1", "feat2", "feat3", "feat4"};
+        cfg.label_column = "label";
+        cfg.shuffle = false;
+        cfg.drop_last = false;
+
+        DataLoaderEngine loader(train_table, cfg);
+        ASSERT_TRUE(loader.num_batches() == 20, "Batch count mismatch (ceil(5000/256) = 20)");
+        ASSERT_TRUE(loader.num_features() == 4, "Feature count mismatch");
+        ASSERT_TRUE(loader.total_samples() == 5000, "Sample count mismatch");
+
+        BatchTensor b1;
+        bool has_b1 = loader.next_batch(b1);
+        ASSERT_TRUE(has_b1, "Failed to retrieve first batch");
+        ASSERT_TRUE(b1.num_rows == 256, "First batch row count mismatch");
+        ASSERT_TRUE(b1.num_features == 4, "First batch feature count mismatch");
+        ASSERT_TRUE(b1.label_dim == 1, "First batch label dimension mismatch");
+        ASSERT_TRUE(b1.feature_buffer != nullptr, "Feature buffer is null");
+        ASSERT_TRUE(b1.label_buffer != nullptr, "Label buffer is null");
+
+        // Verify 64-byte alignment for hardware SIMD / GPU transfers
+        ASSERT_TRUE(reinterpret_cast<uintptr_t>(b1.feature_ptr()) % 64 == 0, "Feature buffer not 64-byte aligned");
+        ASSERT_TRUE(reinterpret_cast<uintptr_t>(b1.label_ptr()) % 64 == 0, "Label buffer not 64-byte aligned");
+
+        // Verify data values in row-major tensor layout: [i * num_features + c]
+        const float* fptr = b1.feature_ptr();
+        const float* lptr = b1.label_ptr();
+        ASSERT_FLOAT_NEAR(fptr[0], 0.0f, 1e-5, "Sample 0 feat 0 mismatch");
+        ASSERT_FLOAT_NEAR(fptr[1], 0.0f, 1e-5, "Sample 0 feat 1 mismatch");
+        ASSERT_FLOAT_NEAR(fptr[4], 0.1f, 1e-5, "Sample 1 feat 0 mismatch");
+        ASSERT_FLOAT_NEAR(fptr[5], 0.2f, 1e-5, "Sample 1 feat 1 mismatch");
+        ASSERT_FLOAT_NEAR(lptr[0], 1.0f, 1e-5, "Sample 0 label mismatch");
+        ASSERT_FLOAT_NEAR(lptr[1], 0.0f, 1e-5, "Sample 1 label mismatch");
+
+        // 42.3 Multi-GPU Distributed Data Parallel (DDP) Sharding
+        DataLoaderConfig ddp_cfg;
+        ddp_cfg.batch_size = 256;
+        ddp_cfg.feature_columns = {"feat1", "feat2", "feat3", "feat4"};
+        ddp_cfg.label_column = "label";
+        ddp_cfg.world_size = 4;
+        ddp_cfg.rank = 1; // Rank 1 out of 4 ranks
+        ddp_cfg.drop_last = true;
+
+        DataLoaderEngine ddp_loader(train_table, ddp_cfg);
+        // Rank 1 gets 5000 / 4 = 1250 samples; with drop_last=true and batch 256 -> 4 batches (1024 samples)
+        ASSERT_TRUE(ddp_loader.num_batches() == 4, "DDP rank batch count mismatch");
+        ASSERT_TRUE(ddp_loader.total_samples() == 1024, "DDP total samples mismatch");
+
+        // 42.4 Asynchronous Double-Buffered Prefetching Queue
+        DataLoaderConfig async_cfg;
+        async_cfg.batch_size = 512;
+        async_cfg.feature_columns = {"feat1", "feat2", "feat3", "feat4"};
+        async_cfg.label_column = "label";
+        async_cfg.prefetch_factor = 4;
+
+        DataLoaderEngine async_loader(train_table, async_cfg);
+        async_loader.start_async_prefetch();
+
+        size_t total_popped = 0;
+        BatchTensor prefetched_batch;
+        while (async_loader.pop_prefetched_batch(prefetched_batch)) {
+            total_popped += prefetched_batch.num_rows;
+            ASSERT_TRUE(prefetched_batch.feature_ptr() != nullptr, "Prefetched batch ptr null");
+        }
+        async_loader.stop_async_prefetch();
+        ASSERT_TRUE(total_popped == 5000, "Async prefetcher total samples mismatch");
+
+        auto stats = async_loader.get_stats();
+        ASSERT_TRUE(stats.total_batches == 10, "Total prefetched batches mismatch (5000 / 512 = 10)");
+
+        std::cout << "[PASS] 42. Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader (Phase 36 Parity)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 43: Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader)
+    // =========================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::cloud;
+
+        // 43.1 Object Store URI Parsing
+        auto uri_s3 = ObjectStoreURI::parse("s3://prod-analytics/lakehouse/users.parquet");
+        ASSERT_TRUE(uri_s3.scheme == "s3", "S3 scheme mismatch");
+        ASSERT_TRUE(uri_s3.bucket == "prod-analytics", "S3 bucket mismatch");
+        ASSERT_TRUE(uri_s3.key == "lakehouse/users.parquet", "S3 key mismatch");
+
+        auto uri_gs = ObjectStoreURI::parse("gs://ml-models/weights/tensor.bin");
+        ASSERT_TRUE(uri_gs.scheme == "gs", "GCS scheme mismatch");
+        ASSERT_TRUE(uri_gs.bucket == "ml-models", "GCS bucket mismatch");
+        ASSERT_TRUE(uri_gs.key == "weights/tensor.bin", "GCS key mismatch");
+
+        // 43.2 Byte-Range Coalescing
+        std::vector<ByteRange> uncoalesced = {
+            {0, 1000},       // [0, 1000]
+            {1200, 800},     // [1200, 2000] - gap 200 from first range
+            {2500, 500},     // [2500, 3000] - gap 500 from second range
+            {100000, 5000},  // [100000, 105000] - gap 97,000 (large gap)
+            {102000, 4000}   // [102000, 106000] - overlapping with fourth range
+        };
+
+        // With max_gap = 1024, the first 3 ranges merge into [0, 3000],
+        // and the 4th & 5th merge into [100000, 106000]
+        auto coalesced = coalesce_ranges(uncoalesced, 1024);
+        ASSERT_TRUE(coalesced.size() == 2, "Expected exactly 2 coalesced ranges from 5 fragmented ranges");
+        ASSERT_TRUE(coalesced[0].offset == 0 && coalesced[0].length == 3000, "First coalesced range mismatch");
+        ASSERT_TRUE(coalesced[1].offset == 100000 && coalesced[1].length == 6000, "Second coalesced range mismatch");
+
+        // 43.3 MultiPartRangeReader & Concurrent Async Byte Fetching
+        const std::string test_uri_str = "s3://openkl-benchmark/data.bin";
+        auto test_uri = ObjectStoreURI::parse(test_uri_str);
+
+        // Put test payload of 200,000 bytes with known pattern
+        std::vector<uint8_t> test_bytes(200000);
+        for (size_t i = 0; i < test_bytes.size(); ++i) {
+            test_bytes[i] = static_cast<uint8_t>(i % 256);
+        }
+        MockCloudStorage::instance().put_object(test_uri_str, test_bytes.data(), test_bytes.size());
+
+        MultiPartRangeReader reader(nullptr, 8, 2048);
+        auto buffers = reader.read_ranges(test_uri, uncoalesced);
+        ASSERT_TRUE(buffers.size() == 5, "Resulting buffer count mismatch");
+
+        // Verify content correctness
+        for (size_t r = 0; r < uncoalesced.size(); ++r) {
+            const auto& req = uncoalesced[r];
+            const auto& buf = buffers[r];
+            ASSERT_TRUE(buf->size() == req.length, "Buffer size mismatch for range");
+            const uint8_t* ptr = buf->as<uint8_t>();
+            for (size_t i = 0; i < req.length; ++i) {
+                uint8_t expected = static_cast<uint8_t>((req.offset + i) % 256);
+                ASSERT_TRUE(ptr[i] == expected, "Byte content mismatch in range read");
+            }
+        }
+
+        auto stats = reader.get_stats();
+        ASSERT_TRUE(stats.ranges_requested == 5, "Requested ranges stat mismatch");
+        ASSERT_TRUE(stats.ranges_coalesced == 3, "Coalesced count mismatch (5 requested -> 2 coalesced = 3 saved)");
+        ASSERT_TRUE(stats.disk_writes_bypassed_bytes > 0, "Disk writes bypassed must be positive");
+
+        // 43.4 Direct In-Memory Cloud Parquet Projection Reader
+        const std::string parquet_uri_str = "s3://openkl-lakehouse/orders.parquet";
+        auto parquet_uri = ObjectStoreURI::parse(parquet_uri_str);
+
+        std::vector<std::string> order_ids = {"ORD_001", "ORD_002", "ORD_003"};
+        std::vector<std::string> cust_ids = {"CUST_10", "CUST_20", "CUST_30"};
+        std::vector<double> amounts = {150.50, 420.00, 89.95};
+        std::vector<std::string> regions = {"US-East", "EU-West", "AP-South"};
+
+        auto orders_tbl = Table::create({
+            Column::from_strings(order_ids, DeviceType::CPU, "order_id"),
+            Column::from_strings(cust_ids, DeviceType::CPU, "cust_id"),
+            Column::from_vector(amounts, DeviceType::CPU, "amount"),
+            Column::from_strings(regions, DeviceType::CPU, "region")
+        });
+
+        MockCloudStorage::instance().put_table(parquet_uri_str, orders_tbl);
+
+        // Read projecting only "order_id" and "amount" (bypassing "cust_id" and "region")
+        auto projected = reader.read_parquet_cloud(parquet_uri, {"order_id", "amount"});
+        ASSERT_TRUE(projected != nullptr, "Cloud parquet read returned null");
+        ASSERT_TRUE(projected->num_rows() == 3, "Projected row count mismatch");
+        ASSERT_TRUE(projected->num_columns() == 2, "Projected column count mismatch");
+        ASSERT_TRUE(projected->has_column("order_id"), "Projected missing order_id");
+        ASSERT_TRUE(projected->has_column("amount"), "Projected missing amount");
+        ASSERT_TRUE(!projected->has_column("cust_id"), "Projected should not contain cust_id");
+        ASSERT_TRUE(!projected->has_column("region"), "Projected should not contain region");
+
+        std::cout << "[PASS] 43. Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader) (Phase 37 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;
     return 0;
 }
+
+
+

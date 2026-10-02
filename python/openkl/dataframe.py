@@ -956,6 +956,59 @@ class DataFrame:
         from .media import MediaAccessor
         return MediaAccessor(self)
 
+    @property
+    def nlq(self):
+        """Natural language to GPU SQL query accessor."""
+        from .nlq import NLQAccessor
+        return NLQAccessor(self)
+
+    @property
+    def ivm(self):
+        """Incremental View Maintenance (IVM) accessor for continuous materialized views."""
+        from .ivm import IVMAccessor
+        return IVMAccessor(self)
+
+    def create_materialized_view(self, name: str, group_by=None, aggs=None, base_table_name: str = "df"):
+        """Create and populate an incremental materialized view from this DataFrame."""
+        return self.ivm.create_view(name, group_by=group_by, aggs=aggs, base_table_name=base_table_name)
+
+    @property
+    def dl(self):
+        """Deep learning zero-copy DataLoader accessor."""
+        from .dl import DLAccessor
+        return DLAccessor(self)
+
+    def to_dataloader(
+        self,
+        batch_size: int = 256,
+        feature_cols=None,
+        label_col=None,
+        shuffle: bool = False,
+        seed: int = 42,
+        drop_last: bool = False,
+        prefetch_factor: int = 2,
+        rank: int = 0,
+        world_size: int = 1,
+        device=None,
+        as_torch: bool = True,
+    ):
+        """Export DataFrame as a high-performance zero-copy streaming DataLoader."""
+        from .dl import DataLoader
+        return DataLoader(
+            df=self,
+            batch_size=batch_size,
+            feature_cols=feature_cols,
+            label_col=label_col,
+            shuffle=shuffle,
+            seed=seed,
+            drop_last=drop_last,
+            prefetch_factor=prefetch_factor,
+            rank=rank,
+            world_size=world_size,
+            device=device,
+            as_torch=as_torch,
+        )
+
 def _parse_agg_type(name):
     name = str(name).lower()
     if name in ("sum", "add"):

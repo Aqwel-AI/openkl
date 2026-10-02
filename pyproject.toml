@@ -17,3 +17,10 @@ classifiers = [
 dependencies = [
     "numpy>=1.20"
 ]
+
+[tool.pytest.ini_options]
+filterwarnings = [
+    "ignore::DeprecationWarning:google._upb._message",
+    "ignore:.*Type google\\._upb\\._message.*:DeprecationWarning",
+]
+

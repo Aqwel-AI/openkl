@@ -308,7 +308,46 @@ from .media import (
     MediaAccessor,
 )
 
+# 30. LLM Natural Language to GPU SQL (Phase 34)
+from .nlq import (
+    nlq,
+    NLQTranslator,
+    SchemaContext,
+    NLQAccessor,
+)
+
+# 31. Continuous Real-Time Materialized Views & IVM (Phase 35)
+from .ivm import (
+    DeltaKind,
+    AggSpec,
+    MaterializedViewSpec,
+    MaterializedView,
+    ContinuousViewEngine,
+    IVMAccessor,
+    create_materialized_view,
+)
+
+# 32. Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader (Phase 36)
+from .dl import (
+    BatchTensor,
+    DataLoader,
+    DLAccessor,
+)
+
+# 33. Cloud Object Storage Acceleration (Phase 37)
+from .cloud import (
+    ObjectStoreURI,
+    ByteRange,
+    coalesce_ranges,
+    MultiPartRangeReader,
+    CloudStorageRegistry,
+    read_parquet_cloud,
+)
+
 __version__ = "0.1.0"
+
+
+
 __all__ = [
     "Series",
     "DataFrame",
@@ -509,5 +548,32 @@ __all__ = [
     "MediaDecoder",
     "MediaFeatureExtractor",
     "MediaAccessor",
+    # LLM Natural Language to GPU SQL (Phase 34)
+    "nlq",
+    "NLQTranslator",
+    "SchemaContext",
+    "NLQAccessor",
+    # Continuous Real-Time Materialized Views & IVM (Phase 35)
+    "DeltaKind",
+    "AggSpec",
+    "MaterializedViewSpec",
+    "MaterializedView",
+    "ContinuousViewEngine",
+    "IVMAccessor",
+    "create_materialized_view",
+    # Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader (Phase 36)
+    "BatchTensor",
+    "DataLoader",
+    "DLAccessor",
+    # Cloud Object Storage Acceleration (Phase 37)
+    "ObjectStoreURI",
+    "ByteRange",
+    "coalesce_ranges",
+    "MultiPartRangeReader",
+    "CloudStorageRegistry",
+    "read_parquet_cloud",
 ]
+
+
+
 
