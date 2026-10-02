@@ -218,6 +218,96 @@ from .streaming import (
     parse_time_duration_ns,
 )
 
+# 19. High-Performance GeoSpatial & GIS Columnar Engine (Phase 23)
+from .geo import (
+    GeoAccessor,
+    points_from_xy,
+    spatial_join,
+    haversine_np,
+    point_in_polygon_raycast,
+    geohash_encode_single,
+)
+
+# 20. GPU-Accelerated Machine Learning & Feature Engineering (Phase 24)
+from .ml import (
+    StandardScaler,
+    MinMaxScaler,
+    OneHotEncoder,
+    QuantileBinner,
+    target_encode,
+    RidgeRegression,
+    LogisticRegression,
+    KMeans,
+    to_torch,
+    to_jax,
+    to_dlpack,
+    MLAccessor,
+)
+
+# 21. Columnar Graph Analytics (Phase 25)
+from .graph import (
+    Graph,
+    GraphAccessor,
+)
+
+# 22. Federated Query Engine (Phase 26)
+from .federated import (
+    FederatedEngine,
+    federated_sql,
+)
+
+# 23. Zero-Copy Inter-Process Shared Memory (Phase 27)
+from .ipc import (
+    SharedMemoryTable,
+    SharedMemoryRingBuffer,
+)
+
+# 24. WebAssembly (Wasm) Engine (Phase 28)
+from .wasm import (
+    WasmEngine,
+)
+
+# 25. Distributed Shuffle & Fault-Tolerant Lineage Recovery (Phase 29)
+from .distributed import (
+    ShufflePartition,
+    ShuffleBucketManager,
+    LineageGraph,
+)
+
+# 26. Adaptive Query Optimization & CBO (Phase 30)
+from .cbo import (
+    HyperLogLog,
+    CountMinSketch,
+    DynamicBloomFilter,
+    AdaptiveQueryOptimizer,
+)
+
+# 27. Hardware-Accelerated Encrypted & Differential Privacy Analytics (Phase 31)
+from .crypto import (
+    AESGCMColumnCrypto,
+    HomomorphicColumnVector,
+    DifferentialPrivacyEngine,
+    CryptoAccessor,
+)
+
+# 28. GPU Time-Series Forecasting & Anomaly Detection (Phase 32)
+from .ts import (
+    HoltWinters,
+    ARIMA,
+    rolling_zscore,
+    iqr_anomaly,
+    detect_seasonality,
+    decompose as ts_decompose,
+    TimeSeriesAccessor,
+)
+
+# 29. Multi-Modal Columnar Engine (Phase 33)
+from .media import (
+    MediaDecoder,
+    MediaFeatureExtractor,
+    MediaAccessor,
+)
+
 __version__ = "0.1.0"
 __all__ = [
     "Series",
@@ -362,5 +452,62 @@ __all__ = [
     "StreamingTable",
     "StreamWindowGroup",
     "parse_time_duration_ns",
+    # High-Performance GeoSpatial & GIS Columnar Engine (Phase 23)
+    "GeoAccessor",
+    "points_from_xy",
+    "spatial_join",
+    "haversine_np",
+    "point_in_polygon_raycast",
+    "geohash_encode_single",
+    # GPU-Accelerated Machine Learning & Feature Engineering (Phase 24)
+    "StandardScaler",
+    "MinMaxScaler",
+    "OneHotEncoder",
+    "QuantileBinner",
+    "target_encode",
+    "RidgeRegression",
+    "LogisticRegression",
+    "KMeans",
+    "to_torch",
+    "to_jax",
+    "to_dlpack",
+    "MLAccessor",
+    # Columnar Graph Analytics (Phase 25)
+    "Graph",
+    "GraphAccessor",
+    # Federated Query Engine (Phase 26)
+    "FederatedEngine",
+    "federated_sql",
+    # Zero-Copy Inter-Process Shared Memory (Phase 27)
+    "SharedMemoryTable",
+    "SharedMemoryRingBuffer",
+    # WebAssembly (Wasm) Engine (Phase 28)
+    "WasmEngine",
+    # Distributed Shuffle & Fault-Tolerant Lineage Recovery (Phase 29)
+    "ShufflePartition",
+    "ShuffleBucketManager",
+    "LineageGraph",
+    # Adaptive Query Optimization & CBO (Phase 30)
+    "HyperLogLog",
+    "CountMinSketch",
+    "DynamicBloomFilter",
+    "AdaptiveQueryOptimizer",
+    # Hardware-Accelerated Encrypted & Differential Privacy Analytics (Phase 31)
+    "AESGCMColumnCrypto",
+    "HomomorphicColumnVector",
+    "DifferentialPrivacyEngine",
+    "CryptoAccessor",
+    # GPU Time-Series Forecasting & Anomaly Detection (Phase 32)
+    "HoltWinters",
+    "ARIMA",
+    "rolling_zscore",
+    "iqr_anomaly",
+    "detect_seasonality",
+    "ts_decompose",
+    "TimeSeriesAccessor",
+    # Multi-Modal Columnar Engine (Phase 33)
+    "MediaDecoder",
+    "MediaFeatureExtractor",
+    "MediaAccessor",
 ]
 

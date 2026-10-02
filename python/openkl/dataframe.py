@@ -882,9 +882,79 @@ class DataFrame:
     def create_vector_index(self, vector_col: str, metric: str = "cosine", index_type: str = "ivf", nlist: int = 16):
         """Build an integrated IVF-Flat / HNSW vector index over a vector column."""
         from .vector import VectorIndex
-        if vector_col not in self.columns:
-            raise KeyError(f"Column '{vector_col}' not found in DataFrame")
         return VectorIndex(self[vector_col], metric=metric, index_type=index_type, nlist=nlist)
+
+    @property
+    def geo(self):
+        """GeoSpatial accessor for geodesic distance, radius filtering, and PIP containment."""
+        from .geo import GeoAccessor
+        return GeoAccessor(self)
+
+    def spatial_join(
+        self,
+        other: "DataFrame",
+        left_on: tuple = ("lat", "lon"),
+        right_on: tuple = ("lat", "lon"),
+        max_distance_km: float = 1.0,
+        how: str = "inner"
+    ) -> "DataFrame":
+        """High-Performance Spatial Join joining two DataFrames where geodesic distance <= max_distance_km."""
+        from .geo import spatial_join
+        return spatial_join(self, other, left_on=left_on, right_on=right_on, max_distance_km=max_distance_km, how=how)
+
+    @property
+    def ml(self):
+        """Machine learning and feature preprocessing accessor."""
+        from .ml import MLAccessor
+        return MLAccessor(self)
+
+    def to_torch(self, device: str = "cpu"):
+        """Zero-copy export of numeric columns into a PyTorch Tensor."""
+        from .ml import to_torch
+        return to_torch(self, device=device)
+
+    def to_jax(self):
+        """Zero-copy export of numeric columns into a JAX array."""
+        from .ml import to_jax
+        return to_jax(self)
+
+    def to_dlpack(self):
+        """Zero-copy export to DLPack capsule."""
+        from .ml import to_dlpack
+        return to_dlpack(self)
+
+    def __dlpack__(self):
+        """Standard Python Array API DLPack export protocol."""
+        return self.to_dlpack()
+
+    @property
+    def graph(self):
+        """Columnar graph analytics accessor."""
+        from .graph import GraphAccessor
+        return GraphAccessor(self)
+
+    def to_wasm(self, title: str = "OpenKL Wasm Dashboard") -> str:
+        """Generate standalone interactive HTML/JS/WebAssembly dashboard."""
+        from .wasm import WasmEngine
+        return WasmEngine.to_dashboard_html(self, title=title)
+
+    @property
+    def crypto(self):
+        """Hardware-accelerated encryption & differential privacy accessor."""
+        from .crypto import CryptoAccessor
+        return CryptoAccessor(self)
+
+    @property
+    def ts(self):
+        """Time-series forecasting & anomaly detection accessor."""
+        from .ts import TimeSeriesAccessor
+        return TimeSeriesAccessor(self)
+
+    @property
+    def media(self):
+        """Multi-modal columnar media accessor."""
+        from .media import MediaAccessor
+        return MediaAccessor(self)
 
 def _parse_agg_type(name):
     name = str(name).lower()

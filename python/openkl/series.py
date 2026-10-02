@@ -41,10 +41,15 @@ class Series:
             self._col = ts_s._col
             if name:
                 self._col.set_name(str(name))
-        elif isinstance(data, (list, tuple)) and len(data) > 0 and all(isinstance(x, str) for x in data):
+        elif isinstance(data, (list, tuple)) and len(data) > 0 and all(isinstance(x, (str, bytes, bytearray)) for x in data):
             self._col = _openkl.Column.from_strings(list(data), dev, str(self._name))
         elif isinstance(data, np.ndarray) and data.dtype.kind in ('U', 'S', 'O'):
-            self._col = _openkl.Column.from_strings([str(x) for x in data], dev, str(self._name))
+            if data.dtype.kind == 'S':
+                self._col = _openkl.Column.from_strings([bytes(x) for x in data], dev, str(self._name))
+            elif data.dtype.kind == 'O' and len(data) > 0 and isinstance(data[0], (bytes, bytearray)):
+                self._col = _openkl.Column.from_strings([bytes(x) for x in data], dev, str(self._name))
+            else:
+                self._col = _openkl.Column.from_strings([str(x) for x in data], dev, str(self._name))
         elif isinstance(data, np.ndarray) and np.issubdtype(data.dtype, np.datetime64):
             arr_ns = np.ascontiguousarray(data.astype("datetime64[ns]").view("int64"))
             col_int = _openkl.Column.from_numpy(arr_ns, dev, str(self._name))
@@ -99,6 +104,31 @@ class Series:
     def l2_distance(self, query, device="auto"):
         """Compute Euclidean (L2) Distance against a query vector."""
         return self.vec.l2_distance(query, device=device)
+
+    @property
+    def geo(self):
+        """Vectorized GeoSpatial accessor for coordinates and geohash."""
+        from .geo import GeoAccessor
+        return GeoAccessor(self)
+
+    def to_torch(self, device: str = "cpu"):
+        """Zero-copy export into a PyTorch Tensor."""
+        from .ml import to_torch
+        return to_torch(self, device=device)
+
+    def to_jax(self):
+        """Zero-copy export into a JAX array."""
+        from .ml import to_jax
+        return to_jax(self)
+
+    def to_dlpack(self):
+        """Zero-copy export to DLPack capsule."""
+        from .ml import to_dlpack
+        return to_dlpack(self)
+
+    def __dlpack__(self):
+        """Standard Python Array API DLPack export protocol."""
+        return self.to_dlpack()
 
     @property
     def name(self):

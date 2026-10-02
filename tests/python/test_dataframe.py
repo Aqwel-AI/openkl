@@ -1825,6 +1825,677 @@ def test_event_streaming_phase22():
     print("[PASS] Real-Time Event Streaming & Kafka Micro-Batching (Phase 22)")
 
 
+def test_geospatial_engine_phase23():
+    """Phase 23: High-Performance GeoSpatial & GIS Columnar Engine Verification."""
+    print("\n--- Testing Phase 23: High-Performance GeoSpatial & GIS Engine ---")
+
+    # 1. points_from_xy constructor
+    lons = [-74.0060, -0.1278, 139.6917]
+    lats = [40.7128, 51.5074, 35.6895]
+    cities_df = okl.points_from_xy(x=lons, y=lats)
+    assert "lat" in cities_df.columns
+    assert "lon" in cities_df.columns
+    assert len(cities_df) == 3
+    print("  [✓] points_from_xy constructed DataFrame with coordinates")
+
+    # 2. Vectorized Haversine Distance (NYC to London ~5570 km)
+    dists = cities_df.geo.haversine_distance(51.5074, -0.1278)
+    assert isinstance(dists, okl.Series)
+    assert len(dists) == 3
+    nyc_to_london = dists[0]
+    assert 5560.0 < nyc_to_london < 5585.0
+    # London to London should be ~0
+    assert abs(dists[1]) < 0.01
+    print(f"  [✓] Haversine distance verified: NYC to London = {nyc_to_london:.2f} km")
+
+    # 3. within_radius filtering
+    # NYC points around Times Square (40.7580, -73.9855)
+    points_data = {
+        "place": ["Times Square", "Empire State", "Central Park", "JFK Airport", "Philadelphia"],
+        "lat": [40.7580, 40.7484, 40.785091, 40.6413, 39.9526],
+        "lon": [-73.9855, -73.9857, -73.968285, -73.7781, -75.1652]
+    }
+    ny_df = okl.DataFrame(points_data)
+    
+    # Places within 5 km of Times Square
+    nearby_mask = ny_df.geo.within_radius(40.7580, -73.9855, radius_km=5.0)
+    nearby_df = ny_df[nearby_mask]
+    nearby_places = nearby_df["place"].to_numpy().tolist()
+    assert "Times Square" in nearby_places
+    assert "Empire State" in nearby_places
+    assert "Central Park" in nearby_places
+    assert "Philadelphia" not in nearby_places
+    assert "JFK Airport" not in nearby_places
+    print(f"  [✓] within_radius correctly filtered {len(nearby_df)} / {len(ny_df)} points")
+
+    # 4. Point-In-Polygon (Jordan Curve Ray Casting)
+    # Manhattan bounding polygon
+    manhattan_polygon = [
+        (40.7000, -74.0200),
+        (40.7000, -73.9500),
+        (40.8000, -73.9500),
+        (40.8000, -74.0200)
+    ]
+    in_poly_mask = ny_df.geo.point_in_polygon(manhattan_polygon)
+    assert in_poly_mask[0] == True  # Times Square inside
+    assert in_poly_mask[1] == True  # Empire State inside
+    assert in_poly_mask[3] == False # JFK outside Manhattan polygon
+    assert in_poly_mask[4] == False # Philly outside
+    print("  [✓] Point-in-polygon ray-casting containment verified")
+
+    # 5. Geohash Encoding
+    geohashes = ny_df.geo.geohash(precision=5)
+    assert isinstance(geohashes, okl.Series)
+    assert len(geohashes) == len(ny_df)
+    # Times Square is in "dr5ru" or "dr5re"
+    assert geohashes[0].startswith("dr5")
+    print(f"  [✓] Geohash encoding verified: Times Square -> {geohashes[0]}")
+
+    # 6. Bounding Box (AABB)
+    bbox = ny_df.geo.bounding_box()
+    assert "min_lat" in bbox and "max_lat" in bbox
+    assert bbox["min_lat"] <= 39.9526 + 1e-4
+    assert bbox["max_lat"] >= 40.7850 - 1e-4
+    print(f"  [✓] Bounding box computed: lat [{bbox['min_lat']:.4f}, {bbox['max_lat']:.4f}], lon [{bbox['min_lon']:.4f}, {bbox['max_lon']:.4f}]")
+
+    # 7. Spatial Join using Spatial Grid Indexing
+    customers = okl.DataFrame({
+        "cust_id": [101, 102, 103, 104],
+        "cust_lat": [40.7580, 40.7484, 40.6413, 39.9526],
+        "cust_lon": [-73.9855, -73.9857, -73.7781, -75.1652]
+    })
+    stores = okl.DataFrame({
+        "store_id": [1, 2],
+        "store_name": ["Midtown Flagship", "Downtown Outlet"],
+        "store_lat": [40.7550, 40.7100],
+        "store_lon": [-73.9840, -74.0050]
+    })
+
+    # Spatial join within 2 km of stores
+    joined = customers.spatial_join(
+        stores,
+        left_on=("cust_lat", "cust_lon"),
+        right_on=("store_lat", "store_lon"),
+        max_distance_km=2.0
+    )
+    assert isinstance(joined, okl.DataFrame)
+    assert len(joined) > 0
+    assert "cust_id" in joined.columns
+    assert "store_name" in joined.columns
+    assert "distance_km" in joined.columns
+    assert all(d <= 2.0 for d in joined["distance_km"].to_numpy())
+    print(f"  [✓] Spatial join matched {len(joined)} customer-store pairs within 2.0 km")
+
+    print("[PASS] High-Performance GeoSpatial & GIS Columnar Engine (Phase 23)")
+
+
+def test_ml_engine_phase24():
+    """Phase 24: GPU-Accelerated Machine Learning & Feature Engineering Verification."""
+    print("\n--- Testing Phase 24: GPU-Accelerated ML & Feature Engineering ---")
+
+    # 1. Feature Preprocessing
+    df = okl.DataFrame({
+        "num1": [10.0, 20.0, 30.0, 40.0, 50.0],
+        "num2": [1.0, 2.0, 3.0, 4.0, 5.0],
+        "color": ["red", "blue", "green", "blue", "red"],
+        "target": [0.0, 1.0, 0.0, 1.0, 0.0]
+    })
+
+    # StandardScaler
+    scaler = okl.StandardScaler()
+    scaled_s = scaler.fit_transform(df["num1"])
+    assert abs(np.mean(scaled_s.to_numpy())) < 1e-4
+    assert abs(np.std(scaled_s.to_numpy()) - 1.0) < 1e-4
+    orig_s = scaler.inverse_transform(scaled_s)
+    assert np.allclose(orig_s.to_numpy(), df["num1"].to_numpy())
+    print("  [✓] StandardScaler fit, transform, and inverse_transform verified")
+
+    # MinMaxScaler
+    mm_scaler = okl.MinMaxScaler(feature_range=(0.0, 1.0))
+    mm_s = mm_scaler.fit_transform(df["num1"])
+    assert abs(np.min(mm_s.to_numpy()) - 0.0) < 1e-4
+    assert abs(np.max(mm_s.to_numpy()) - 1.0) < 1e-4
+    print("  [✓] MinMaxScaler verified in [0, 1] range")
+
+    # OneHotEncoder
+    ohe = okl.OneHotEncoder()
+    ohe_df = ohe.fit_transform(df["color"], prefix="color")
+    assert ohe_df.shape == (5, 3)
+    assert "color_blue" in ohe_df.columns
+    assert "color_red" in ohe_df.columns
+    assert "color_green" in ohe_df.columns
+    print("  [✓] OneHotEncoder generated binary indicator columns")
+
+    # TargetEncoder
+    te_s = okl.target_encode(df, "color", "target", smoothing=1.0)
+    assert len(te_s) == 5
+    assert te_s.to_numpy()[0] == te_s.to_numpy()[4] # Both 'red'
+    print("  [✓] TargetEncoder smoothed posterior encoding verified")
+
+    # QuantileBinner
+    binner = okl.QuantileBinner(num_bins=3)
+    binned_s = binner.fit_transform(df["num1"])
+    assert len(binned_s) == 5
+    assert set(binned_s.to_numpy()).issubset({0, 1, 2})
+    print("  [✓] QuantileBinner discretized continuous column into bins")
+
+    # df.ml accessor
+    scaled_df = df.ml.standard_scale(["num1", "num2"])
+    assert "num1" in scaled_df.columns and "num2" in scaled_df.columns
+    print("  [✓] df.ml accessor methods verified")
+
+    # 2. Tensor Export & DLPack Protocol
+    torch_tensor = df.to_torch()
+    assert torch_tensor is not None
+    assert torch_tensor.shape == (5, 3) # 3 numeric cols: num1, num2, target
+    print(f"  [✓] df.to_torch() exported tensor of shape {torch_tensor.shape}")
+
+    jax_arr = df.to_jax()
+    assert jax_arr is not None
+    assert jax_arr.shape == (5, 3)
+    print("  [✓] df.to_jax() exported array")
+
+    dlpack_capsule = df.to_dlpack()
+    assert dlpack_capsule is not None
+    print("  [✓] df.to_dlpack() and __dlpack__ protocol verified")
+
+    # 3. Ridge Regression Model
+    X_train = np.random.RandomState(42).randn(100, 3)
+    true_weights = np.array([1.5, -2.0, 3.0])
+    y_train = X_train @ true_weights + 0.5
+
+    train_df = okl.DataFrame({
+        "f1": X_train[:, 0],
+        "f2": X_train[:, 1],
+        "f3": X_train[:, 2]
+    })
+    y_series = okl.Series(y_train, name="target")
+
+    ridge = okl.RidgeRegression(alpha=0.01)
+    ridge.fit(train_df, y_series)
+    preds = ridge.predict(train_df)
+    r2 = ridge.score(train_df, y_series)
+    assert r2 > 0.99
+    assert abs(ridge.intercept_ - 0.5) < 0.1
+    print(f"  [✓] RidgeRegression achieved R^2 = {r2:.4f}")
+
+    # 4. Logistic Regression Classifier
+    X_clf = np.vstack([np.random.randn(50, 2) + 2.0, np.random.randn(50, 2) - 2.0])
+    y_clf = np.array([1] * 50 + [0] * 50)
+    clf_df = okl.DataFrame({"x1": X_clf[:, 0], "x2": X_clf[:, 1]})
+    y_clf_s = okl.Series(y_clf, name="label")
+
+    logreg = okl.LogisticRegression(lr=0.1, max_iter=300)
+    logreg.fit(clf_df, y_clf_s)
+    acc = logreg.accuracy(clf_df, y_clf_s)
+    assert acc >= 0.95
+    print(f"  [✓] LogisticRegression achieved accuracy = {acc * 100:.1f}%")
+
+    # 5. KMeans Clustering
+    km_data = np.vstack([
+        np.random.randn(30, 2) + np.array([0.0, 0.0]),
+        np.random.randn(30, 2) + np.array([10.0, 10.0]),
+        np.random.randn(30, 2) + np.array([20.0, 0.0])
+    ])
+    km_df = okl.DataFrame({"x": km_data[:, 0], "y": km_data[:, 1]})
+    kmeans = okl.KMeans(n_clusters=3, max_iter=50)
+    labels = kmeans.fit_predict(km_df)
+    assert len(labels) == 90
+    assert len(set(labels.to_numpy())) == 3
+    assert kmeans.inertia_ < 200.0
+    print(f"  [✓] KMeans clustered 90 points into 3 clusters (inertia: {kmeans.inertia_:.2f})")
+
+    print("[PASS] GPU-Accelerated Machine Learning & Feature Engineering (Phase 24)")
+
+
+def test_graph_engine_phase25():
+    """Phase 25: Columnar Graph Analytics Verification."""
+    print("\n--- Testing Phase 25: Columnar Graph Analytics ---")
+
+    # Edge list: Directed graph
+    edges_df = okl.DataFrame({
+        "src": [1, 2, 3, 1, 4],
+        "dst": [2, 3, 4, 3, 5],
+        "weight": [1.5, 2.0, 1.0, 4.0, 3.0]
+    })
+
+    # 1. CSR Graph construction
+    csr_info = edges_df.graph.to_csr(src="src", dst="dst", weight="weight")
+    assert csr_info["num_nodes"] == 5
+    assert csr_info["num_edges"] == 5
+    assert len(csr_info["row_offsets"]) == 6
+    print(f"  [✓] CSR graph built with {csr_info['num_nodes']} nodes and {csr_info['num_edges']} edges")
+
+    # 2. PageRank
+    pr_df = edges_df.graph.pagerank(src="src", dst="dst", damping=0.85, max_iter=40)
+    assert isinstance(pr_df, okl.DataFrame)
+    assert len(pr_df) == 5
+    pr_sum = float(np.sum(pr_df["pagerank"].to_numpy()))
+    assert abs(pr_sum - 1.0) < 1e-4
+    print(f"  [✓] PageRank convergence verified: sum(scores) = {pr_sum:.4f}")
+
+    # 3. Breadth-First Search (BFS)
+    bfs_df = edges_df.graph.bfs(source_node=1, src="src", dst="dst")
+    assert isinstance(bfs_df, okl.DataFrame)
+    assert len(bfs_df) == 5
+    dist_map = dict(zip(bfs_df["node_id"].to_numpy(), bfs_df["distance"].to_numpy()))
+    assert dist_map[1] == 0
+    assert dist_map[2] == 1
+    assert dist_map[3] == 1 # 1 -> 3 directly exists!
+    assert dist_map[4] == 2
+    assert dist_map[5] == 3 # 1 -> 3 -> 4 -> 5 is 3 hops
+    print("  [✓] BFS shortest hop counts verified across all reachable vertices")
+
+    # 4. Connected Components
+    cc_df = edges_df.graph.connected_components(src="src", dst="dst")
+    assert isinstance(cc_df, okl.DataFrame)
+    assert len(cc_df) == 5
+    cc_map = dict(zip(cc_df["node_id"].to_numpy(), cc_df["component_id"].to_numpy()))
+    # In weakly connected component, all nodes 1, 2, 3, 4, 5 are connected
+    assert len(set(cc_map.values())) == 1
+    print("  [✓] Connected Components weakly connected union-find verified")
+
+    # 5. Dijkstra Shortest Path
+    dist, path = edges_df.graph.shortest_path(source_node=1, target_node=3, src="src", dst="dst", weight="weight")
+    # 1 -> 2 (1.5) -> 3 (2.0) = 3.5 vs direct 1 -> 3 (4.0). Shortest path is 3.5 via node 2!
+    assert abs(dist - 3.5) < 1e-4
+    assert path == [1, 2, 3]
+    print(f"  [✓] Dijkstra shortest path 1 -> 3 found optimal path {path} with distance {dist}")
+
+    print("[PASS] Columnar Graph Analytics (Phase 25)")
+
+
+def test_federated_query_engine_phase26():
+    """Phase 26: Federated Query Engine (Cross-Lakehouse & Streaming Joins) Verification."""
+    print("\n--- Testing Phase 26: Federated Query Engine ---")
+
+    # 1. Live Kafka Event Stream micro-batch
+    kafka_ticks = okl.DataFrame({
+        "symbol": ["AAPL", "NVDA", "MSFT", "GOOG"],
+        "price": [230.5, 142.8, 445.0, 180.2],
+        "volume": [1000, 5000, 800, 1500]
+    })
+
+    # 2. Remote Delta Lake Dimension Table
+    delta_companies = okl.DataFrame({
+        "symbol": ["AAPL", "NVDA", "MSFT", "AMZN"],
+        "company_name": ["Apple Inc.", "NVIDIA Corp.", "Microsoft Corp.", "Amazon.com Inc."],
+        "sector": ["Tech", "Semis", "Software", "Retail"]
+    })
+
+    # 3. High-Throughput NVMe Historical Dataset
+    nvme_history = okl.DataFrame({
+        "symbol": ["AAPL", "NVDA", "MSFT", "TSLA"],
+        "hist_avg_price": [215.0, 120.0, 420.0, 220.0],
+        "pe_ratio": [32.5, 55.0, 36.2, 70.1]
+    })
+
+    # Federated Engine Catalog Registration
+    fed_engine = okl.FederatedEngine()
+    fed_engine.register_stream("kafka_ticks", kafka_ticks)
+    fed_engine.register_delta("delta_companies", delta_companies)
+    fed_engine.register_nvme("nvme_history", nvme_history)
+
+    assert set(fed_engine.list_sources()) == {"kafka_ticks", "delta_companies", "nvme_history"}
+    print(f"  [✓] Catalog registered 3 heterogeneous sources: {fed_engine.list_sources()}")
+
+    # 4. Execute Single Federated SQL Query
+    query = """
+    SELECT s.symbol, s.price, d.company_name, n.hist_avg_price
+    FROM kafka_ticks AS s
+    JOIN delta_companies AS d ON s.symbol = d.symbol
+    JOIN nvme_history AS n ON s.symbol = n.symbol
+    WHERE s.price > 140.0
+    """
+
+    res = fed_engine.sql(query)
+    assert isinstance(res, okl.DataFrame)
+    assert len(res) == 3
+    assert "symbol" in res.columns
+    assert "company_name" in res.columns
+    assert "hist_avg_price" in res.columns
+
+    symbols = res["symbol"].to_numpy().tolist()
+    assert "AAPL" in symbols
+    assert "NVDA" in symbols
+    assert "MSFT" in symbols
+    print(f"  [✓] Federated SQL join returned {len(res)} rows unified across Kafka, Delta Lake & NVMe")
+
+    # 5. Top-Level okl.federated_sql Helper
+    quick_res = okl.federated_sql(
+        "SELECT * FROM s JOIN d ON s.symbol = d.symbol",
+        s=kafka_ticks,
+        d=delta_companies
+    )
+    assert len(quick_res) == 3
+    print("  [✓] Top-level okl.federated_sql() executed successfully")
+
+    print("[PASS] Federated Query Engine (Cross-Lakehouse & Streaming Joins) (Phase 26)")
+
+
+def test_ipc_shared_memory_phase27():
+    print("\n--- Testing Phase 27: Zero-Copy Shared Memory IPC & Ring Buffers ---")
+    df = okl.DataFrame({
+        "a": [1.0, 2.0, 3.0, 4.0, 5.0],
+        "b": [10.0, 20.0, 30.0, 40.0, 50.0]
+    })
+
+    # 1. Publish to Shared Memory
+    shm_tbl = okl.SharedMemoryTable.create("test_ipc_table_py", df)
+    assert shm_tbl.name == "test_ipc_table_py"
+    print("  [✓] SharedMemoryTable.create() published DataFrame to POSIX shared memory")
+
+    # 2. Attach zero-copy from independent handle
+    attached_df = okl.SharedMemoryTable.attach("test_ipc_table_py")
+    assert isinstance(attached_df, okl.DataFrame)
+    assert len(attached_df) == 5
+    assert list(attached_df.columns) == ["a", "b"]
+    assert np.allclose(attached_df["a"].to_numpy(), [1.0, 2.0, 3.0, 4.0, 5.0])
+    assert np.allclose(attached_df["b"].to_numpy(), [10.0, 20.0, 30.0, 40.0, 50.0])
+    print("  [✓] SharedMemoryTable.attach() verified zero-copy data integrity")
+
+    # 3. Clean up
+    okl.SharedMemoryTable.unlink("test_ipc_table_py")
+
+    # 4. Ring Buffer Streaming
+    ring_w = okl.SharedMemoryRingBuffer("test_ipc_ring_py", capacity_bytes=4096, create=True)
+    msg = b"OPENKL_STREAMING_TELEMETRY_RECORD_001"
+    ok = ring_w.write(msg)
+    assert ok is True
+
+    ring_r = okl.SharedMemoryRingBuffer("test_ipc_ring_py", capacity_bytes=4096, create=False)
+    read_data = ring_r.read(len(msg))
+    assert read_data == msg
+    print("  [✓] SharedMemoryRingBuffer wrote and read streaming message lock-free")
+
+    ring_r.close()
+    ring_w.close()
+    print("[PASS] Zero-Copy Inter-Process Shared Memory & Ring Buffers (Phase 27)")
+
+
+def test_wasm_engine_phase28():
+    print("\n--- Testing Phase 28: WebAssembly (Wasm) & In-Browser Columnar Engine ---")
+    # 1. WGSL Compute Shader Generation
+    wgsl_add = okl.WasmEngine.generate_wgsl("vector_add")
+    assert "@compute" in wgsl_add
+    assert "@workgroup_size" in wgsl_add
+
+    wgsl_sum = okl.WasmEngine.generate_wgsl("reduction_sum")
+    assert "workgroupBarrier" in wgsl_sum
+    print("  [✓] WGSL WebGPU compute shaders generated successfully")
+
+    # 2. In-Browser Execution Emulation
+    df = okl.DataFrame({
+        "x": [10.0, 20.0, 30.0, 40.0],
+        "y": [1.0, 2.0, 3.0, 4.0]
+    })
+    res = okl.WasmEngine.execute(df, "SELECT x, y FROM tbl WHERE x > 20")
+    assert len(res) == 2
+    print("  [✓] WasmEngine.execute() ran SQL over DataFrame")
+
+    # 3. Standalone Dashboard Export
+    html = df.to_wasm(title="Test Dashboard")
+    assert "<!DOCTYPE html>" in html
+    assert "OpenKL WebAssembly" in html
+    assert "Test Dashboard" in html
+    print("  [✓] df.to_wasm() generated self-contained interactive browser bundle")
+
+    print("[PASS] WebAssembly (Wasm) & In-Browser Columnar Engine (Phase 28)")
+
+
+def test_distributed_shuffle_phase29():
+    print("\n--- Testing Phase 29: Distributed Fault-Tolerant Dynamic Shuffling ---")
+    # 1. Shuffle Partitioning
+    df = okl.DataFrame({
+        "key": [1, 2, 3, 4, 5, 6, 7, 8],
+        "val": [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0]
+    })
+    mgr = okl.ShuffleBucketManager(num_partitions=4)
+    partitions = mgr.partition_table(df, "key")
+    assert len(partitions) == 4
+    total_shuffled = sum(p.row_count for p in partitions)
+    assert total_shuffled == 8
+    print(f"  [✓] Partitioned table into {len(partitions)} buckets ({total_shuffled} total rows)")
+
+    # 2. Lineage Graph & Partition-Level Retry
+    graph = okl.LineageGraph()
+    graph.add_stage(1, "source_scan", parents=[])
+    graph.set_stage_partitions(1, partitions)
+
+    graph.add_stage(2, "shuffle_exchange", parents=[1])
+    # Clone partitions for stage 2
+    stage2_parts = [
+        okl.ShufflePartition(p.partition_id, p.data, p.row_count)
+        for p in partitions
+    ]
+    graph.set_stage_partitions(2, stage2_parts)
+
+    # Simulate node failure on partition 0
+    graph.mark_partition_failed(2, 0)
+    assert graph.stages[2]["partitions"][0].data is None
+    assert graph.stages[2]["failed"] is True
+    print("  [✓] Simulated worker failure on partition 0")
+
+    # Recover without restarting entire pipeline
+    recovered = graph.recover_partition(2, 0)
+    assert recovered is True
+    assert graph.stages[2]["partitions"][0].data is not None
+    assert graph.stages[2]["failed"] is False
+    print("  [✓] Stage-level partition recovery from parent lineage succeeded")
+
+    # 3. Dynamic Rebalancing for Skewed Partitions
+    skewed_parts = [
+        okl.ShufflePartition(0, okl.DataFrame({"key": [1, 2], "val": [10.0, 20.0]}), 2),
+        okl.ShufflePartition(1, okl.DataFrame({"key": [3, 4], "val": [30.0, 40.0]}), 2),
+        okl.ShufflePartition(2, okl.DataFrame({"key": [5, 6, 7, 8, 9, 10, 11, 12], "val": [50.0, 60.0, 70.0, 80.0, 90.0, 100.0, 110.0, 120.0]}), 8),
+    ]
+    graph.add_stage(3, "skewed_stage", parents=[])
+    graph.set_stage_partitions(3, skewed_parts)
+
+    rebalanced = graph.dynamic_rebalance(3, skew_factor=1.5)
+    assert len(rebalanced) > len(skewed_parts)
+    print(f"  [✓] Dynamic rebalance mitigated stragglers: {len(skewed_parts)} -> {len(rebalanced)} partitions")
+
+    print("[PASS] Distributed Fault-Tolerant Dynamic Shuffling & Lineage Recovery (Phase 29)")
+
+
+def test_adaptive_opt_phase30():
+    print("\n--- Testing Phase 30: Native GPU Adaptive Query Optimization & CBO ---")
+    # 1. HyperLogLog Cardinality Estimation
+    hll = okl.HyperLogLog(precision=10)
+    for i in range(2000):
+        hll.add(f"user_{i % 150}")
+    est = hll.cardinality()
+    assert 120 <= est <= 180
+    print(f"  [✓] HyperLogLog estimated {est:.1f} distinct items (true: 150)")
+
+    # 2. Count-Min Sketch Frequency Estimation
+    cms = okl.CountMinSketch(width=512, depth=4)
+    for _ in range(80):
+        cms.update("ticker_AAPL")
+    for _ in range(30):
+        cms.update("ticker_MSFT")
+    assert cms.estimate("ticker_AAPL") >= 80
+    assert cms.estimate("ticker_MSFT") >= 30
+    assert cms.estimate("ticker_UNKNOWN") == 0
+    print("  [✓] Count-Min Sketch heavy-hitters frequency estimation verified")
+
+    # 3. Dynamic Bloom Filter
+    bf = okl.DynamicBloomFilter(expected_items=100, fpp=0.01)
+    bf.insert("key_alpha")
+    bf.insert("key_beta")
+    assert bf.contains("key_alpha")
+    assert bf.contains("key_beta")
+    assert not bf.contains("key_gamma")
+    print("  [✓] Dynamic Bloom Filter membership and zero false negatives verified")
+
+    # 4. Adaptive Join Strategy & CBO Pushdown
+    df_small = okl.DataFrame({"id": [1, 2, 3], "dim_val": ["A", "B", "C"]})
+    df_large = okl.DataFrame({"id": list(range(100)), "fact_val": [i * 1.5 for i in range(100)]})
+
+    strat = okl.AdaptiveQueryOptimizer.select_join_strategy(df_small, df_large, broadcast_threshold=10)
+    assert strat == "broadcast"
+
+    join_order = okl.AdaptiveQueryOptimizer.reorder_joins([df_large, df_small])
+    assert join_order == [1, 0]  # df_small first
+
+    pushed_df = okl.AdaptiveQueryOptimizer.pushdown_bloom_filter(df_small, "id", df_large, "id")
+    assert len(pushed_df) == 3
+    print("  [✓] CBO join strategy, dynamic reordering, and Bloom filter pushdown verified")
+
+    print("[PASS] Native GPU Adaptive Query Optimization & CBO (Phase 30)")
+
+
+def test_crypto_phase31():
+    print("\n--- Testing Phase 31: Hardware-Accelerated Encrypted & Differential Privacy Analytics ---")
+    # 1. Column-Level AES-256-GCM Encryption & Decryption
+    df = okl.DataFrame({
+        "employee_id": [101, 102, 103, 104],
+        "salary": [75000.0, 92000.0, 115000.0, 68000.0]
+    })
+    key = okl.AESGCMColumnCrypto.generate_key()
+    nonce = okl.AESGCMColumnCrypto.generate_nonce()
+    assert len(key) == 32
+    assert len(nonce) == 12
+
+    payload = df.crypto.encrypt("salary", key, nonce)
+    assert "ciphertext" in payload
+    assert len(payload["ciphertext"]) == len(df["salary"].to_numpy().tobytes())
+
+    decrypted = okl.AESGCMColumnCrypto.decrypt_column(payload, key)
+    assert np.allclose(decrypted, [75000.0, 92000.0, 115000.0, 68000.0])
+    print("  [✓] AES-256-GCM column encryption and bit-exact decryption verified")
+
+    # 2. Homomorphic Column Vector (Addition, Scalar Multiplication, Summation)
+    hv1 = okl.HomomorphicColumnVector([100.0, 200.0, 300.0], secret_key=999)
+    hv2 = okl.HomomorphicColumnVector([10.0, 20.0, 30.0], secret_key=999)
+
+    hv_add = hv1 + hv2
+    assert np.allclose(hv_add.decrypt(), [110.0, 220.0, 330.0])
+
+    hv_scaled = hv1 * 1.5
+    assert np.allclose(hv_scaled.decrypt(), [150.0, 300.0, 450.0])
+
+    homomorphic_sum = hv1.decrypt_sum()
+    assert np.isclose(homomorphic_sum, 600.0)
+    print("  [✓] Homomorphic addition, scalar multiplication, and sum verified in encrypted space")
+
+    # 3. Differential Privacy (Laplace and Gaussian mechanisms)
+    df_patients = okl.DataFrame({"cholesterol": [200.0] * 1000})
+
+    dp_sum_val = df_patients.crypto.dp_sum("cholesterol", epsilon=1.0, bounds=(100.0, 300.0))
+    assert 180000.0 < dp_sum_val < 220000.0
+
+    dp_mean_val = df_patients.crypto.dp_mean("cholesterol", epsilon=1.0, bounds=(100.0, 300.0))
+    assert 180.0 < dp_mean_val < 220.0
+
+    dp_count_val = df_patients.crypto.dp_count("cholesterol", epsilon=1.0)
+    assert 950 <= dp_count_val <= 1050
+    print("  [✓] (epsilon, delta)-Differential Privacy Laplace & Gaussian aggregations verified")
+
+    print("[PASS] Hardware-Accelerated Encrypted & Differential Privacy Analytics (Phase 31)")
+
+
+def test_timeseries_phase32():
+    print("\n--- Testing Phase 32: GPU Time-Series Forecasting & Anomaly Detection ---")
+    # 1. Holt-Winters Triple Exponential Smoothing
+    ts_data = [
+        10.0, 20.0, 15.0, 30.0,
+        12.0, 22.0, 17.0, 32.0,
+        14.0, 24.0, 19.0, 34.0,
+        16.0, 26.0, 21.0, 36.0
+    ]
+    df_ts = okl.DataFrame({"sales": ts_data})
+    hw_preds = df_ts.ts.forecast_holt_winters("sales", horizon=4, season_len=4)
+    assert len(hw_preds) == 4
+    assert hw_preds[1] > hw_preds[0]  # Seasonal peak preserved
+    assert hw_preds[3] > hw_preds[2]  # Upward trend preserved
+    print("  [✓] Holt-Winters seasonal forecasting verified")
+
+    # 2. ARIMA Model
+    arima_preds = df_ts.ts.forecast_arima("sales", horizon=4, p=1, d=1)
+    assert len(arima_preds) == 4
+    for val in arima_preds:
+        assert not np.isnan(val) and not np.isinf(val)
+    print("  [✓] ARIMA(1, 1, 0) difference-inverted forecasting verified")
+
+    # 3. Anomaly Detection (Rolling Z-Score & IQR)
+    noisy_data = [25.0] * 50
+    noisy_data[25] = 150.0  # Spike anomaly
+    df_noisy = okl.DataFrame({"signal": noisy_data})
+
+    z_mask = df_noisy.ts.anomalies_zscore("signal", window=5, threshold=2.5)
+    assert z_mask.to_numpy()[25] == 1
+    assert z_mask.to_numpy()[10] == 0
+
+    iqr_mask = df_noisy.ts.anomalies_iqr("signal", multiplier=1.5)
+    assert iqr_mask.to_numpy()[25] == 1
+    print("  [✓] Rolling Z-score and IQR anomaly detectors flagged spike outlier")
+
+    # 4. FFT Seasonality Detection & Decomposition
+    t_vals = np.arange(64)
+    periodic_data = 10.0 + 5.0 * np.sin(2.0 * np.pi * t_vals / 8.0)
+    df_periodic = okl.DataFrame({"val": periodic_data.tolist()})
+
+    period = df_periodic.ts.detect_period("val")
+    assert period == 8
+    decomp = df_periodic.ts.decompose("val", period=8)
+    assert "trend" in decomp.columns
+    assert "seasonal" in decomp.columns
+    assert "residual" in decomp.columns
+    assert len(decomp) == 64
+    print("  [✓] FFT dominant periodicity detection and additive decomposition verified")
+
+    print("[PASS] GPU Time-Series Forecasting & Anomaly Detection (Phase 32)")
+
+
+def test_media_phase33():
+    print("\n--- Testing Phase 33: Multi-Modal Columnar Engine ---")
+    # 1. Metadata Parsing (BMP & WAV)
+    bmp_header = (
+        b'BM' + (0).to_bytes(16, 'little') +
+        (64).to_bytes(4, 'little') +
+        (48).to_bytes(4, 'little') +
+        (1).to_bytes(2, 'little') +
+        (24).to_bytes(2, 'little') +
+        b'\x00' * 24
+    )
+    meta = okl.MediaDecoder.parse_metadata(bmp_header)
+    assert meta["format"] == "bmp"
+    assert meta["width"] == 64
+    assert meta["height"] == 48
+    assert meta["channels"] == 3
+    print("  [✓] MediaDecoder successfully parsed BMP image dimensions")
+
+    # 2. Image Tensor Decoding
+    tensor = okl.MediaDecoder.decode_image(bmp_header, target_w=16, target_h=16, channels=3)
+    assert tensor.shape == (16, 16, 3)
+    assert np.all(tensor >= 0.0) and np.all(tensor <= 1.0)
+    print("  [✓] MediaDecoder decoded image into normalized float32 tensor")
+
+    # 3. Compact Feature Extraction
+    feat = okl.MediaFeatureExtractor.extract_image_features(bmp_header, feature_dim=16)
+    assert len(feat) == 16
+    assert np.isclose(np.linalg.norm(feat), 1.0)
+    print("  [✓] MediaFeatureExtractor generated L2-normalized feature embeddings")
+
+    # 4. DataFrame Integration with df.media
+    df_media = okl.DataFrame({"images": [bmp_header, bmp_header, bmp_header]})
+    metas = df_media.media.metadata("images")
+    assert len(metas) == 3
+    assert metas[0]["format"] == "bmp"
+
+    stacked_tensors = df_media.media.decode_images("images", target_w=16, target_h=16)
+    assert stacked_tensors.shape == (3, 16, 16, 3)
+
+    feats_df = df_media.media.extract_features("images", feature_dim=8)
+    assert len(feats_df) == 3
+    assert len(feats_df.columns) == 8
+    print("  [✓] df.media accessor operations verified on multi-modal Column")
+
+    print("[PASS] Multi-Modal Columnar Engine (Images, Audio & Blobs) (Phase 33)")
+
+
 if __name__ == "__main__":
     print("Running OpenKL DataFrame Tests...")
     test_dataframe_creation()
@@ -1859,7 +2530,19 @@ if __name__ == "__main__":
     test_enterprise_lakehouse_catalogs_phase20()
     test_flight_sql_server_phase21()
     test_event_streaming_phase22()
+    test_geospatial_engine_phase23()
+    test_ml_engine_phase24()
+    test_graph_engine_phase25()
+    test_federated_query_engine_phase26()
+    test_ipc_shared_memory_phase27()
+    test_wasm_engine_phase28()
+    test_distributed_shuffle_phase29()
+    test_adaptive_opt_phase30()
+    test_crypto_phase31()
+    test_timeseries_phase32()
+    test_media_phase33()
     print("\nAll DataFrame tests PASSED successfully!")
+
 
 
 

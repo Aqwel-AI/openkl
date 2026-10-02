@@ -1486,6 +1486,764 @@ int main() {
                   << "Continuous Query Latency: " << std::setprecision(3) << cq_latency_ms << " ms)" << std::endl;
     }
 
+    // =========================================================================
+    // 29. Phase 23: High-Performance GeoSpatial & GIS Columnar Engine
+    // =========================================================================
+    {
+        using namespace openkl::geo;
+
+        // 29.1 Great-Circle Haversine Distance (NYC to London ~ 5570 km)
+        double nyc_lat = 40.7128, nyc_lon = -74.0060;
+        double lon_lat = 51.5074, lon_lon = -0.1278;
+        double dist_nyc_london = haversine_distance(nyc_lat, nyc_lon, lon_lat, lon_lon);
+        ASSERT_TRUE(dist_nyc_london > 5560.0 && dist_nyc_london < 5585.0,
+                    "NYC to London distance must be ~5570 km");
+
+        // Equator 1-degree distance (~111.19 km)
+        double dist_deg = haversine_distance(0.0, 0.0, 0.0, 1.0);
+        ASSERT_TRUE(dist_deg > 111.0 && dist_deg < 111.4,
+                    "1 degree of longitude at equator must be ~111.2 km");
+
+        // 29.2 High-Throughput Vectorized Haversine Distance
+        const size_t N_GEO = 200000;
+        std::vector<double> lats1(N_GEO), lons1(N_GEO), lats2(N_GEO), lons2(N_GEO), out_dists(N_GEO);
+        for (size_t i = 0; i < N_GEO; ++i) {
+            lats1[i] = 40.7128 + (i % 1000) * 0.001;
+            lons1[i] = -74.0060 + (i % 1000) * 0.001;
+            lats2[i] = 40.7589 + (i % 500) * 0.001;
+            lons2[i] = -73.9851 + (i % 500) * 0.001;
+        }
+
+        auto start_v = std::chrono::high_resolution_clock::now();
+        haversine_distance_vector(lats1.data(), lons1.data(), lats2.data(), lons2.data(), out_dists.data(), N_GEO);
+        auto end_v = std::chrono::high_resolution_clock::now();
+        double elapsed_sec = std::chrono::duration<double>(end_v - start_v).count();
+        double geo_throughput = (N_GEO / 1e6) / std::max(elapsed_sec, 1e-6);
+
+        ASSERT_TRUE(out_dists[0] > 0.0, "Vectorized distance must be positive");
+        ASSERT_TRUE(geo_throughput > 10.0, "Vectorized Haversine throughput must exceed 10M pairs/sec");
+
+        // 29.3 Point-in-Polygon (Jordan Curve Ray Casting)
+        std::vector<GeoPoint> manhattan_poly = {
+            {40.7000, -74.0200},
+            {40.7000, -73.9500},
+            {40.8000, -73.9500},
+            {40.8000, -74.0200}
+        };
+
+        // Point inside Manhattan box
+        ASSERT_TRUE(point_in_polygon(40.7500, -73.9800, manhattan_poly), "Point must be inside polygon");
+        // Point outside Manhattan box
+        ASSERT_TRUE(!point_in_polygon(40.8500, -74.0500, manhattan_poly), "Point must be outside polygon");
+
+        // Vectorized PIP mask
+        std::vector<double> test_lats = {40.7500, 40.8500, 40.7200, 40.9000};
+        std::vector<double> test_lons = {-73.9800, -74.0500, -73.9900, -73.8000};
+        auto lat_col = openkl::Column::from_vector<double>(test_lats, openkl::DeviceType::CPU, "lat");
+        auto lon_col = openkl::Column::from_vector<double>(test_lons, openkl::DeviceType::CPU, "lon");
+        auto pip_mask = point_in_polygon_mask(*lat_col, *lon_col, manhattan_poly);
+        ASSERT_TRUE(pip_mask->size() == 4, "PIP mask size mismatch");
+        const uint8_t* mask_data = pip_mask->data<uint8_t>();
+        ASSERT_TRUE(mask_data[0] == 1, "Row 0 should be inside polygon");
+        ASSERT_TRUE(mask_data[1] == 0, "Row 1 should be outside polygon");
+        ASSERT_TRUE(mask_data[2] == 1, "Row 2 should be inside polygon");
+        ASSERT_TRUE(mask_data[3] == 0, "Row 3 should be outside polygon");
+
+        // 29.4 Geohash Encoding
+        std::string gh_nyc = geohash_encode(40.7128, -74.0060, 5);
+        ASSERT_TRUE(!gh_nyc.empty() && gh_nyc.length() == 5, "Geohash must have precision length");
+        ASSERT_TRUE(gh_nyc == "dr5re", "Geohash for NYC (40.7128, -74.0060) at precision 5 must be 'dr5re'");
+
+        // 29.5 Spatial Grid Index & Spatial Join
+        // Left table: 1000 customer points in NYC
+        std::vector<int64_t> cust_ids(1000);
+        std::vector<double> cust_lats(1000), cust_lons(1000);
+        for (size_t i = 0; i < 1000; ++i) {
+            cust_ids[i] = static_cast<int64_t>(10000 + i);
+            cust_lats[i] = 40.7000 + (i % 100) * 0.001; // ~10 km range
+            cust_lons[i] = -74.0000 + (i / 100) * 0.001;
+        }
+        auto left_tbl = openkl::Table::create({
+            openkl::Column::from_vector<int64_t>(cust_ids, openkl::DeviceType::CPU, "cust_id"),
+            openkl::Column::from_vector<double>(cust_lats, openkl::DeviceType::CPU, "lat"),
+            openkl::Column::from_vector<double>(cust_lons, openkl::DeviceType::CPU, "lon")
+        });
+
+        // Right table: 5 distribution hubs
+        std::vector<int64_t> hub_ids = {1, 2, 3, 4, 5};
+        std::vector<double> hub_lats = {40.7050, 40.7250, 40.7550, 40.7850, 40.8500};
+        std::vector<double> hub_lons = {-73.9950, -73.9950, -73.9950, -73.9950, -73.9950};
+        auto right_tbl = openkl::Table::create({
+            openkl::Column::from_vector<int64_t>(hub_ids, openkl::DeviceType::CPU, "hub_id"),
+            openkl::Column::from_vector<double>(hub_lats, openkl::DeviceType::CPU, "lat"),
+            openkl::Column::from_vector<double>(hub_lons, openkl::DeviceType::CPU, "lon")
+        });
+
+        // Spatial join within 2 km
+        auto join_start = std::chrono::high_resolution_clock::now();
+        auto joined = spatial_join(*left_tbl, *right_tbl, "lat", "lon", "lat", "lon", 2.0);
+        auto join_end = std::chrono::high_resolution_clock::now();
+        double join_ms = std::chrono::duration<double, std::milli>(join_end - join_start).count();
+
+        ASSERT_TRUE(joined->num_rows() > 0, "Spatial join must find matches within 2 km");
+        ASSERT_TRUE(joined->has_column("cust_id"), "Must retain customer ID");
+        ASSERT_TRUE(joined->has_column("hub_id"), "Must retain hub ID");
+        ASSERT_TRUE(joined->has_column("distance_km"), "Must include distance column");
+
+        auto dist_col = joined->get_column("distance_km");
+        const double* dist_vals = dist_col->data<double>();
+        for (size_t i = 0; i < joined->num_rows(); ++i) {
+            ASSERT_TRUE(dist_vals[i] <= 2.0, "All joined pairs must be <= 2.0 km");
+        }
+
+        std::cout << "[PASS] 29. High-Performance GeoSpatial & GIS Engine ("
+                  << std::fixed << std::setprecision(1) << geo_throughput << "M pairs/s Haversine, "
+                  << "Spatial Join Latency: " << std::setprecision(2) << join_ms << " ms, "
+                  << joined->num_rows() << " matches)" << std::endl;
+    }
+
+    // =========================================================================
+    // 30. Phase 24: GPU-Accelerated Machine Learning & Feature Engineering
+    // =========================================================================
+    {
+        using namespace openkl::ml;
+
+        // 30.1 Feature Preprocessing: StandardScaler & MinMaxScaler
+        std::vector<double> raw_features = {10.0, 20.0, 30.0, 40.0, 50.0};
+        auto col_x = openkl::Column::from_vector<double>(raw_features, openkl::DeviceType::CPU, "feat");
+
+        StandardScaler std_scaler;
+        auto scaled_col = std_scaler.fit_transform(*col_x);
+        ASSERT_FLOAT_NEAR(std_scaler.mean(), 30.0, 1e-4, "StandardScaler mean mismatch");
+        const double* scaled_data = scaled_col->data<double>();
+        ASSERT_FLOAT_NEAR(scaled_data[2], 0.0, 1e-4, "Centered feature must be 0.0 at mean");
+
+        auto inv_col = std_scaler.inverse_transform(*scaled_col);
+        const double* inv_data = inv_col->data<double>();
+        ASSERT_FLOAT_NEAR(inv_data[0], 10.0, 1e-4, "Inverse transform must recover original");
+
+        MinMaxScaler minmax_scaler(0.0, 1.0);
+        auto minmax_col = minmax_scaler.fit_transform(*col_x);
+        const double* mm_data = minmax_col->data<double>();
+        ASSERT_FLOAT_NEAR(mm_data[0], 0.0, 1e-4, "MinMaxScaler min must be 0.0");
+        ASSERT_FLOAT_NEAR(mm_data[4], 1.0, 1e-4, "MinMaxScaler max must be 1.0");
+
+        // 30.2 One-Hot Encoder & Quantile Binner
+        std::vector<std::string> cats = {"red", "blue", "green", "blue", "red"};
+        auto cat_col = openkl::Column::from_strings(cats, openkl::DeviceType::CPU, "color");
+        OneHotEncoder ohe;
+        auto ohe_tbl = ohe.fit_transform(*cat_col);
+        ASSERT_TRUE(ohe_tbl->num_columns() == 3, "OneHotEncoder must generate 3 indicator columns");
+        ASSERT_TRUE(ohe_tbl->num_rows() == 5, "OneHotEncoder row count mismatch");
+
+        QuantileBinner binner(3);
+        auto binned_col = binner.fit_transform(*col_x);
+        ASSERT_TRUE(binned_col->size() == 5, "QuantileBinner size mismatch");
+
+        // 30.3 High-Throughput Ridge Regression
+        const size_t N_SAMPLES = 5000;
+        std::vector<double> x1(N_SAMPLES), x2(N_SAMPLES), y_train(N_SAMPLES);
+        for (size_t i = 0; i < N_SAMPLES; ++i) {
+            x1[i] = static_cast<double>(i % 50) * 0.1;
+            x2[i] = static_cast<double>((i * 3) % 40) * 0.1;
+            y_train[i] = 2.0 * x1[i] - 1.5 * x2[i] + 0.5; // True model
+        }
+
+        auto x1_col = openkl::Column::from_vector<double>(x1, openkl::DeviceType::CPU, "x1");
+        auto x2_col = openkl::Column::from_vector<double>(x2, openkl::DeviceType::CPU, "x2");
+        auto y_col = openkl::Column::from_vector<double>(y_train, openkl::DeviceType::CPU, "y");
+        auto X_tbl = openkl::Table::create({x1_col, x2_col});
+
+        RidgeRegression ridge(0.001, 300, 0.02);
+        auto t0_reg = std::chrono::high_resolution_clock::now();
+        ridge.fit(*X_tbl, *y_col);
+        auto t1_reg = std::chrono::high_resolution_clock::now();
+        double reg_ms = std::chrono::duration<double, std::milli>(t1_reg - t0_reg).count();
+
+        double r2 = ridge.r2_score(*X_tbl, *y_col);
+        ASSERT_TRUE(r2 > 0.98, "Ridge regression R^2 must exceed 0.98 on clean linear model");
+
+        // 30.4 Logistic Regression Classifier
+        std::vector<double> log_x(1000), log_y(1000);
+        for (size_t i = 0; i < 1000; ++i) {
+            log_x[i] = static_cast<double>(i) - 500.0;
+            log_y[i] = (log_x[i] >= 0.0) ? 1.0 : 0.0;
+        }
+        auto log_x_col = openkl::Column::from_vector<double>(log_x, openkl::DeviceType::CPU, "feat");
+        auto log_y_col = openkl::Column::from_vector<double>(log_y, openkl::DeviceType::CPU, "label");
+        auto log_X_tbl = openkl::Table::create({log_x_col});
+
+        LogisticRegression logreg(0.05, 300, 0.001);
+        logreg.fit(*log_X_tbl, *log_y_col);
+        double acc = logreg.accuracy(*log_X_tbl, *log_y_col);
+        ASSERT_TRUE(acc >= 0.95, "Logistic regression accuracy must exceed 95%");
+
+        // 30.5 KMeans Clustering
+        std::vector<double> km_x(600), km_y(600);
+        for (size_t i = 0; i < 200; ++i) {
+            km_x[i] = 1.0 + (i % 10) * 0.01;
+            km_y[i] = 1.0 + (i % 10) * 0.01;
+            km_x[200 + i] = 10.0 + (i % 10) * 0.01;
+            km_y[200 + i] = 10.0 + (i % 10) * 0.01;
+            km_x[400 + i] = 50.0 + (i % 10) * 0.01;
+            km_y[400 + i] = 50.0 + (i % 10) * 0.01;
+        }
+        auto km_tbl = openkl::Table::create({
+            openkl::Column::from_vector<double>(km_x, openkl::DeviceType::CPU, "x"),
+            openkl::Column::from_vector<double>(km_y, openkl::DeviceType::CPU, "y")
+        });
+
+        KMeans kmeans(3, 50);
+        auto clusters = kmeans.fit_predict(*km_tbl);
+        ASSERT_TRUE(clusters->size() == 600, "KMeans prediction size mismatch");
+        ASSERT_TRUE(kmeans.inertia() < 100.0, "KMeans inertia must be small for compact clusters");
+
+        std::cout << "[PASS] 30. GPU-Accelerated ML & Feature Engineering (R^2="
+                  << std::setprecision(4) << r2 << ", Accuracy=" << std::setprecision(2) << acc * 100.0
+                  << "%, Ridge Fit: " << std::setprecision(2) << reg_ms << " ms)" << std::endl;
+    }
+
+    // =========================================================================
+    // 31. Phase 25: Columnar Graph Analytics
+    // =========================================================================
+    {
+        using namespace openkl::graph;
+
+        // Build sample graph:
+        // 0 -> 1 -> 2 -> 3
+        // 0 -> 2
+        // 4 (isolated / disconnected node) -> 5
+        std::vector<int64_t> src = {0, 1, 2, 0, 4};
+        std::vector<int64_t> dst = {1, 2, 3, 2, 5};
+        std::vector<double> weights = {1.5, 2.0, 1.0, 4.0, 3.0};
+
+        auto edge_tbl = openkl::Table::create({
+            openkl::Column::from_vector<int64_t>(src, openkl::DeviceType::CPU, "src"),
+            openkl::Column::from_vector<int64_t>(dst, openkl::DeviceType::CPU, "dst"),
+            openkl::Column::from_vector<double>(weights, openkl::DeviceType::CPU, "weight")
+        });
+
+        auto g = CSRGraph::from_table(*edge_tbl, "src", "dst", "weight", true);
+        ASSERT_TRUE(g->num_nodes() == 6, "Graph must have 6 unique nodes");
+        ASSERT_TRUE(g->num_edges() == 5, "Graph must have 5 edges");
+
+        // 31.1 PageRank
+        auto pr_start = std::chrono::high_resolution_clock::now();
+        auto pr_tbl = g->pagerank(0.85, 30);
+        auto pr_end = std::chrono::high_resolution_clock::now();
+        double pr_ms = std::chrono::duration<double, std::milli>(pr_end - pr_start).count();
+
+        ASSERT_TRUE(pr_tbl->num_rows() == 6, "PageRank must output scores for all 6 nodes");
+        auto pr_col = pr_tbl->get_column("pagerank");
+        const double* pr_scores = pr_col->data<double>();
+        double pr_sum = 0.0;
+        for (size_t i = 0; i < 6; ++i) pr_sum += pr_scores[i];
+        ASSERT_FLOAT_NEAR(pr_sum, 1.0, 1e-4, "Sum of PageRank scores must be 1.0");
+
+        // 31.2 Breadth-First Search (BFS)
+        auto bfs_tbl = g->bfs(0);
+        ASSERT_TRUE(bfs_tbl->num_rows() == 6, "BFS must output distances for all nodes");
+        auto dist_col = bfs_tbl->get_column("distance");
+        const int64_t* dists = dist_col->data<int64_t>();
+        // Node 0 dist = 0, Node 1 dist = 1, Node 2 dist = 1, Node 3 dist = 2, Node 4 dist = -1
+        ASSERT_TRUE(dists[g->id_to_node(0)] == 0, "Distance to self must be 0");
+        ASSERT_TRUE(dists[g->id_to_node(1)] == 1, "Distance to node 1 must be 1 hop");
+        ASSERT_TRUE(dists[g->id_to_node(3)] == 2, "Distance to node 3 must be 2 hops");
+        ASSERT_TRUE(dists[g->id_to_node(4)] == -1, "Node 4 is unreachable from node 0");
+
+        // 31.3 Connected Components
+        auto cc_tbl = g->connected_components();
+        ASSERT_TRUE(cc_tbl->num_rows() == 6, "Connected components must assign every node");
+        auto cc_col = cc_tbl->get_column("component_id");
+        const int64_t* comps = cc_col->data<int64_t>();
+        // Nodes 0, 1, 2, 3 must share the same component ID
+        int64_t comp_0 = comps[g->id_to_node(0)];
+        int64_t comp_1 = comps[g->id_to_node(1)];
+        int64_t comp_3 = comps[g->id_to_node(3)];
+        int64_t comp_4 = comps[g->id_to_node(4)];
+        ASSERT_TRUE(comp_0 == comp_1 && comp_1 == comp_3, "Connected nodes must share component ID");
+        ASSERT_TRUE(comp_0 != comp_4, "Disconnected components must have distinct IDs");
+
+        // 31.4 Dijkstra Shortest Path
+        std::vector<int64_t> path;
+        // 0 -> 1 (1.5) -> 2 (2.0) = 3.5 vs direct 0 -> 2 (4.0). Shortest path to 2 should be 3.5 via node 1!
+        double sp_dist = g->shortest_path(0, 2, path);
+        ASSERT_FLOAT_NEAR(sp_dist, 3.5, 1e-4, "Shortest path 0 -> 2 must be 3.5 via node 1");
+        ASSERT_TRUE(path.size() == 3, "Path must contain 3 nodes [0, 1, 2]");
+        ASSERT_TRUE(path[0] == 0 && path[1] == 1 && path[2] == 2, "Path nodes mismatch");
+
+        std::cout << "[PASS] 31. Columnar Graph Analytics (CSR Graph: "
+                  << g->num_nodes() << " nodes, " << g->num_edges() << " edges, "
+                  << "PageRank Latency: " << std::setprecision(3) << pr_ms << " ms, "
+                  << "Shortest Path 0->2: " << sp_dist << ")" << std::endl;
+    }
+
+    // =========================================================================
+    // 32. Phase 26: Federated Query Engine (Cross-Lakehouse & Streaming Joins)
+    // =========================================================================
+    {
+        using namespace openkl::federated;
+
+        auto catalog = std::make_shared<FederatedCatalog>();
+
+        // 1. Live Streaming Event Micro-Batch (Kafka Provider)
+        std::vector<std::string> stream_syms = {"AAPL", "NVDA", "MSFT", "GOOG"};
+        std::vector<float> stream_prices = {230.5f, 142.8f, 445.0f, 180.2f};
+        std::vector<int64_t> stream_vols = {1000, 5000, 800, 1500};
+        auto stream_tbl = openkl::Table::create({
+            openkl::Column::from_strings(stream_syms, openkl::DeviceType::CPU, "symbol"),
+            openkl::Column::from_vector<float>(stream_prices, openkl::DeviceType::CPU, "price"),
+            openkl::Column::from_vector<int64_t>(stream_vols, openkl::DeviceType::CPU, "volume")
+        });
+        catalog->register_stream("kafka_ticks", [stream_tbl]() { return stream_tbl; });
+
+        // 2. Remote Delta Lake Dimension Table
+        std::vector<std::string> delta_syms = {"AAPL", "NVDA", "MSFT", "AMZN"};
+        std::vector<std::string> delta_names = {"Apple Inc.", "NVIDIA Corp.", "Microsoft Corp.", "Amazon.com Inc."};
+        auto delta_tbl = openkl::Table::create({
+            openkl::Column::from_strings(delta_syms, openkl::DeviceType::CPU, "symbol"),
+            openkl::Column::from_strings(delta_names, openkl::DeviceType::CPU, "company_name")
+        });
+        catalog->register_lakehouse("delta_companies", "s3://lakehouse/dim_companies", delta_tbl);
+
+        // 3. High-Throughput NVMe Historical Dataset
+        std::vector<std::string> nvme_syms = {"AAPL", "NVDA", "MSFT", "TSLA"};
+        std::vector<double> nvme_hist_avg = {215.0, 120.0, 420.0, 220.0};
+        auto nvme_tbl = openkl::Table::create({
+            openkl::Column::from_strings(nvme_syms, openkl::DeviceType::CPU, "symbol"),
+            openkl::Column::from_vector<double>(nvme_hist_avg, openkl::DeviceType::CPU, "hist_avg_price")
+        });
+        catalog->register_nvme("nvme_history", "/mnt/nvme/ticks.okls", nvme_tbl);
+
+        ASSERT_TRUE(catalog->list_sources().size() == 3, "Catalog must contain 3 federated sources");
+
+        // 4. Execute Three-Way Federated Cross-Lakehouse & Streaming Join
+        FederatedQueryCoordinator coordinator(catalog);
+        auto t0_fed = std::chrono::high_resolution_clock::now();
+        auto fed_result = coordinator.execute_three_way_join("kafka_ticks", "delta_companies", "nvme_history", "symbol", 140.0);
+        auto t1_fed = std::chrono::high_resolution_clock::now();
+        double fed_ms = std::chrono::duration<double, std::milli>(t1_fed - t0_fed).count();
+
+        ASSERT_TRUE(fed_result->num_rows() == 3, "Federated join must yield 3 matched tickers (AAPL, NVDA, MSFT)");
+        ASSERT_TRUE(fed_result->has_column("symbol"), "Must contain stream symbol");
+        ASSERT_TRUE(fed_result->has_column("price"), "Must contain stream price");
+        ASSERT_TRUE(fed_result->has_column("company_name"), "Must contain Delta lake company name");
+        ASSERT_TRUE(fed_result->has_column("hist_avg_price"), "Must contain NVMe historical average price");
+
+        auto p_col = fed_result->get_column("price");
+        const float* p_data = p_col->data<float>();
+        for (size_t i = 0; i < fed_result->num_rows(); ++i) {
+            ASSERT_TRUE(p_data[i] > 140.0f, "Stream predicate pushdown failed");
+        }
+
+        std::cout << "[PASS] 32. Federated Query Engine (Cross-Lakehouse & Stream Join: "
+                  << fed_result->num_rows() << " rows unified across Kafka, Delta Lake & NVMe in "
+                  << std::setprecision(3) << fed_ms << " ms)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 33: Phase 27 - Zero-Copy Inter-Process Shared Memory & Ring Buffers
+    // =========================================================================
+    {
+        std::vector<float> values = {10.5f, 20.5f, 30.5f, 40.5f, 50.5f};
+        auto col_val = openkl::Column::from_vector<float>(values, openkl::DeviceType::CPU, "val");
+        auto tbl = openkl::Table::create({col_val});
+        ASSERT_TRUE(tbl != nullptr, "Table creation failed");
+
+        // 33.1 SharedMemoryTable Create and Attach
+        std::string shm_name = "/openkl_test_shm_p27";
+        auto shm_pub = openkl::ipc::SharedMemoryTable::create(shm_name, *tbl);
+        ASSERT_TRUE(shm_pub != nullptr, "Failed to create shared memory table");
+        ASSERT_TRUE(shm_pub->size_bytes() > 0, "Shared memory size must be positive");
+
+        auto shm_sub = openkl::ipc::SharedMemoryTable::attach(shm_name);
+        ASSERT_TRUE(shm_sub != nullptr, "Failed to attach to shared memory table");
+        auto attached_tbl = shm_sub->get_table();
+        ASSERT_TRUE(attached_tbl != nullptr, "Attached table is null");
+        ASSERT_TRUE(attached_tbl->num_rows() == 5, "Attached table row count mismatch");
+        ASSERT_TRUE(attached_tbl->num_columns() == 1, "Attached table column count mismatch");
+
+        auto att_col = attached_tbl->get_column("val");
+        const float* att_data = att_col->data<float>();
+        for (size_t i = 0; i < 5; ++i) {
+            ASSERT_FLOAT_NEAR(att_data[i], values[i], 1e-4, "Shared memory zero-copy data mismatch");
+        }
+
+        // 33.2 SharedMemoryRingBuffer Lock-Free Circular Streaming
+        std::string ring_name = "/openkl_test_ring_p27";
+        openkl::ipc::SharedMemoryRingBuffer ring_writer(ring_name, 4096, true);
+        ASSERT_TRUE(ring_writer.available_write() > 0, "Available write bytes should be > 0");
+
+        float stream_data[4] = {100.0f, 200.0f, 300.0f, 400.0f};
+        bool pushed = ring_writer.push(stream_data, sizeof(stream_data));
+        ASSERT_TRUE(pushed, "Ring buffer push must succeed");
+        ASSERT_TRUE(ring_writer.available_read() == sizeof(stream_data), "Available read size mismatch");
+
+        openkl::ipc::SharedMemoryRingBuffer ring_reader(ring_name, 4096, false);
+        float read_data[4] = {0};
+        bool popped = ring_reader.pop(read_data, sizeof(read_data));
+        ASSERT_TRUE(popped, "Ring buffer pop must succeed");
+        for (int i = 0; i < 4; ++i) {
+            ASSERT_FLOAT_NEAR(read_data[i], stream_data[i], 1e-4, "Ring buffer popped data mismatch");
+        }
+
+        std::cout << "[PASS] 33. Zero-Copy Shared Memory IPC & Memory-Mapped Ring-Buffers (Phase 27 Parity)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 34: Phase 28 - WebAssembly (Wasm) & In-Browser Compute Engine
+    // =========================================================================
+    {
+        // 34.1 WebGPU Compute Shader Generation (WGSL)
+        std::string wgsl_add = openkl::wasm::WebGPUShaderGenerator::generate_vector_add_wgsl();
+        ASSERT_TRUE(wgsl_add.find("@compute") != std::string::npos, "WGSL must contain compute shader directive");
+        ASSERT_TRUE(wgsl_add.find("@workgroup_size") != std::string::npos, "WGSL must specify workgroup size");
+
+        std::string wgsl_sum = openkl::wasm::WebGPUShaderGenerator::generate_reduction_sum_wgsl();
+        ASSERT_TRUE(wgsl_sum.find("workgroupBarrier()") != std::string::npos, "Reduction shader must use workgroup barrier");
+
+        std::string wgsl_filter = openkl::wasm::WebGPUShaderGenerator::generate_predicate_filter_wgsl();
+        ASSERT_TRUE(wgsl_filter.find("atomicAdd") != std::string::npos, "Filter shader must use atomic compaction counter");
+
+        // 34.2 Wasm Query Execution Emulation
+        std::vector<float> data = {1.0f, 2.0f, 3.0f, 4.0f};
+        auto col = openkl::Column::from_vector<float>(data, openkl::DeviceType::CPU, "val");
+        auto tbl = openkl::Table::create({col});
+        std::string json_res = openkl::wasm::WasmQueryEngine::execute_wasm_sql("SELECT SUM(val) FROM test_tbl", *tbl);
+        ASSERT_TRUE(json_res.find("\"status\": \"ok\"") != std::string::npos, "Wasm query result must be ok");
+
+        // 34.3 Wasm C ABI Dynamic Exports
+        void* wasm_mem = openkl::wasm::openkl_wasm_malloc(256);
+        ASSERT_TRUE(wasm_mem != nullptr, "Wasm malloc must allocate memory");
+        openkl::wasm::openkl_wasm_free(wasm_mem);
+
+        char out_buf[128];
+        int code = openkl::wasm::openkl_wasm_run_query("SELECT 1", nullptr, 0, out_buf, sizeof(out_buf));
+        ASSERT_TRUE(code == 0, "Wasm C ABI run query must return 0");
+
+        std::cout << "[PASS] 34. WebAssembly (Wasm) & In-Browser Columnar Engine (Phase 28 Parity)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 35: Phase 29 - Distributed Shuffling & Lineage Recovery
+    // =========================================================================
+    {
+        std::vector<float> vals = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f};
+        auto col = openkl::Column::from_vector<float>(vals, openkl::DeviceType::CPU, "key");
+        auto tbl = openkl::Table::create({col});
+
+        // 35.1 Shuffle Bucket Partitioning
+        openkl::distributed::ShuffleBucketManager mgr(4);
+        auto partitions = mgr.partition_table(*tbl, "key");
+        ASSERT_TRUE(partitions.size() == 4, "Must partition into 4 shuffle buckets");
+        size_t total_shuffled = 0;
+        for (const auto& p : partitions) {
+            total_shuffled += p.row_count;
+        }
+        ASSERT_TRUE(total_shuffled == 8, "Total shuffled rows must equal original row count");
+
+        // 35.2 Lineage Graph and Stage-Level Recovery
+        openkl::distributed::LineageGraph lineage;
+        lineage.add_stage(1, "source_scan", {});
+        lineage.set_stage_partitions(1, partitions);
+        lineage.add_stage(2, "shuffle_exchange", {1});
+        lineage.set_stage_partitions(2, partitions);
+
+        // Simulate partition 1 worker failure
+        lineage.mark_partition_failed(2, 1);
+        const auto& stage2_before = lineage.get_stage(2);
+        ASSERT_TRUE(stage2_before.partitions[1].row_count == 0, "Failed partition row count must be 0");
+
+        // Recover from upstream parent stage lineage
+        bool recovered = lineage.recover_partition(2, 1);
+        ASSERT_TRUE(recovered, "Lineage recovery must succeed");
+        const auto& stage2_after = lineage.get_stage(2);
+        ASSERT_TRUE(stage2_after.partitions[1].row_count > 0, "Recovered partition must restore rows");
+
+        // 35.3 Dynamic Rebalancing for Skewed Partitions
+        // Create an artificially skewed partition list: {10, 10, 10, 100}
+        std::vector<openkl::distributed::ShufflePartition> skewed_parts;
+        for (int i = 0; i < 3; ++i) {
+            std::vector<float> small_data(10, 1.0f);
+            skewed_parts.push_back({i, openkl::Table::create({openkl::Column::from_vector<float>(small_data, openkl::DeviceType::CPU, "key")}), 10, false, ""});
+        }
+        std::vector<float> large_data(100, 2.0f);
+        skewed_parts.push_back({3, openkl::Table::create({openkl::Column::from_vector<float>(large_data, openkl::DeviceType::CPU, "key")}), 100, false, ""});
+
+        lineage.add_stage(3, "skewed_stage", {});
+        lineage.set_stage_partitions(3, skewed_parts);
+
+        auto rebalanced = lineage.dynamic_rebalance(3, 2.0);
+        ASSERT_TRUE(rebalanced.size() > skewed_parts.size(), "Dynamic rebalance must split skewed partitions");
+
+        std::cout << "[PASS] 35. Distributed Shuffling & Lineage Recovery (Phase 29 Parity)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 36: Phase 30 - Native GPU Adaptive Query Optimization (CBO & Runtime Re-Planning)
+    // =========================================================================
+    {
+        // 36.1 HyperLogLog Cardinality Estimation (<0.1 ms)
+        openkl::opt::HyperLogLogSketch hll(10);
+        auto t0_hll = std::chrono::high_resolution_clock::now();
+        // Insert 10,000 values with 500 distinct items
+        for (int i = 0; i < 10000; ++i) {
+            hll.add_value(static_cast<double>(i % 500));
+        }
+        auto t1_hll = std::chrono::high_resolution_clock::now();
+        double hll_ms = std::chrono::duration<double, std::milli>(t1_hll - t0_hll).count();
+        double est = hll.estimate_cardinality();
+        ASSERT_TRUE(est > 450.0 && est < 550.0, "HLL cardinality estimate within error bounds (~500)");
+        ASSERT_TRUE(hll_ms < 1.0, "HLL sketch processing must be fast (<1.0 ms for 10k items)");
+
+        // 36.2 Count-Min Sketch Frequency Estimation
+        openkl::opt::CountMinSketch cms(512, 4);
+        for (int i = 0; i < 100; ++i) cms.update(42, 1);
+        for (int i = 0; i < 50; ++i) cms.update(99, 1);
+        ASSERT_TRUE(cms.estimate(42) >= 100, "CMS estimate for heavy hitter item 42 >= 100");
+        ASSERT_TRUE(cms.estimate(99) >= 50, "CMS estimate for item 99 >= 50");
+        ASSERT_TRUE(cms.estimate(12345) == 0, "CMS estimate for unseen item must be near 0");
+
+        // 36.3 Dynamic Bloom Filter & Runtime Pushdown
+        std::vector<float> build_keys = {10.0f, 20.0f, 30.0f};
+        auto build_col = openkl::Column::from_vector<float>(build_keys, openkl::DeviceType::CPU, "key");
+        auto build_tbl = openkl::Table::create({build_col});
+
+        std::vector<float> probe_keys = {10.0f, 15.0f, 20.0f, 25.0f, 30.0f, 35.0f};
+        std::vector<float> probe_vals = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
+        auto probe_tbl = openkl::Table::create({
+            openkl::Column::from_vector<float>(probe_keys, openkl::DeviceType::CPU, "key"),
+            openkl::Column::from_vector<float>(probe_vals, openkl::DeviceType::CPU, "val")
+        });
+
+        auto filtered_probe = openkl::opt::AdaptiveQueryOptimizer::pushdown_bloom_filter(*build_tbl, "key", *probe_tbl, "key");
+        ASSERT_TRUE(filtered_probe != nullptr, "Filtered probe table must not be null");
+        ASSERT_TRUE(filtered_probe->num_rows() == 3, "Bloom filter pushdown must retain exactly 3 matching rows");
+
+        // 36.4 Cost-Based Join Strategy & Dynamic Reordering
+        auto strat_bcast = openkl::opt::AdaptiveQueryOptimizer::select_join_strategy(500, 100000, 10000);
+        ASSERT_TRUE(strat_bcast == openkl::opt::JoinStrategy::Broadcast, "Small relation must select Broadcast Join");
+
+        auto strat_shuffle = openkl::opt::AdaptiveQueryOptimizer::select_join_strategy(50000, 100000, 10000);
+        ASSERT_TRUE(strat_shuffle == openkl::opt::JoinStrategy::HashShuffle, "Large relation must select Hash Shuffle Join");
+
+        std::vector<openkl::opt::TableStats> stats = {
+            {"large_fact", 1000000, 100000, 50000000},
+            {"small_dim", 50, 50, 1000},
+            {"med_dim", 1000, 500, 20000}
+        };
+        auto join_order = openkl::opt::AdaptiveQueryOptimizer::reorder_joins(stats);
+        ASSERT_TRUE(join_order[0] == 1, "CBO must place smallest table (small_dim, idx 1) first");
+        ASSERT_TRUE(join_order[1] == 2, "CBO must place medium table (med_dim, idx 2) second");
+        ASSERT_TRUE(join_order[2] == 0, "CBO must place largest table (large_fact, idx 0) last");
+
+        std::cout << "[PASS] 36. Native GPU Adaptive Query Optimization & CBO (Phase 30 Parity)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 37: Phase 31 - Encrypted & Differential Privacy Analytics (openkl.crypto)
+    // =========================================================================
+    {
+        // 37.1 Column-Level AES-256-GCM Encryption & Decryption
+        std::vector<float> secret_vals = {100.5f, 200.75f, 300.25f, 400.125f};
+        auto col_secret = openkl::Column::from_vector<float>(secret_vals, openkl::DeviceType::CPU, "salary");
+
+        auto key = openkl::crypto::AESGCMColumnCrypto::generate_key();
+        auto nonce = openkl::crypto::AESGCMColumnCrypto::generate_nonce();
+        ASSERT_TRUE(key.size() == 32, "AES-256 key must be 32 bytes");
+        ASSERT_TRUE(nonce.size() == 12, "GCM nonce must be 12 bytes");
+
+        auto encrypted_payload = openkl::crypto::AESGCMColumnCrypto::encrypt_column(*col_secret, key, nonce);
+        ASSERT_TRUE(encrypted_payload.ciphertext.size() == sizeof(float) * 4, "Ciphertext size matches plaintext size");
+        ASSERT_TRUE(encrypted_payload.auth_tag.size() == 16, "Auth tag must be 16 bytes");
+
+        auto decrypted_col = openkl::crypto::AESGCMColumnCrypto::decrypt_column(encrypted_payload, key);
+        ASSERT_TRUE(decrypted_col != nullptr, "Decrypted column is null");
+        ASSERT_TRUE(decrypted_col->size() == 4, "Decrypted column size mismatch");
+        const float* dec_p = decrypted_col->data<float>();
+        for (size_t i = 0; i < 4; ++i) {
+            ASSERT_FLOAT_NEAR(dec_p[i], secret_vals[i], 1e-4, "Decrypted AES-256-GCM plaintext mismatch");
+        }
+
+        // Corrupted auth tag must fail
+        auto corrupted_payload = encrypted_payload;
+        corrupted_payload.auth_tag[0] ^= 0xFF;
+        bool caught_tamper = false;
+        try {
+            openkl::crypto::AESGCMColumnCrypto::decrypt_column(corrupted_payload, key);
+        } catch (const std::exception&) {
+            caught_tamper = true;
+        }
+        ASSERT_TRUE(caught_tamper, "Tampered ciphertext or auth tag must throw exception");
+
+        // 37.2 Homomorphic Column Vector (Addition, Scalar Multiplication, Summation)
+        std::vector<double> vec_a = {10.0, 20.0, 30.0, 40.0};
+        std::vector<double> vec_b = {1.0, 2.0, 3.0, 4.0};
+        uint64_t secret_key = 987654321ULL;
+
+        openkl::crypto::HomomorphicColumnVector hv_a(vec_a, secret_key);
+        openkl::crypto::HomomorphicColumnVector hv_b(vec_b, secret_key);
+
+        // Homomorphic Addition: E(A) + E(B) = E(A + B)
+        auto hv_sum = hv_a.add(hv_b);
+        auto dec_sum = hv_sum.decrypt(secret_key);
+        for (size_t i = 0; i < 4; ++i) {
+            ASSERT_FLOAT_NEAR(dec_sum[i], vec_a[i] + vec_b[i], 1e-4, "Homomorphic addition mismatch");
+        }
+
+        // Homomorphic Scalar Multiplication: E(A) * 2.5
+        auto hv_scaled = hv_a.multiply_scalar(2.5);
+        auto dec_scaled = hv_scaled.decrypt(secret_key);
+        for (size_t i = 0; i < 4; ++i) {
+            ASSERT_FLOAT_NEAR(dec_scaled[i], vec_a[i] * 2.5, 1e-4, "Homomorphic scalar multiplication mismatch");
+        }
+
+        // Homomorphic Summation directly on ciphertexts: sum(E(A)) = 100.0
+        double homomorphic_sum = hv_a.decrypt_sum(secret_key);
+        ASSERT_FLOAT_NEAR(homomorphic_sum, 100.0, 1e-4, "Homomorphic sum mismatch");
+
+        // 37.3 Differential Privacy (Laplace and Gaussian mechanisms)
+        openkl::crypto::DifferentialPrivacyEngine dp(42);
+        std::vector<float> population_data;
+        population_data.reserve(1000);
+        for (int i = 0; i < 1000; ++i) population_data.push_back(50.0f); // True sum = 50,000, mean = 50.0
+        auto col_pop = openkl::Column::from_vector<float>(population_data, openkl::DeviceType::CPU, "age");
+
+        double dp_sum_val = dp.dp_sum(*col_pop, 1.0, 0.0, 100.0);
+        ASSERT_TRUE(dp_sum_val > 45000.0 && dp_sum_val < 55000.0, "Differentially private sum within reasonable noise range");
+
+        double dp_mean_val = dp.dp_mean(*col_pop, 1.0, 0.0, 100.0);
+        ASSERT_TRUE(dp_mean_val > 45.0 && dp_mean_val < 55.0, "Differentially private mean within reasonable noise range");
+
+        int64_t dp_cnt = dp.dp_count(*col_pop, 1.0);
+        ASSERT_TRUE(dp_cnt > 950 && dp_cnt < 1050, "Differentially private count within reasonable noise range");
+
+        std::cout << "[PASS] 37. Hardware-Accelerated Encrypted & Differential Privacy Analytics (Phase 31 Parity)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 38: Phase 32 - GPU Time-Series Forecasting & Anomaly Detection (openkl::ts)
+    // =========================================================================
+    {
+        // 38.1 Holt-Winters Additive Triple Exponential Smoothing
+        std::vector<float> ts_data = {
+            10.0f, 20.0f, 15.0f, 30.0f,
+            12.0f, 22.0f, 17.0f, 32.0f,
+            14.0f, 24.0f, 19.0f, 34.0f,
+            16.0f, 26.0f, 21.0f, 36.0f
+        };
+        auto col_ts = openkl::Column::from_vector<float>(ts_data, openkl::DeviceType::CPU, "sales");
+        openkl::ts::HoltWintersModel hw(0.2, 0.1, 0.3, 4);
+        hw.fit(*col_ts);
+        auto hw_preds = hw.forecast(4);
+        ASSERT_TRUE(hw_preds.size() == 4, "Holt-Winters forecast horizon size mismatch");
+        ASSERT_TRUE(hw_preds[1] > hw_preds[0], "Holt-Winters seasonal peak must be preserved");
+        ASSERT_TRUE(hw_preds[3] > hw_preds[2], "Holt-Winters upward trend must be preserved");
+
+        // 38.2 ARIMA Model (Auto-Regressive Integrated Moving Average)
+        openkl::ts::ARIMAModel arima(1, 1, 0);
+        arima.fit(*col_ts);
+        auto arima_preds = arima.forecast(4);
+        ASSERT_TRUE(arima_preds.size() == 4, "ARIMA forecast horizon size mismatch");
+        for (double p : arima_preds) {
+            ASSERT_TRUE(!std::isnan(p) && !std::isinf(p), "ARIMA forecast contains NaN/Inf");
+            ASSERT_TRUE(p > 0.0, "ARIMA forecast must be positive");
+        }
+
+        // 38.3 Anomaly Detection (Rolling Z-Score & IQR)
+        std::vector<float> noisy_ts(60, 20.0f);
+        noisy_ts[30] = 120.0f; // spike outlier
+        auto col_noisy = openkl::Column::from_vector<float>(noisy_ts, openkl::DeviceType::CPU, "signal");
+
+        auto z_mask = openkl::ts::AnomalyDetector::rolling_zscore(*col_noisy, 5, 2.5);
+        ASSERT_TRUE(z_mask != nullptr, "Z-Score anomaly mask is null");
+        const uint8_t* z_p = z_mask->data<uint8_t>();
+        ASSERT_TRUE(z_p[30] == 1, "Rolling Z-score must flag spike outlier at index 30");
+        ASSERT_TRUE(z_p[10] == 0, "Rolling Z-score must not flag normal point at index 10");
+
+        auto iqr_mask = openkl::ts::AnomalyDetector::iqr_anomaly(*col_noisy, 1.5);
+        const uint8_t* iqr_p = iqr_mask->data<uint8_t>();
+        ASSERT_TRUE(iqr_p[30] == 1, "IQR detector must flag spike outlier at index 30");
+
+        // 38.4 FFT Seasonality Detection & Additive Decomposition
+        std::vector<float> periodic_signal(64);
+        for (size_t t = 0; t < 64; ++t) {
+            periodic_signal[t] = 10.0f + 5.0f * std::sin(2.0f * M_PI * t / 8.0f);
+        }
+        auto col_periodic = openkl::Column::from_vector<float>(periodic_signal, openkl::DeviceType::CPU, "periodic");
+        size_t dominant_period = openkl::ts::FFTDecomposition::detect_dominant_period(*col_periodic, 4, 16);
+        ASSERT_TRUE(dominant_period == 8, "FFT must detect dominant periodicity of 8");
+
+        auto decomp = openkl::ts::FFTDecomposition::decompose(*col_periodic, 8);
+        ASSERT_TRUE(decomp.trend != nullptr && decomp.seasonal != nullptr && decomp.residual != nullptr, "Decomposition columns missing");
+        ASSERT_TRUE(decomp.trend->size() == 64, "Trend column size mismatch");
+
+        std::cout << "[PASS] 38. GPU Time-Series Forecasting & Anomaly Detection (Phase 32 Parity)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 39: Phase 33 - Multi-Modal Columnar Engine (openkl::media)
+    // =========================================================================
+    {
+        // 39.1 Format Detection & Metadata Parsing (BMP & WAV)
+        // Synthetic BMP header: 54 bytes
+        std::vector<uint8_t> bmp_blob(54, 0);
+        bmp_blob[0] = 'B'; bmp_blob[1] = 'M';
+        int32_t w = 64, h = 48;
+        uint16_t bpp = 24;
+        std::memcpy(&bmp_blob[18], &w, 4);
+        std::memcpy(&bmp_blob[22], &h, 4);
+        std::memcpy(&bmp_blob[28], &bpp, 2);
+
+        auto bmp_format = openkl::media::MediaDecoder::detect_format(bmp_blob.data(), bmp_blob.size());
+        ASSERT_TRUE(bmp_format == openkl::media::MediaFormat::BMP, "Failed to detect BMP image format");
+        auto bmp_meta = openkl::media::MediaDecoder::parse_metadata(bmp_blob.data(), bmp_blob.size());
+        ASSERT_TRUE(bmp_meta.width == 64 && bmp_meta.height == 48 && bmp_meta.channels == 3, "BMP metadata parsing mismatch");
+
+        // Synthetic WAV header: 44 bytes
+        std::vector<uint8_t> wav_blob(44, 0);
+        std::memcpy(&wav_blob[0], "RIFF", 4);
+        std::memcpy(&wav_blob[8], "WAVE", 4);
+        std::memcpy(&wav_blob[12], "fmt ", 4);
+        std::memcpy(&wav_blob[36], "data", 4);
+        uint16_t wav_ch = 2;
+        uint32_t wav_rate = 48000;
+        std::memcpy(&wav_blob[22], &wav_ch, 2);
+        std::memcpy(&wav_blob[24], &wav_rate, 4);
+
+        auto wav_format = openkl::media::MediaDecoder::detect_format(wav_blob.data(), wav_blob.size());
+        ASSERT_TRUE(wav_format == openkl::media::MediaFormat::WAV, "Failed to detect WAV audio format");
+        auto wav_meta = openkl::media::MediaDecoder::parse_metadata(wav_blob.data(), wav_blob.size());
+        ASSERT_TRUE(wav_meta.channels == 2 && wav_meta.sample_rate == 48000, "WAV metadata parsing mismatch");
+
+        // 39.2 Normalized Tensor Image Decoding
+        auto img_tensor = openkl::media::MediaDecoder::decode_image(bmp_blob.data(), bmp_blob.size(), 16, 16, 3);
+        ASSERT_TRUE(img_tensor.size() == 16 * 16 * 3, "Image tensor dimensions mismatch");
+
+        // 39.3 Compact Feature Extraction
+        auto img_feat = openkl::media::MediaFeatureExtractor::extract_image_features(bmp_blob.data(), bmp_blob.size(), 16);
+        ASSERT_TRUE(img_feat.size() == 16, "Extracted image feature vector dimension mismatch");
+
+        // 39.4 Columnar Media Storage (MediaColumnBuilder)
+        std::vector<uint8_t> blob1 = {'P', 'N', 'G', '0', '1'};
+        std::vector<uint8_t> blob2 = {'W', 'A', 'V', '0', '2', 'X'};
+        std::vector<uint8_t> blob3 = {'B', 'M', 'P', '0', '3'};
+        std::vector<std::vector<uint8_t>> raw_blobs = {blob1, blob2, blob3};
+
+        auto media_col = openkl::media::MediaColumnBuilder::create_media_column(raw_blobs, "media_attachments");
+        ASSERT_TRUE(media_col != nullptr, "Media column creation failed");
+        ASSERT_TRUE(openkl::media::MediaColumnBuilder::blob_count(*media_col) == 3, "Media column blob count mismatch");
+
+        auto recovered_b1 = openkl::media::MediaColumnBuilder::get_blob(*media_col, 0);
+        ASSERT_TRUE(recovered_b1 == blob1, "Recovered blob 1 mismatch");
+        auto recovered_b2 = openkl::media::MediaColumnBuilder::get_blob(*media_col, 1);
+        ASSERT_TRUE(recovered_b2 == blob2, "Recovered blob 2 mismatch");
+        auto recovered_b3 = openkl::media::MediaColumnBuilder::get_blob(*media_col, 2);
+        ASSERT_TRUE(recovered_b3 == blob3, "Recovered blob 3 mismatch");
+
+        std::cout << "[PASS] 39. Multi-Modal Columnar Engine (Images, Audio & Blobs) (Phase 33 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

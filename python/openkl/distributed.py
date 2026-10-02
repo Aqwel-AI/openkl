@@ -751,6 +751,98 @@ class DistributedDataFrame:
 
 
 # ─────────────────────────────────────────────────────────────────────
+# Distributed Fault-Tolerant Dynamic Shuffling & Lineage Recovery (Phase 29)
+# ─────────────────────────────────────────────────────────────────────
+
+@dataclass
+class ShufflePartition:
+    partition_id: int
+    data: Optional[DataFrame]
+    row_count: int
+    is_spilled: bool = False
+    spill_path: Optional[str] = None
+
+
+class ShuffleBucketManager:
+    """Manages hash partition buckets and spilled shuffle outputs."""
+
+    def __init__(self, num_partitions: int = 4):
+        self.num_partitions = num_partitions
+
+    def partition_table(self, df: DataFrame, hash_col: str) -> List[ShufflePartition]:
+        vals = df[hash_col].to_numpy()
+        buckets = [[] for _ in range(self.num_partitions)]
+        for i, val in enumerate(vals):
+            h = hash(val) % self.num_partitions
+            buckets[h].append(i)
+
+        partitions = []
+        for p, idxs in enumerate(buckets):
+            p_df = df.iloc[idxs] if idxs else DataFrame({c: [] for c in df.columns})
+            partitions.append(ShufflePartition(partition_id=p, data=p_df, row_count=len(p_df)))
+        return partitions
+
+
+class LineageGraph:
+    """Directed Acyclic Graph (DAG) of stage dependencies with partition-level retry."""
+
+    def __init__(self):
+        self.stages: Dict[int, Dict[str, Any]] = {}
+
+    def add_stage(self, stage_id: int, name: str, parents: List[int]):
+        self.stages[stage_id] = {
+            "name": name,
+            "parents": parents,
+            "partitions": [],
+            "failed": False
+        }
+
+    def set_stage_partitions(self, stage_id: int, partitions: List[ShufflePartition]):
+        self.stages[stage_id]["partitions"] = partitions
+
+    def mark_partition_failed(self, stage_id: int, partition_id: int):
+        st = self.stages[stage_id]
+        if partition_id < len(st["partitions"]):
+            st["partitions"][partition_id].data = None
+            st["failed"] = True
+
+    def recover_partition(self, stage_id: int, partition_id: int) -> bool:
+        st = self.stages[stage_id]
+        if not st["parents"]:
+            return False
+        parent_id = st["parents"][0]
+        parent_st = self.stages[parent_id]
+        if partition_id < len(parent_st["partitions"]) and parent_st["partitions"][partition_id].data is not None:
+            st["partitions"][partition_id].data = parent_st["partitions"][partition_id].data
+            st["partitions"][partition_id].row_count = len(st["partitions"][partition_id].data)
+            st["failed"] = False
+            return True
+        return False
+
+    def dynamic_rebalance(self, stage_id: int, skew_factor: float = 2.0) -> List[ShufflePartition]:
+        st = self.stages[stage_id]
+        parts = st["partitions"]
+        if not parts:
+            return []
+        total_rows = sum(p.row_count for p in parts)
+        avg_rows = total_rows / len(parts)
+
+        rebalanced = []
+        for p in parts:
+            if p.row_count > skew_factor * avg_rows and p.data is not None and len(p.data) >= 2:
+                mid = len(p.data) // 2
+                d1 = p.data.iloc[:mid]
+                d2 = p.data.iloc[mid:]
+                rebalanced.append(ShufflePartition(len(rebalanced), d1, len(d1)))
+                rebalanced.append(ShufflePartition(len(rebalanced), d2, len(d2)))
+            else:
+                p_copy = ShufflePartition(len(rebalanced), p.data, p.row_count, p.is_spilled, p.spill_path)
+                rebalanced.append(p_copy)
+        st["partitions"] = rebalanced
+        return rebalanced
+
+
+# ─────────────────────────────────────────────────────────────────────
 # Exports
 # ─────────────────────────────────────────────────────────────────────
 
@@ -764,4 +856,7 @@ __all__ = [
     "cluster_info",
     "checkpoint_partitions",
     "restore_partitions",
+    "ShufflePartition",
+    "ShuffleBucketManager",
+    "LineageGraph",
 ]

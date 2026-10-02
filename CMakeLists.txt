@@ -57,6 +57,17 @@ set(OPENKL_CORE_SOURCES
     src/core/vector_engine.cpp
     src/core/flight_server.cpp
     src/core/stream_engine.cpp
+    src/core/geo_engine.cpp
+    src/core/ml_engine.cpp
+    src/core/graph_engine.cpp
+    src/core/federated_engine.cpp
+    src/core/ipc_engine.cpp
+    src/core/wasm_engine.cpp
+    src/core/shuffle_engine.cpp
+    src/core/adaptive_opt.cpp
+    src/core/crypto_engine.cpp
+    src/core/timeseries_engine.cpp
+    src/core/media_engine.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS
