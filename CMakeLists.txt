@@ -82,6 +82,7 @@ set(OPENKL_CORE_SOURCES
     src/core/adbc_engine.cpp
     src/core/reshape.cpp
     src/core/nested.cpp
+    src/core/expr.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

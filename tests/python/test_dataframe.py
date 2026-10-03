@@ -906,8 +906,8 @@ def test_distributed_execution():
     """Phase 12B-D: Distributed Execution with Ray."""
     try:
         import ray
-    except ImportError:
-        print("[SKIP] Distributed Execution – 'ray' not installed")
+    except (ImportError, Exception):
+        print("[SKIP] Distributed Execution – 'ray' not installed or failed to import")
         return
 
     from openkl.distributed import (

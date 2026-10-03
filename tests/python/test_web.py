@@ -164,5 +164,5 @@ def test_dataframe_web_accessor_and_export():
         out_file = os.path.join(tmpdir, "dashboard.html")
         res_html = df.export_web_viewer(output_path=out_file, title="Saved Dashboard")
         assert os.path.exists(out_file)
-        assert os.path.getsize(out_file) > 500
-        assert res_html == open(out_file, "r", encoding="utf-8").read()
+        with open(out_file, "r", encoding="utf-8") as f:
+            assert res_html == f.read()

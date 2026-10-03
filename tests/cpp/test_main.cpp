@@ -3559,6 +3559,79 @@ int main() {
         std::cout << "[PASS] 53. Native Nested & Semi-Structured Columnar Engine (Phase 47 Parity)" << std::endl;
     }
 
+    // =========================================================================
+    // SECTION 54: Polars-Parity Vectorized Expression Engine & Aggregations (Phase 48)
+    // =========================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::expr;
+
+        std::vector<std::string> depts = {"IT", "IT", "HR", "HR"};
+        std::vector<double> salaries = {100.0, 150.0, 80.0, 90.0};
+        std::vector<uint8_t> active = {1, 0, 1, 1};
+
+        auto tbl = Table::create({
+            Column::from_strings(depts, DeviceType::CPU, "dept"),
+            Column::from_vector(salaries, DeviceType::CPU, "salary"),
+            Column::from_vector(active, DeviceType::CPU, "active")
+        });
+
+        // 54.1 Arithmetic & Binary Operations
+        auto bonus_expr = binary_op(BinaryOpType::Mul, col("salary"), lit(0.10))->alias("bonus");
+        auto total_expr = binary_op(BinaryOpType::Add, col("salary"), bonus_expr)->alias("total_comp");
+
+        auto selected_tbl = select(*tbl, {col("dept"), col("salary"), bonus_expr, total_expr});
+        ASSERT_TRUE(selected_tbl != nullptr, "select returned null");
+        ASSERT_TRUE(selected_tbl->num_columns() == 4, "Selected column count mismatch");
+        ASSERT_TRUE(selected_tbl->has_column("bonus"), "Missing bonus col");
+        ASSERT_TRUE(selected_tbl->has_column("total_comp"), "Missing total_comp col");
+        const double* total_data = selected_tbl->get_column("total_comp")->data<double>();
+        ASSERT_TRUE(total_data[0] == 110.0 && total_data[1] == 165.0, "Total comp calculation mismatch");
+
+        // 54.2 with_columns mutation
+        auto double_sal = binary_op(BinaryOpType::Mul, col("salary"), lit(2.0))->alias("double_sal");
+        auto mutated_tbl = with_columns(*tbl, {double_sal});
+        ASSERT_TRUE(mutated_tbl->num_columns() == 4, "mutated_tbl must have 4 columns");
+        ASSERT_TRUE(mutated_tbl->has_column("double_sal"), "mutated_tbl missing double_sal");
+
+        // 54.3 Conditional ternary when/then/otherwise
+        auto status_cond = binary_op(BinaryOpType::Gt, col("salary"), lit(120.0));
+        auto high_earner = when(status_cond, lit("Senior"), lit("Standard"))->alias("grade");
+        auto graded_tbl = select(*tbl, {col("salary"), high_earner});
+        auto grade_col = graded_tbl->get_column("grade");
+        ASSERT_TRUE(grade_col->get_string(0) == "Standard", "Row 0 should be Standard");
+        ASSERT_TRUE(grade_col->get_string(1) == "Senior", "Row 1 should be Senior");
+
+        // 54.4 GroupBy with multi-expression aggregations & filtering
+        auto sum_sal = agg(ExprAggType::Sum, col("salary"))->alias("sum_salary");
+        auto active_sal = filter(col("salary"), col("active"));
+        auto mean_active_sal = agg(ExprAggType::Mean, active_sal)->alias("mean_active_salary");
+
+        auto grouped_tbl = group_by_agg(*tbl, {"dept"}, {sum_sal, mean_active_sal});
+        ASSERT_TRUE(grouped_tbl != nullptr, "group_by_agg returned null");
+        ASSERT_TRUE(grouped_tbl->num_rows() == 2, "Group count must be 2 (IT, HR)");
+        ASSERT_TRUE(grouped_tbl->has_column("dept"), "Group missing dept");
+        ASSERT_TRUE(grouped_tbl->has_column("sum_salary"), "Group missing sum_salary");
+        ASSERT_TRUE(grouped_tbl->has_column("mean_active_salary"), "Group missing mean_active_salary");
+
+        const double* sum_vals = grouped_tbl->get_column("sum_salary")->data<double>();
+        const double* mean_act_vals = grouped_tbl->get_column("mean_active_salary")->data<double>();
+        // IT sum: 100+150=250. IT active mean: 100/1=100.
+        // HR sum: 80+90=170. HR active mean: (80+90)/2=85.
+        ASSERT_TRUE(sum_vals[0] == 250.0 && sum_vals[1] == 170.0, "Grouped sum salary mismatch");
+        ASSERT_TRUE(mean_act_vals[0] == 100.0 && mean_act_vals[1] == 85.0, "Grouped active mean salary mismatch");
+
+        // 54.5 Window expressions with over
+        auto window_mean = over(agg(ExprAggType::Mean, col("salary")), {"dept"})->alias("dept_avg");
+        auto window_tbl = select(*tbl, {col("dept"), col("salary"), window_mean});
+        ASSERT_TRUE(window_tbl->num_rows() == 4, "Window table must have 4 rows");
+        const double* w_vals = window_tbl->get_column("dept_avg")->data<double>();
+        ASSERT_TRUE(w_vals[0] == 125.0 && w_vals[1] == 125.0, "IT window average mismatch");
+        ASSERT_TRUE(w_vals[2] == 85.0 && w_vals[3] == 85.0, "HR window average mismatch");
+
+        std::cout << "[PASS] 54. Polars-Parity Vectorized Expression Engine & Aggregations (Phase 48 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

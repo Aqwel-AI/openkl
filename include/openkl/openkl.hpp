@@ -43,3 +43,4 @@
 #include "adbc_engine.hpp"
 #include "reshape.hpp"
 #include "nested.hpp"
+#include "expr.hpp"

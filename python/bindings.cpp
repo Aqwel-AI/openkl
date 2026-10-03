@@ -1319,6 +1319,70 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("read_json_file", &nested::NestedEngine::read_json_file, py::arg("filepath"));
     m.def("unnest_struct", &nested::NestedEngine::unnest_struct,
           py::arg("table"), py::arg("struct_col"), py::arg("prefix") = "");
+
+    // Phase 48: Polars-Parity Vectorized Expression Engine (openkl.expr)
+    py::class_<expr::ExprNode, std::shared_ptr<expr::ExprNode>>(m, "ExprNode")
+        .def_property_readonly("name", &expr::ExprNode::name)
+        .def("alias", &expr::ExprNode::alias, py::arg("new_name"))
+        .def("evaluate", &expr::ExprNode::evaluate, py::arg("table"))
+        .def("__repr__", &expr::ExprNode::to_string);
+
+    m.def("expr_col", &expr::col, py::arg("name"));
+    m.def("expr_lit_double", py::overload_cast<double>(&expr::lit), py::arg("value"));
+    m.def("expr_lit_int", py::overload_cast<int64_t>(&expr::lit), py::arg("value"));
+    m.def("expr_lit_string", py::overload_cast<const std::string&>(&expr::lit), py::arg("value"));
+
+    m.def("expr_binary_op", [](const std::string& op_str, std::shared_ptr<expr::ExprNode> left, std::shared_ptr<expr::ExprNode> right) {
+        expr::BinaryOpType op = expr::BinaryOpType::Add;
+        if (op_str == "+") op = expr::BinaryOpType::Add;
+        else if (op_str == "-") op = expr::BinaryOpType::Sub;
+        else if (op_str == "*") op = expr::BinaryOpType::Mul;
+        else if (op_str == "/") op = expr::BinaryOpType::Div;
+        else if (op_str == "%") op = expr::BinaryOpType::Mod;
+        else if (op_str == "**") op = expr::BinaryOpType::Pow;
+        else if (op_str == ">") op = expr::BinaryOpType::Gt;
+        else if (op_str == ">=") op = expr::BinaryOpType::Ge;
+        else if (op_str == "<") op = expr::BinaryOpType::Lt;
+        else if (op_str == "<=") op = expr::BinaryOpType::Le;
+        else if (op_str == "==") op = expr::BinaryOpType::Eq;
+        else if (op_str == "!=") op = expr::BinaryOpType::Ne;
+        else if (op_str == "&") op = expr::BinaryOpType::And;
+        else if (op_str == "|") op = expr::BinaryOpType::Or;
+        else if (op_str == "^") op = expr::BinaryOpType::Xor;
+        return expr::binary_op(op, left, right);
+    }, py::arg("op"), py::arg("left"), py::arg("right"));
+
+    m.def("expr_unary_op", [](const std::string& op_str, std::shared_ptr<expr::ExprNode> operand) {
+        expr::UnaryOpType op = expr::UnaryOpType::Neg;
+        if (op_str == "neg" || op_str == "-") op = expr::UnaryOpType::Neg;
+        else if (op_str == "not" || op_str == "!") op = expr::UnaryOpType::Not;
+        else if (op_str == "abs") op = expr::UnaryOpType::Abs;
+        else if (op_str == "sqrt") op = expr::UnaryOpType::Sqrt;
+        else if (op_str == "exp") op = expr::UnaryOpType::Exp;
+        else if (op_str == "log") op = expr::UnaryOpType::Log;
+        return expr::unary_op(op, operand);
+    }, py::arg("op"), py::arg("operand"));
+
+    m.def("expr_when", &expr::when, py::arg("condition"), py::arg("then_val"), py::arg("otherwise_val"));
+    m.def("expr_agg", [](const std::string& agg_str, std::shared_ptr<expr::ExprNode> operand) {
+        expr::ExprAggType agg = expr::ExprAggType::Sum;
+        if (agg_str == "sum") agg = expr::ExprAggType::Sum;
+        else if (agg_str == "mean" || agg_str == "avg") agg = expr::ExprAggType::Mean;
+        else if (agg_str == "min") agg = expr::ExprAggType::Min;
+        else if (agg_str == "max") agg = expr::ExprAggType::Max;
+        else if (agg_str == "count") agg = expr::ExprAggType::Count;
+        else if (agg_str == "first") agg = expr::ExprAggType::First;
+        else if (agg_str == "last") agg = expr::ExprAggType::Last;
+        return expr::agg(agg, operand);
+    }, py::arg("agg"), py::arg("operand"));
+
+    m.def("expr_filter", &expr::filter, py::arg("operand"), py::arg("predicate"));
+    m.def("expr_over", &expr::over, py::arg("operand"), py::arg("partition_cols"));
+
+    m.def("table_select", &expr::select, py::arg("table"), py::arg("exprs"));
+    m.def("table_with_columns", &expr::with_columns, py::arg("table"), py::arg("exprs"));
+    m.def("table_group_by_agg", &expr::group_by_agg,
+          py::arg("table"), py::arg("group_by_cols"), py::arg("agg_exprs"));
 }
 
 

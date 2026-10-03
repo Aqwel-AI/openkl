@@ -4,7 +4,7 @@ This document serves as the master tracking board for **OpenKL** development, sh
 
 ---
 
-## 🏆 Current Status: 47 Completed Phases (100% Production Verified)
+## 🏆 Current Status: 48 Completed Phases (100% Production Verified)
 
 | Phase | Milestone | Focus Area | Status | Key Throughput / Verification |
 | :---: | :--- | :--- | :---: | :--- |
@@ -55,6 +55,7 @@ This document serves as the master tracking board for **OpenKL** development, sh
 | **45**| **Zero-Copy Arrow Database Connectivity (ADBC)** | PostgreSQL, DuckDB, SQLite & Streaming Batches | ✅ | In-memory & SQLite ADBC driver manager, zero-copy RecordBatch streaming, `df.to_adbc`, `okl.read_adbc`. |
 | **46**| **High-Performance Data Reshaping & Pivoting Engine** | Pivot, Melt, Unpivot, Crosstab & Explode | ✅ | Wide-to-long unrolling, Polars `unpivot`, Pandas `pivot_table` aggregations, array string unnesting, `df.reshape`. |
 | **47**| **Native Nested & Semi-Structured Columnar Engine** | List[T], Struct, JSON Parsing & Unnesting | ✅ | Arrow-native contiguous nested child columns + uint32 offsets, SIMD NDJSON parser, `df.unnest`, `.list` & `.struct`. |
+| **48**| **Polars-Parity Vectorized Expression Engine** | Expressions, Multi-Output Aggs & when/then | ✅ | `col`, `lit`, `when/then/otherwise`, `df.select`, `df.with_columns`, `df.group_by().agg()`, `.over()`. |
 
 
 
@@ -461,7 +462,7 @@ flowchart TD
 
 ---
 
-### ⚡ Phase 48: Polars-Parity Vectorized Expression Engine & Multi-Output Aggregations (`openkl.expr`) (Next Up)
+### ✅ Phase 48: Polars-Parity Vectorized Expression Engine & Multi-Output Aggregations (`openkl.expr`)
 * **Why It Replaces Pandas & Polars**:
   Polars developers refuse to write Pandas syntax because Polars' expression DSL (`df.select([pl.col("a") * 2, pl.col("b").sum()])`) is vastly more concise, chainable, and automatically parallelizable. OpenKL provides a complete Polars-compatible expression DSL running on Apple Metal GPU and CPU SIMD.
 * **Key Deliverables**:
@@ -472,7 +473,7 @@ flowchart TD
 
 ---
 
-### ⏱️ Phase 49: Advanced Time-Series Resampling, Imputation & Trend Analytics (`openkl.resample`)
+### ⏱️ Phase 49: Advanced Time-Series Resampling, Imputation & Trend Analytics (`openkl.resample`) (Next Up)
 * **Why It Replaces Pandas & Polars**:
   Financial quantitative analysts and IoT engineers cannot leave Pandas without `df.resample('1D').mean()`, `.interpolate(method="linear")`, `.ffill()`, `.bfill()`, `.pct_change()`, and `.diff()`. OpenKL implements nanosecond-precision timestamp binning, calendar boundary alignment, and zero-allocation forward/backward fill kernels.
 * **Key Deliverables**:

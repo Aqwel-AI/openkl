@@ -600,6 +600,20 @@ class DataFrame:
         from .nested import unnest
         return unnest(self, columns=columns, prefix=prefix)
 
+    def select(self, *exprs):
+        """Evaluate one or more expressions or column projections (Polars-parity df.select)."""
+        from .expr import select
+        return select(self, *exprs)
+
+    def with_columns(self, *exprs):
+        """Add or overwrite columns using expressions (Polars-parity df.with_columns)."""
+        from .expr import with_columns
+        return with_columns(self, *exprs)
+
+    def group_by(self, by):
+        """Polars-compatible alias for groupby()."""
+        return self.groupby(by)
+
     def merge_into(self, source, on):
         """
         Create an ACID MergeBuilder to execute MERGE INTO (upsert) queries.
@@ -1197,14 +1211,27 @@ class DataFrameGroupBy:
             return DataFrameGroupBy(self.df[selected_cols], self.by)
         raise TypeError(f"Invalid column key: {type(item)}")
 
-    def agg(self, arg):
+    def agg(self, *args, **kwargs):
         """
-        Aggregate using one or more operations.
-        arg can be:
-        - str: 'sum', 'mean', etc.
-        - list of str: ['sum', 'mean']
-        - dict: {'col_a': 'sum', 'col_b': ['mean', 'min']}
+        Aggregate grouped DataFrame using expressions or standard aggregations.
+        Supports both Polars-style Expressions (df.group_by("k").agg([col("v").sum(), col("v").mean()]))
+        and Pandas-style dicts/strings (df.groupby("k").agg({"v": "sum"})).
         """
+        # Flatten list if passed as [expr1, expr2] or as expr1, expr2
+        flat_args = []
+        for a in args:
+            if isinstance(a, (list, tuple)):
+                flat_args.extend(a)
+            else:
+                flat_args.append(a)
+
+        from .expr import Expr
+        if flat_args and any(isinstance(x, Expr) for x in flat_args):
+            cpp_exprs = [x.to_cpp_expr() for x in flat_args]
+            res_tbl = _openkl.table_group_by_agg(self.df._tbl, self.by, cpp_exprs)
+            return DataFrame(res_tbl)
+
+        arg = flat_args[0] if flat_args else kwargs
         pairs = []
         if isinstance(arg, str):
             agg_type = _parse_agg_type(arg)

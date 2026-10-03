@@ -190,6 +190,93 @@ class Expr:
         return Expr("window_op", op="cummax", operand=self)
 
     # =========================================================================
+    # Aggregation Expressions
+    # =========================================================================
+
+    def sum(self):
+        """Sum aggregate expression."""
+        return Expr("agg", op="sum", operand=self)
+
+    def mean(self):
+        """Mean aggregate expression."""
+        return Expr("agg", op="mean", operand=self)
+
+    def min(self):
+        """Min aggregate expression."""
+        return Expr("agg", op="min", operand=self)
+
+    def max(self):
+        """Max aggregate expression."""
+        return Expr("agg", op="max", operand=self)
+
+    def count(self):
+        """Count aggregate expression."""
+        return Expr("agg", op="count", operand=self)
+
+    def first(self):
+        """First element aggregate expression."""
+        return Expr("agg", op="first", operand=self)
+
+    def last(self):
+        """Last element aggregate expression."""
+        return Expr("agg", op="last", operand=self)
+
+    # =========================================================================
+    # Filter & Window Partitioning Expressions
+    # =========================================================================
+
+    def filter(self, predicate):
+        """Filter operand by a boolean predicate expression."""
+        return Expr("filter", operand=self, predicate=_as_expr(predicate))
+
+    def over(self, partition_by):
+        """Window partition expression (e.g. col('x').mean().over('category'))."""
+        p_cols = [partition_by] if isinstance(partition_by, str) else list(partition_by)
+        return Expr("over", operand=self, partition_by=p_cols)
+
+    def to_cpp_expr(self):
+        """Convert this symbolic Python Expr into a native C++ ExprNode."""
+        from . import _openkl
+        if self.node_type == "col":
+            c = _openkl.expr_col(self.attrs["name"])
+        elif self.node_type == "lit":
+            val = self.attrs["value"]
+            if isinstance(val, int):
+                c = _openkl.expr_lit_int(val)
+            elif isinstance(val, float):
+                c = _openkl.expr_lit_double(val)
+            else:
+                c = _openkl.expr_lit_string(str(val))
+        elif self.node_type in ("binary_op", "comparison"):
+            left = self.attrs["left"].to_cpp_expr()
+            right = self.attrs["right"].to_cpp_expr()
+            c = _openkl.expr_binary_op(self.attrs["op"], left, right)
+        elif self.node_type == "unary_op":
+            operand = self.attrs["operand"].to_cpp_expr()
+            c = _openkl.expr_unary_op(self.attrs["op"], operand)
+        elif self.node_type == "when_then_otherwise":
+            cond = self.attrs["cond"].to_cpp_expr()
+            then_v = self.attrs["then"].to_cpp_expr()
+            oth_v = self.attrs["otherwise"].to_cpp_expr()
+            c = _openkl.expr_when(cond, then_v, oth_v)
+        elif self.node_type == "agg":
+            operand = self.attrs["operand"].to_cpp_expr()
+            c = _openkl.expr_agg(self.attrs["op"], operand)
+        elif self.node_type == "filter":
+            operand = self.attrs["operand"].to_cpp_expr()
+            pred = self.attrs["predicate"].to_cpp_expr()
+            c = _openkl.expr_filter(operand, pred)
+        elif self.node_type == "over":
+            operand = self.attrs["operand"].to_cpp_expr()
+            c = _openkl.expr_over(operand, self.attrs["partition_by"])
+        else:
+            raise ValueError(f"Cannot convert node {self.node_type} to C++ ExprNode")
+
+        if self._alias_name:
+            c.alias(self._alias_name)
+        return c
+
+    # =========================================================================
     # Evaluation Engine (Single-Pass Kernel Fusion)
     # =========================================================================
 
@@ -316,9 +403,69 @@ class Expr:
         return f"Expr({self.node_type})"
 
 def col(name):
-    """Create a symbolic reference to a named column in an OpenKL LazyFrame."""
+    """Create a symbolic reference to a named column in an OpenKL LazyFrame or DataFrame."""
     return Expr("col", name=str(name))
 
 def lit(value):
     """Create a symbolic literal value for query expressions."""
     return Expr("lit", value=value)
+
+
+class WhenThen:
+    """Builder for conditional expressions."""
+    def __init__(self, cond):
+        self._cond = _as_expr(cond)
+
+    def then(self, value):
+        return WhenThenThen(self._cond, _as_expr(value))
+
+
+class WhenThenThen:
+    """Builder for conditional expressions awaiting otherwise branch."""
+    def __init__(self, cond, then_val):
+        self._cond = cond
+        self._then = then_val
+
+    def otherwise(self, default_val):
+        return Expr("when_then_otherwise", cond=self._cond, then=self._then, otherwise=_as_expr(default_val))
+
+
+def when(condition):
+    """Polars-parity when(predicate).then(value).otherwise(default) expression builder."""
+    return WhenThen(condition)
+
+
+def select(df, *exprs):
+    """Evaluate one or more expressions against a DataFrame, returning a new DataFrame."""
+    from . import _openkl
+    from .dataframe import DataFrame
+
+    # Flatten list if passed as [expr1, expr2] or as expr1, expr2
+    expr_list = []
+    for e in exprs:
+        if isinstance(e, (list, tuple)):
+            expr_list.extend(e)
+        else:
+            expr_list.append(e)
+
+    cpp_exprs = [e.to_cpp_expr() if hasattr(e, "to_cpp_expr") else col(e).to_cpp_expr() for e in expr_list]
+    res_tbl = _openkl.table_select(df._tbl, cpp_exprs)
+    return DataFrame(res_tbl)
+
+
+def with_columns(df, *exprs):
+    """Evaluate expressions and append or replace columns in DataFrame."""
+    from . import _openkl
+    from .dataframe import DataFrame
+
+    expr_list = []
+    for e in exprs:
+        if isinstance(e, (list, tuple)):
+            expr_list.extend(e)
+        else:
+            expr_list.append(e)
+
+    cpp_exprs = [e.to_cpp_expr() if hasattr(e, "to_cpp_expr") else col(e).to_cpp_expr() for e in expr_list]
+    res_tbl = _openkl.table_with_columns(df._tbl, cpp_exprs)
+    return DataFrame(res_tbl)
+

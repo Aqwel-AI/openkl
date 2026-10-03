@@ -94,7 +94,10 @@ from .sql import (
 from .expr import (
     Expr,
     col,
-    lit
+    lit,
+    when,
+    select,
+    with_columns
 )
 
 from .lazy import (
@@ -570,6 +573,9 @@ __all__ = [
     "Expr",
     "col",
     "lit",
+    "when",
+    "select",
+    "with_columns",
     "scan_csv",
     "scan_parquet",
     "read_spill",
