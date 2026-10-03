@@ -482,6 +482,18 @@ from .reshape import (
     ReshapeAccessor,
 )
 
+# 43. Native Nested & Semi-Structured Columnar Engine (Phase 47)
+from .nested import (
+    ListColumn,
+    StructColumn,
+    ListAccessor,
+    StructAccessor,
+    parse_ndjson,
+    read_json,
+    read_ndjson,
+    unnest,
+)
+
 __version__ = "0.1.0"
 
 
@@ -821,6 +833,15 @@ __all__ = [
     "crosstab",
     "explode",
     "ReshapeAccessor",
+    # Native Nested & Semi-Structured Columnar Engine (Phase 47)
+    "ListColumn",
+    "StructColumn",
+    "ListAccessor",
+    "StructAccessor",
+    "parse_ndjson",
+    "read_json",
+    "read_ndjson",
+    "unnest",
 ]
 
 

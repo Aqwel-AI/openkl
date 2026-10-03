@@ -1275,6 +1275,50 @@ PYBIND11_MODULE(_openkl, m) {
         char delimiter = sep.empty() ? ',' : sep[0];
         return reshape::explode(table, column_name, delimiter);
     }, py::arg("table"), py::arg("column_name"), py::arg("delimiter") = ",");
+
+    // Phase 47: Native Nested & Semi-Structured Columnar Engine (openkl.nested)
+    py::class_<nested::ListColumn, std::shared_ptr<nested::ListColumn>>(m, "ListColumn")
+        .def(py::init<const std::string&, std::vector<uint32_t>, std::shared_ptr<Column>>(),
+             py::arg("name"), py::arg("offsets"), py::arg("values"))
+        .def_property("name", &nested::ListColumn::name, &nested::ListColumn::set_name)
+        .def_property_readonly("size", &nested::ListColumn::size)
+        .def_property_readonly("offsets", &nested::ListColumn::offsets)
+        .def_property_readonly("values", &nested::ListColumn::values)
+        .def_static("from_int64s", &nested::ListColumn::from_int64s, py::arg("name"), py::arg("data"))
+        .def_static("from_doubles", &nested::ListColumn::from_doubles, py::arg("name"), py::arg("data"))
+        .def_static("from_strings", &nested::ListColumn::from_strings, py::arg("name"), py::arg("data"))
+        .def("lengths", &nested::ListColumn::lengths)
+        .def("get", &nested::ListColumn::get, py::arg("index"))
+        .def("contains_int", &nested::ListColumn::contains_int, py::arg("target"))
+        .def("contains_double", &nested::ListColumn::contains_double, py::arg("target"))
+        .def("contains_string", &nested::ListColumn::contains_string, py::arg("target"))
+        .def("slice", &nested::ListColumn::slice, py::arg("offset"), py::arg("length"))
+        .def("sum", &nested::ListColumn::sum)
+        .def("mean", &nested::ListColumn::mean)
+        .def("min", &nested::ListColumn::min)
+        .def("max", &nested::ListColumn::max)
+        .def("get_as_strings", &nested::ListColumn::get_as_strings, py::arg("row"))
+        .def("__repr__", [](const nested::ListColumn& col) { return col.to_string(10); })
+        .def("__len__", &nested::ListColumn::size);
+
+    py::class_<nested::StructColumn, std::shared_ptr<nested::StructColumn>>(m, "StructColumn")
+        .def(py::init<const std::string&, std::vector<std::shared_ptr<Column>>>(),
+             py::arg("name"), py::arg("fields"))
+        .def_property("name", &nested::StructColumn::name, &nested::StructColumn::set_name)
+        .def_property_readonly("size", &nested::StructColumn::size)
+        .def_property_readonly("num_fields", &nested::StructColumn::num_fields)
+        .def_property_readonly("field_names", &nested::StructColumn::field_names)
+        .def("field", py::overload_cast<const std::string&>(&nested::StructColumn::field, py::const_), py::arg("field_name"))
+        .def("field_at", py::overload_cast<size_t>(&nested::StructColumn::field, py::const_), py::arg("idx"))
+        .def("has_field", &nested::StructColumn::has_field, py::arg("field_name"))
+        .def("unnest", &nested::StructColumn::unnest, py::arg("prefix") = "")
+        .def("__repr__", [](const nested::StructColumn& col) { return col.to_string(10); })
+        .def("__len__", &nested::StructColumn::size);
+
+    m.def("parse_ndjson", &nested::NestedEngine::parse_ndjson, py::arg("json_text"));
+    m.def("read_json_file", &nested::NestedEngine::read_json_file, py::arg("filepath"));
+    m.def("unnest_struct", &nested::NestedEngine::unnest_struct,
+          py::arg("table"), py::arg("struct_col"), py::arg("prefix") = "");
 }
 
 

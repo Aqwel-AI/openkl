@@ -42,3 +42,4 @@
 #include "rag_engine.hpp"
 #include "adbc_engine.hpp"
 #include "reshape.hpp"
+#include "nested.hpp"

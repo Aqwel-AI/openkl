@@ -4,7 +4,7 @@ This document serves as the master tracking board for **OpenKL** development, sh
 
 ---
 
-## 🏆 Current Status: 46 Completed Phases (100% Production Verified)
+## 🏆 Current Status: 47 Completed Phases (100% Production Verified)
 
 | Phase | Milestone | Focus Area | Status | Key Throughput / Verification |
 | :---: | :--- | :--- | :---: | :--- |
@@ -54,6 +54,7 @@ This document serves as the master tracking board for **OpenKL** development, sh
 | **44**| **Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing** | Dense Embeddings, BM25 Lexical, RRF & Relational Pushdown | ✅ | Inverted index BM25, Reciprocal Rank Fusion, weighted linear blend, `df.rag`, relational metadata pre/post-filter. |
 | **45**| **Zero-Copy Arrow Database Connectivity (ADBC)** | PostgreSQL, DuckDB, SQLite & Streaming Batches | ✅ | In-memory & SQLite ADBC driver manager, zero-copy RecordBatch streaming, `df.to_adbc`, `okl.read_adbc`. |
 | **46**| **High-Performance Data Reshaping & Pivoting Engine** | Pivot, Melt, Unpivot, Crosstab & Explode | ✅ | Wide-to-long unrolling, Polars `unpivot`, Pandas `pivot_table` aggregations, array string unnesting, `df.reshape`. |
+| **47**| **Native Nested & Semi-Structured Columnar Engine** | List[T], Struct, JSON Parsing & Unnesting | ✅ | Arrow-native contiguous nested child columns + uint32 offsets, SIMD NDJSON parser, `df.unnest`, `.list` & `.struct`. |
 
 
 
@@ -449,18 +450,18 @@ flowchart TD
 
 ---
 
-### 🧬 Phase 47: Native Nested & Semi-Structured Columnar Engine (`List`, `Struct`, `JSON`) (`openkl.nested`) (Next Up)
+### ✅ Phase 47: Native Nested & Semi-Structured Columnar Engine (`List`, `Struct`, `JSON`) (`openkl.nested`)
 * **Why It Replaces Pandas & Polars**:
   The #1 reason data engineers migrate from Pandas to Polars is Polars' first-class support for nested types (`List`, `Struct`, `Array`). In Pandas, lists and dicts are boxed as slow Python heap objects (`object` dtype). OpenKL introduces Arrow-native contiguous nested columnar layouts with zero-copy offsets.
 * **Key Deliverables**:
   - Native Arrow `ListColumn` (continuous value buffer + uint32 offset buffer) and `StructColumn` (ordered field columns).
-  - High-performance list expressions: `.list.lengths()`, `.list.get()`, `.list.contains()`, `.list.slice()`, `.list.sum()`, `.list.mean()`.
+  - High-performance list expressions: `.list.lengths()`, `.list.get()`, `.list.contains()`, `.list.slice()`, `.list.sum()`, `.list.mean()`, `.list.min()`, `.list.max()`.
   - Struct field extraction and unnesting: `df['user'].struct.field('email')` and `df.unnest('user')`.
   - Fast SIMD JSON parser reading newline-delimited JSON (`ndjson`) directly into native List/Struct columns without intermediate Python dicts.
 
 ---
 
-### ⚡ Phase 48: Polars-Parity Vectorized Expression Engine & Multi-Output Aggregations (`openkl.expr`)
+### ⚡ Phase 48: Polars-Parity Vectorized Expression Engine & Multi-Output Aggregations (`openkl.expr`) (Next Up)
 * **Why It Replaces Pandas & Polars**:
   Polars developers refuse to write Pandas syntax because Polars' expression DSL (`df.select([pl.col("a") * 2, pl.col("b").sum()])`) is vastly more concise, chainable, and automatically parallelizable. OpenKL provides a complete Polars-compatible expression DSL running on Apple Metal GPU and CPU SIMD.
 * **Key Deliverables**:

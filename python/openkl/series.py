@@ -123,6 +123,20 @@ class Series:
         from .codec import CodecAccessor
         return CodecAccessor(self)
 
+    @property
+    def list(self):
+        """Polars-parity nested List accessor (`s.list`)."""
+        from .nested import ListAccessor
+        return ListAccessor(self)
+
+    @property
+    def struct(self):
+        """Polars-parity Struct accessor (`s.struct`)."""
+        from .nested import StructAccessor
+        if hasattr(self, "_struct_col") and self._struct_col is not None:
+            return StructAccessor(self._struct_col)
+        raise AttributeError("Series is not a Struct column")
+
     def to_torch(self, device: str = "cpu"):
         """Zero-copy export into a PyTorch Tensor."""
         from .ml import to_torch

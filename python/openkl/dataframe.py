@@ -13,6 +13,8 @@ class DataFrame:
     """
     def __init__(self, data=None, columns=None, device="auto"):
         self._device = _parse_device(device)
+        self._struct_cols = {}
+        self._list_cols = {}
 
         if isinstance(data, _openkl.Table):
             self._tbl = data
@@ -28,10 +30,24 @@ class DataFrame:
             expected_len = None
             col_list = []
             for col_name, col_data in data.items():
-                if isinstance(col_data, Series):
+                if isinstance(col_data, _openkl.StructColumn):
+                    self._struct_cols[str(col_name)] = col_data
+                    str_vals = [f"{{{col_data.name}}}" for _ in range(col_data.size)]
+                    s = Series(str_vals, name=str(col_name), device=self._device)
+                    s._struct_col = col_data
+                elif isinstance(col_data, _openkl.ListColumn):
+                    self._list_cols[str(col_name)] = col_data
+                    str_vals = ["[" + ", ".join(col_data.get_as_strings(i)) + "]" for i in range(col_data.size)]
+                    s = Series(str_vals, name=str(col_name), device=self._device)
+                    s._list_col = col_data
+                elif isinstance(col_data, Series):
                     s = col_data
                     if s.name != str(col_name):
                         s.name = str(col_name)
+                    if hasattr(s, "_struct_col") and s._struct_col is not None:
+                        self._struct_cols[str(col_name)] = s._struct_col
+                    if hasattr(s, "_list_col") and s._list_col is not None:
+                        self._list_cols[str(col_name)] = s._list_col
                 else:
                     s = Series(col_data, name=str(col_name), device=self._device)
 
@@ -137,7 +153,14 @@ class DataFrame:
         # 2. Single column access: df['a']
         if isinstance(key, str):
             col = self._tbl.get_column(key)
-            return Series(col, name=key)
+            s = Series(col, name=key)
+            struct_cols = getattr(self, "_struct_cols", None)
+            if isinstance(struct_cols, dict) and key in struct_cols:
+                s._struct_col = struct_cols[key]
+            list_cols = getattr(self, "_list_cols", None)
+            if isinstance(list_cols, dict) and key in list_cols:
+                s._list_col = list_cols[key]
+            return s
 
         # 3. Multi-column projection: df[['a', 'b']]
         if isinstance(key, (list, tuple)):
@@ -571,6 +594,11 @@ class DataFrame:
         """Explode a delimited string or array column into multiple rows."""
         from .reshape import explode
         return explode(self, column=column, delimiter=delimiter)
+
+    def unnest(self, columns, prefix=""):
+        """Unnest one or more Struct columns into individual columns."""
+        from .nested import unnest
+        return unnest(self, columns=columns, prefix=prefix)
 
     def merge_into(self, source, on):
         """

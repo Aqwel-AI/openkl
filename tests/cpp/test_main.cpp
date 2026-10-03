@@ -3461,6 +3461,104 @@ int main() {
         std::cout << "[PASS] 52. High-Performance Data Reshaping, Pivoting & Unpivoting Engine (Phase 46 Parity)" << std::endl;
     }
 
+    // =========================================================================
+    // SECTION 53: Native Nested & Semi-Structured Columnar Engine (Phase 47)
+    // =========================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::nested;
+
+        // 53.1 Arrow ListColumn construction & vectorized expressions
+        std::vector<std::vector<int64_t>> list_data = {
+            {10, 20, 30},
+            {40, 50},
+            {60}
+        };
+
+        auto list_col = ListColumn::from_int64s("scores", list_data);
+        ASSERT_TRUE(list_col != nullptr, "ListColumn creation failed");
+        ASSERT_TRUE(list_col->size() == 3, "ListColumn size must be 3");
+
+        // Lengths
+        auto lens = list_col->lengths();
+        ASSERT_TRUE(lens != nullptr && lens->size() == 3, "Lengths column invalid");
+        const int64_t* len_data = lens->data<int64_t>();
+        ASSERT_TRUE(len_data[0] == 3 && len_data[1] == 2 && len_data[2] == 1, "List lengths mismatch");
+
+        // Element access (first and negative index)
+        auto firsts = list_col->get(0);
+        auto lasts = list_col->get(-1);
+        const int64_t* first_data = firsts->data<int64_t>();
+        const int64_t* last_data = lasts->data<int64_t>();
+        ASSERT_TRUE(first_data[0] == 10 && first_data[1] == 40 && first_data[2] == 60, "get(0) mismatch");
+        ASSERT_TRUE(last_data[0] == 30 && last_data[1] == 50 && last_data[2] == 60, "get(-1) mismatch");
+
+        // Membership test
+        auto contains_20 = list_col->contains_int(20);
+        const uint8_t* c20_data = contains_20->data<uint8_t>();
+        ASSERT_TRUE(c20_data[0] == 1 && c20_data[1] == 0 && c20_data[2] == 0, "contains_int mismatch");
+
+        // Numeric aggregations
+        auto sum_col = list_col->sum();
+        auto mean_col = list_col->mean();
+        const double* sum_data = sum_col->data<double>();
+        const double* mean_data = mean_col->data<double>();
+        ASSERT_TRUE(sum_data[0] == 60.0 && sum_data[1] == 90.0 && sum_data[2] == 60.0, "List sum mismatch");
+        ASSERT_TRUE(mean_data[0] == 20.0 && mean_data[1] == 45.0 && mean_data[2] == 60.0, "List mean mismatch");
+
+        // Slicing
+        auto sliced = list_col->slice(0, 2);
+        ASSERT_TRUE(sliced->size() == 3, "Sliced ListColumn size mismatch");
+        auto sliced_lens = sliced->lengths();
+        const int64_t* sl_lens = sliced_lens->data<int64_t>();
+        ASSERT_TRUE(sl_lens[0] == 2 && sl_lens[1] == 2 && sl_lens[2] == 1, "Sliced list lengths mismatch");
+
+        // 53.2 StructColumn & Unnesting
+        std::vector<std::string> names = {"Alice", "Bob", "Charlie"};
+        std::vector<int64_t> ages = {25, 30, 35};
+        auto name_col = Column::from_strings(names, DeviceType::CPU, "name");
+        auto age_col = Column::from_vector(ages, DeviceType::CPU, "age");
+
+        StructColumn user_struct("user", {name_col, age_col});
+        ASSERT_TRUE(user_struct.size() == 3, "StructColumn size must be 3");
+        ASSERT_TRUE(user_struct.num_fields() == 2, "StructColumn field count must be 2");
+        ASSERT_TRUE(user_struct.has_field("name") && user_struct.has_field("age"), "StructColumn missing field");
+
+        auto unnested_struct_tbl = user_struct.unnest("user");
+        ASSERT_TRUE(unnested_struct_tbl != nullptr, "Struct unnest returned null");
+        ASSERT_TRUE(unnested_struct_tbl->has_column("user_name"), "Unnested missing user_name");
+        ASSERT_TRUE(unnested_struct_tbl->has_column("user_age"), "Unnested missing user_age");
+
+        // 53.3 Fast JSON / NDJSON Parser
+        std::string ndjson = "{\"id\": 1, \"name\": \"Alice\", \"score\": 95.5, \"active\": true}\n"
+                             "{\"id\": 2, \"name\": \"Bob\", \"score\": 88.0, \"active\": false}\n";
+        auto parsed_tbl = NestedEngine::parse_ndjson(ndjson);
+        ASSERT_TRUE(parsed_tbl != nullptr, "parse_ndjson returned null");
+        ASSERT_TRUE(parsed_tbl->num_rows() == 2, "NDJSON row count must be 2");
+        ASSERT_TRUE(parsed_tbl->has_column("id") && parsed_tbl->has_column("name"), "NDJSON columns missing");
+        ASSERT_TRUE(parsed_tbl->has_column("score") && parsed_tbl->has_column("active"), "NDJSON columns missing");
+
+        auto id_parsed = parsed_tbl->get_column("id");
+        auto name_parsed = parsed_tbl->get_column("name");
+        ASSERT_TRUE(id_parsed->data<int64_t>()[0] == 1 && id_parsed->data<int64_t>()[1] == 2, "Parsed IDs mismatch");
+        ASSERT_TRUE(name_parsed->get_string(0) == "Alice" && name_parsed->get_string(1) == "Bob", "Parsed names mismatch");
+
+        // 53.4 Table unnest_struct
+        std::vector<std::string> depts = {"Eng", "Product", "Sales"};
+        auto base_tbl = Table::create({
+            Column::from_strings(depts, DeviceType::CPU, "department")
+        });
+
+        auto combined_tbl = NestedEngine::unnest_struct(*base_tbl, user_struct, "user");
+        ASSERT_TRUE(combined_tbl != nullptr, "unnest_struct returned null");
+        ASSERT_TRUE(combined_tbl->num_columns() == 3, "Combined unnested columns must be 3 (dept, user_name, user_age)");
+        ASSERT_TRUE(combined_tbl->has_column("department"), "Missing department col");
+        ASSERT_TRUE(combined_tbl->has_column("user_name"), "Missing user_name col");
+        ASSERT_TRUE(combined_tbl->has_column("user_age"), "Missing user_age col");
+
+        std::cout << "[PASS] 53. Native Nested & Semi-Structured Columnar Engine (Phase 47 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;
