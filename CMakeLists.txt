@@ -83,6 +83,7 @@ set(OPENKL_CORE_SOURCES
     src/core/reshape.cpp
     src/core/nested.cpp
     src/core/expr.cpp
+    src/core/resample.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

@@ -121,8 +121,11 @@ from .temporal import (
     to_datetime,
     merge_asof,
     DatetimeProperties,
-    Resampler,
     parse_duration_to_nanos
+)
+from .resample import (
+    Resampler,
+    TimeRolling
 )
 
 # 8. Load Core Partitioning Engine (no external deps)

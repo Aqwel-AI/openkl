@@ -44,3 +44,4 @@
 #include "reshape.hpp"
 #include "nested.hpp"
 #include "expr.hpp"
+#include "resample.hpp"

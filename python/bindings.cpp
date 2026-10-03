@@ -1383,6 +1383,33 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("table_with_columns", &expr::with_columns, py::arg("table"), py::arg("exprs"));
     m.def("table_group_by_agg", &expr::group_by_agg,
           py::arg("table"), py::arg("group_by_cols"), py::arg("agg_exprs"));
+
+    // Phase 49: Advanced Time-Series Resampling, Imputation & Trend Analytics (openkl.resample)
+    m.def("resample_ffill", &resample::ffill, py::arg("col"), py::arg("limit") = -1);
+    m.def("resample_bfill", &resample::bfill, py::arg("col"), py::arg("limit") = -1);
+    m.def("resample_interpolate", &resample::interpolate, py::arg("col"), py::arg("method") = "linear");
+
+    m.def("rolling_time_mean", &resample::rolling_time_mean,
+          py::arg("ts_col"), py::arg("val_col"), py::arg("window_ns"), py::arg("min_periods") = 1);
+    m.def("rolling_time_sum", &resample::rolling_time_sum,
+          py::arg("ts_col"), py::arg("val_col"), py::arg("window_ns"), py::arg("min_periods") = 1);
+    m.def("rolling_time_min", &resample::rolling_time_min,
+          py::arg("ts_col"), py::arg("val_col"), py::arg("window_ns"), py::arg("min_periods") = 1);
+    m.def("rolling_time_max", &resample::rolling_time_max,
+          py::arg("ts_col"), py::arg("val_col"), py::arg("window_ns"), py::arg("min_periods") = 1);
+    m.def("rolling_time_std", &resample::rolling_time_std,
+          py::arg("ts_col"), py::arg("val_col"), py::arg("window_ns"), py::arg("min_periods") = 1, py::arg("ddof") = 1);
+    m.def("rolling_time_var", &resample::rolling_time_var,
+          py::arg("ts_col"), py::arg("val_col"), py::arg("window_ns"), py::arg("min_periods") = 1, py::arg("ddof") = 1);
+    m.def("rolling_time_count", &resample::rolling_time_count,
+          py::arg("ts_col"), py::arg("val_col"), py::arg("window_ns"), py::arg("min_periods") = 1);
+
+    m.def("resample_ohlc", &resample::resample_ohlc,
+          py::arg("ts_col"), py::arg("val_col"), py::arg("rule_ns"),
+          py::arg("closed") = "left", py::arg("label") = "left");
+    m.def("resample_table", &resample::resample_table,
+          py::arg("table"), py::arg("ts_col_name"), py::arg("rule_ns"), py::arg("aggs"),
+          py::arg("closed") = "left", py::arg("label") = "left");
 }
 
 

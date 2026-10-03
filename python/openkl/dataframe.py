@@ -408,9 +408,49 @@ class DataFrame:
         """Compute numerical data ranks across columns."""
         return DataFrame({name: self[name].rank(method=method, ascending=ascending) for name in self.columns})
 
-    def rolling(self, window, min_periods=None):
-        """Provide rolling window calculations across DataFrame columns."""
+    def rolling(self, window, min_periods=None, on=None):
+        """Provide rolling window calculations across DataFrame columns or time duration window (e.g. '30s')."""
+        if isinstance(window, str):
+            from .resample import TimeRolling
+            return TimeRolling(self, window=window, on=on, min_periods=min_periods)
         return DataFrameRolling(self, window, min_periods)
+
+    def ffill(self, limit=None):
+        """Hardware-accelerated forward fill across all columns."""
+        res_dict = {}
+        for c in self.columns:
+            try:
+                res_dict[c] = self[c].ffill(limit=limit)
+            except Exception:
+                res_dict[c] = self[c]
+        return DataFrame(res_dict, device=self.device)
+
+    def bfill(self, limit=None):
+        """Hardware-accelerated backward fill across all columns."""
+        res_dict = {}
+        for c in self.columns:
+            try:
+                res_dict[c] = self[c].bfill(limit=limit)
+            except Exception:
+                res_dict[c] = self[c]
+        return DataFrame(res_dict, device=self.device)
+
+    def interpolate(self, method="linear"):
+        """Hardware-accelerated linear interpolation across numeric columns."""
+        res_dict = {}
+        for c in self.columns:
+            col = self[c]
+            if col._col.type() in (
+                _openkl.DataType.Float32, _openkl.DataType.Float64,
+                _openkl.DataType.Int32, _openkl.DataType.Int64
+            ):
+                try:
+                    res_dict[c] = col.interpolate(method=method)
+                except Exception:
+                    res_dict[c] = col
+            else:
+                res_dict[c] = col
+        return DataFrame(res_dict, device=self.device)
 
     # =========================================================================
     # Arithmetic Operator Overloads
@@ -727,14 +767,16 @@ class DataFrame:
         from .temporal import merge_asof
         return merge_asof(self, right, on=on, by=by, direction=direction, tolerance=tolerance, suffixes=suffixes)
 
-    def resample(self, rule, on=None):
+    def resample(self, rule, on=None, closed="left", label="left"):
         """
         Resample time-series data using bucketing and high-throughput GroupBy aggregations.
-        rule: frequency string (e.g. '1s', '5m', '1h', '1D')
+        rule: frequency string (e.g. '1s', '5min', '1h', '1D')
         on: timestamp column name (defaults to first timestamp column)
+        closed: 'left' or 'right'
+        label: 'left' or 'right'
         """
-        from .temporal import Resampler
-        return Resampler(self, rule=rule, on=on)
+        from .resample import Resampler
+        return Resampler(self, rule=rule, on=on, closed=closed, label=label)
 
     # =========================================================================
     # Partitioning & Distributed

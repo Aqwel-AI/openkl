@@ -3632,6 +3632,114 @@ int main() {
         std::cout << "[PASS] 54. Polars-Parity Vectorized Expression Engine & Aggregations (Phase 48 Parity)" << std::endl;
     }
 
+    // ==============================================================================
+    // 55. Advanced Time-Series Resampling, Imputation & Trend Analytics (Phase 49)
+    // ==============================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::resample;
+
+        // 55.1 Hardware-accelerated forward-fill and backward-fill
+        double nan = std::numeric_limits<double>::quiet_NaN();
+        std::vector<double> raw_vals = {10.0, nan, nan, 40.0, nan, 60.0};
+        auto raw_col = Column::from_vector<double>(raw_vals, DeviceType::CPU, "val");
+
+        auto ffilled = ffill(*raw_col);
+        const double* f_data = ffilled->data<double>();
+        ASSERT_TRUE(f_data[0] == 10.0 && f_data[1] == 10.0 && f_data[2] == 10.0, "ffill row 0-2 mismatch");
+        ASSERT_TRUE(f_data[3] == 40.0 && f_data[4] == 40.0 && f_data[5] == 60.0, "ffill row 3-5 mismatch");
+
+        auto bfilled = bfill(*raw_col);
+        const double* b_data = bfilled->data<double>();
+        ASSERT_TRUE(b_data[0] == 10.0 && b_data[1] == 40.0 && b_data[2] == 40.0, "bfill row 0-2 mismatch");
+        ASSERT_TRUE(b_data[3] == 40.0 && b_data[4] == 60.0 && b_data[5] == 60.0, "bfill row 3-5 mismatch");
+
+        // 55.2 Linear interpolation
+        std::vector<double> interp_raw = {0.0, nan, nan, 30.0, 40.0};
+        auto interp_col = Column::from_vector<double>(interp_raw, DeviceType::CPU, "val");
+        auto interpolated = interpolate(*interp_col, "linear");
+        const double* i_data = interpolated->data<double>();
+        ASSERT_FLOAT_NEAR(i_data[0], 0.0, 1e-4, "Interp 0 mismatch");
+        ASSERT_FLOAT_NEAR(i_data[1], 10.0, 1e-4, "Interp 1 mismatch");
+        ASSERT_FLOAT_NEAR(i_data[2], 20.0, 1e-4, "Interp 2 mismatch");
+        ASSERT_FLOAT_NEAR(i_data[3], 30.0, 1e-4, "Interp 3 mismatch");
+
+        // 55.3 Rolling time windows (duration-based sliding window)
+        // Timestamps in nanoseconds: 0s, 10s, 20s, 40s, 50s
+        int64_t s_to_ns = 1000000000LL;
+        std::vector<int64_t> ts_vec = {0 * s_to_ns, 10 * s_to_ns, 20 * s_to_ns, 40 * s_to_ns, 50 * s_to_ns};
+        std::vector<double> v_vec = {1.0, 2.0, 3.0, 4.0, 5.0};
+        auto ts_col = Column::from_vector<int64_t>(ts_vec, DeviceType::CPU, "ts");
+        auto val_col = Column::from_vector<double>(v_vec, DeviceType::CPU, "price");
+
+        // Window = 25 seconds:
+        // row 0: ts 0s -> [0s] -> mean 1.0
+        // row 1: ts 10s -> [0s, 10s] -> mean 1.5
+        // row 2: ts 20s -> [0s, 10s, 20s] -> mean 2.0
+        // row 3: ts 40s -> [20s is 20s ago <= 25s; wait: 40 - 20 = 20 < 25s, so [20s, 40s]] -> mean (3+4)/2 = 3.5
+        // row 4: ts 50s -> [40s, 50s] (50-20=30 >= 25, 20 dropped) -> mean (4+5)/2 = 4.5
+        int64_t win_25s = 25 * s_to_ns;
+        auto roll_mean = rolling_time_mean(*ts_col, *val_col, win_25s);
+        const double* rm_data = roll_mean->data<double>();
+        ASSERT_FLOAT_NEAR(rm_data[0], 1.0, 1e-4, "Time rolling mean row 0");
+        ASSERT_FLOAT_NEAR(rm_data[1], 1.5, 1e-4, "Time rolling mean row 1");
+        ASSERT_FLOAT_NEAR(rm_data[2], 2.0, 1e-4, "Time rolling mean row 2");
+        ASSERT_FLOAT_NEAR(rm_data[3], 3.5, 1e-4, "Time rolling mean row 3");
+        ASSERT_FLOAT_NEAR(rm_data[4], 4.5, 1e-4, "Time rolling mean row 4");
+
+        // 55.4 Financial OHLC Resampling (1-minute bucket = 60s)
+        int64_t min_to_ns = 60 * s_to_ns;
+        std::vector<int64_t> tick_ts = {
+            10 * s_to_ns, 25 * s_to_ns, 50 * s_to_ns, // Minute 0
+            70 * s_to_ns, 85 * s_to_ns, 110 * s_to_ns // Minute 1
+        };
+        std::vector<double> tick_prices = {
+            100.0, 105.0, 98.0, // Minute 0: open=100, high=105, low=98, close=98
+            99.0, 112.0, 108.0  // Minute 1: open=99, high=112, low=99, close=108
+        };
+        auto t_ts_col = Column::from_vector<int64_t>(tick_ts, DeviceType::CPU, "ts");
+        auto t_px_col = Column::from_vector<double>(tick_prices, DeviceType::CPU, "price");
+
+        auto ohlc_tbl = resample_ohlc(*t_ts_col, *t_px_col, min_to_ns);
+        ASSERT_TRUE(ohlc_tbl != nullptr, "resample_ohlc returned null");
+        ASSERT_TRUE(ohlc_tbl->num_rows() == 2, "OHLC should produce 2 candles");
+        ASSERT_TRUE(ohlc_tbl->has_column("open") && ohlc_tbl->has_column("high") &&
+                    ohlc_tbl->has_column("low") && ohlc_tbl->has_column("close"), "Missing OHLC columns");
+
+        const double* o_data = ohlc_tbl->get_column("open")->data<double>();
+        const double* h_data = ohlc_tbl->get_column("high")->data<double>();
+        const double* l_data = ohlc_tbl->get_column("low")->data<double>();
+        const double* c_data = ohlc_tbl->get_column("close")->data<double>();
+
+        ASSERT_FLOAT_NEAR(o_data[0], 100.0, 1e-4, "Bar 0 Open mismatch");
+        ASSERT_FLOAT_NEAR(h_data[0], 105.0, 1e-4, "Bar 0 High mismatch");
+        ASSERT_FLOAT_NEAR(l_data[0], 98.0, 1e-4, "Bar 0 Low mismatch");
+        ASSERT_FLOAT_NEAR(c_data[0], 98.0, 1e-4, "Bar 0 Close mismatch");
+
+        ASSERT_FLOAT_NEAR(o_data[1], 99.0, 1e-4, "Bar 1 Open mismatch");
+        ASSERT_FLOAT_NEAR(h_data[1], 112.0, 1e-4, "Bar 1 High mismatch");
+        ASSERT_FLOAT_NEAR(l_data[1], 99.0, 1e-4, "Bar 1 Low mismatch");
+        ASSERT_FLOAT_NEAR(c_data[1], 108.0, 1e-4, "Bar 1 Close mismatch");
+
+        // 55.5 General Multi-Column Resample Table
+        std::vector<double> volumes = {10.0, 20.0, 30.0, 40.0, 50.0, 60.0};
+        auto vol_col = Column::from_vector<double>(volumes, DeviceType::CPU, "volume");
+        auto market_tbl = Table::create({t_ts_col, t_px_col, vol_col});
+
+        auto resampled = resample_table(*market_tbl, "ts", min_to_ns, {
+            {"price", "mean"},
+            {"volume", "sum"}
+        });
+        ASSERT_TRUE(resampled->num_rows() == 2, "Resampled rows mismatch");
+        const double* px_mean = resampled->get_column("price_mean")->data<double>();
+        const double* vol_sum = resampled->get_column("volume_sum")->data<double>();
+        // Minute 0: price mean = (100+105+98)/3 = 101.0; vol sum = 10+20+30 = 60.0
+        ASSERT_FLOAT_NEAR(px_mean[0], 101.0, 1e-4, "Bar 0 Price mean mismatch");
+        ASSERT_FLOAT_NEAR(vol_sum[0], 60.0, 1e-4, "Bar 0 Volume sum mismatch");
+
+        std::cout << "[PASS] 55. Advanced Time-Series Resampling, Imputation & Trend Analytics (Phase 49 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

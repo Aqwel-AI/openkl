@@ -60,10 +60,17 @@ class Series:
                     data = np.asarray(data, dtype=np.float32)
                 else:
                     data = np.asarray(data)
-                    if data.dtype == np.float64:
+                    if dtype in ("int64", np.int64):
+                        data = data.astype(np.int64)
+                    elif dtype in ("float64", np.float64):
+                        data = data.astype(np.float64)
+                    elif data.dtype == np.float64:
                         data = data.astype(np.float32)
                     elif data.dtype == np.int64:
-                        data = data.astype(np.int32)
+                        if len(data) > 0 and (np.max(data) > 2147483647 or np.min(data) < -2147483648):
+                            data = data.astype(np.int64)
+                        else:
+                            data = data.astype(np.int32)
             elif data.ndim == 2 and data.dtype != np.float32:
                 data = data.astype(np.float32)
 
@@ -283,8 +290,11 @@ class Series:
         m = method_map.get(str(method).lower(), _openkl.RankMethod.Average)
         return Series(_openkl.rank(self._col, m, bool(ascending)), name=self.name, device=self.device)
 
-    def rolling(self, window, min_periods=None):
-        """Provide rolling window calculations over sliding observations."""
+    def rolling(self, window, min_periods=None, on=None):
+        """Provide rolling window calculations over sliding observations or duration string (e.g. '30s')."""
+        if isinstance(window, str):
+            from .resample import TimeRolling
+            return TimeRolling(self, window=window, on=on, min_periods=min_periods)
         return Rolling(self, window, min_periods)
 
     # =========================================================================
@@ -526,24 +536,45 @@ class Series:
     # Data Cleaning & Conversion (Pandas API Parity)
     # =========================================================================
 
+    def ffill(self, limit=None, inplace=False):
+        """Hardware-accelerated forward fill of missing/NaN values."""
+        lim = -1 if limit is None else int(limit)
+        res = Series(_openkl.resample_ffill(self._col, lim), name=self.name, device=self.device)
+        if inplace:
+            self._col = res._col
+            return None
+        return res
+
+    def bfill(self, limit=None, inplace=False):
+        """Hardware-accelerated backward fill of missing/NaN values."""
+        lim = -1 if limit is None else int(limit)
+        res = Series(_openkl.resample_bfill(self._col, lim), name=self.name, device=self.device)
+        if inplace:
+            self._col = res._col
+            return None
+        return res
+
+    def interpolate(self, method="linear", inplace=False):
+        """Hardware-accelerated linear interpolation across missing/NaN values."""
+        res = Series(_openkl.resample_interpolate(self._col, str(method)), name=self.name, device=self.device)
+        if inplace:
+            self._col = res._col
+            return None
+        return res
+
     def fillna(self, value=None, method=None, inplace=False):
         """Fill NA/NaN values using specified value or propagation method ('ffill', 'bfill')."""
+        if method == "ffill":
+            return self.ffill(inplace=inplace)
+        elif method == "bfill":
+            return self.bfill(inplace=inplace)
+
         arr = self.to_numpy().copy()
         if np.issubdtype(arr.dtype, np.floating):
             nan_mask = np.isnan(arr)
         else:
             nan_mask = np.isin(arr, [None, np.nan])
-        if method == "ffill":
-            for i in range(1, len(arr)):
-                if nan_mask[i]:
-                    arr[i] = arr[i - 1]
-                    nan_mask[i] = False
-        elif method == "bfill":
-            for i in range(len(arr) - 2, -1, -1):
-                if nan_mask[i]:
-                    arr[i] = arr[i + 1]
-                    nan_mask[i] = False
-        elif value is not None:
+        if value is not None:
             arr[nan_mask] = value
         res = Series(arr, name=self.name, device=self.device)
         if inplace:
