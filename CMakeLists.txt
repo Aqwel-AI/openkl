@@ -74,6 +74,12 @@ set(OPENKL_CORE_SOURCES
     src/core/cloud_storage.cpp
     src/core/codegen.cpp
     src/core/web_engine.cpp
+    src/core/consensus.cpp
+    src/core/h3_engine.cpp
+    src/core/codec.cpp
+    src/core/tuner.cpp
+    src/core/rag_engine.cpp
+    src/core/adbc_engine.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

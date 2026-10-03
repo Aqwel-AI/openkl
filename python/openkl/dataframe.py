@@ -542,6 +542,11 @@ class DataFrame:
         from .lakehouse import to_delta
         to_delta(self, table_uri, mode=mode, partition_by=partition_by, storage_options=storage_options)
 
+    def to_adbc(self, uri: str, table_name: str, mode: str = "create") -> int:
+        """Write DataFrame directly to an ADBC database destination table."""
+        from .adbc import to_adbc
+        return to_adbc(self, uri, table_name, mode=mode)
+
     def merge_into(self, source, on):
         """
         Create an ACID MergeBuilder to execute MERGE INTO (upsert) queries.
@@ -1056,6 +1061,42 @@ class DataFrame:
             theme=theme,
             include_charts=include_charts,
         )
+
+    @property
+    def consensus(self):
+        """Distributed Consensus & Multi-Master ACID Metadata Coordinator accessor."""
+        from .consensus import ConsensusAccessor
+        return ConsensusAccessor(self)
+
+    @property
+    def h3(self):
+        """Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing accessor."""
+        from .h3 import H3Accessor
+        return H3Accessor(self)
+
+    @property
+    def codec(self):
+        """Hardware-Accelerated Dynamic Codec & Compressed Execution accessor."""
+        from .codec import CodecAccessor
+        return CodecAccessor(self)
+
+    @property
+    def tuner(self):
+        """Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices accessor."""
+        from .tuner import TunerAccessor
+        return TunerAccessor(self)
+
+    @property
+    def rag(self):
+        """Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing accessor."""
+        from .rag import RAGAccessor
+        return RAGAccessor(self)
+
+    @property
+    def adbc(self):
+        """Zero-Copy Arrow Database Connectivity (ADBC) accessor."""
+        from .adbc import ADBCAccessor
+        return ADBCAccessor(self)
 
 def _parse_agg_type(name):
     name = str(name).lower()

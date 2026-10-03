@@ -378,6 +378,99 @@ from .web import (
     create_web_session,
 )
 
+# 36. Distributed Consensus & Multi-Master ACID Metadata Coordinator (Phase 40)
+from .consensus import (
+    RaftRole,
+    TxStatus,
+    LogEntry,
+    TableMetadataRecord,
+    CatalogStateMachine,
+    TwoPhaseCommitTx,
+    TwoPhaseCommitCoordinator,
+    RaftNode,
+    RaftCluster,
+    ConsensusCoordinator,
+    ConsensusAccessor,
+    create_cluster,
+)
+
+# 37. Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing (Phase 41)
+from .h3 import (
+    geo_to_h3,
+    h3_to_geo,
+    is_valid_h3,
+    get_resolution,
+    get_base_cell,
+    h3_to_string,
+    string_to_h3,
+    h3_to_parent,
+    h3_to_children,
+    k_ring,
+    h3_distance,
+    geo_to_s2,
+    s2_to_geo,
+    s2_parent,
+    H3ColumnOps,
+    H3Accessor,
+)
+
+# 38. Hardware-Accelerated Dynamic Codec & Compressed Execution (Phase 42)
+from .codec import (
+    CompressionType,
+    compression_type_to_string,
+    string_to_compression_type,
+    CompressedColumn,
+    CompressedTable,
+    DynamicCodecEngine,
+    CodecAccessor,
+    compress as compress_codec,
+)
+
+# 39. Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices (Phase 43)
+from .tuner import (
+    IndexType,
+    index_type_to_string,
+    string_to_index_type,
+    ColumnAccessStats,
+    IndexRecommendation,
+    QueryTelemetryCollector,
+    BaseSecondaryIndex,
+    ZonemapIndex,
+    BitmapIndex,
+    BTreeIndex,
+    WorkloadAutoTuner,
+    SelfDrivingTable,
+    TunerAccessor,
+    global_telemetry,
+)
+
+# 40. Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing (Phase 44)
+from .rag import (
+    HybridFusionMode,
+    BM25Config,
+    HybridSearchConfig,
+    RAGSearchResult,
+    BM25Index,
+    HybridRAGIndex,
+    fuse_rrf,
+    fuse_linear,
+    bm25,
+    RAGAccessor,
+)
+
+# 41. Zero-Copy Arrow Database Connectivity (ADBC) (Phase 45)
+from .adbc import (
+    AdbcDriverType,
+    AdbcIngestMode,
+    AdbcTableStats,
+    AdbcRecordBatchReader,
+    AdbcConnection,
+    connect as connect_adbc,
+    read_adbc,
+    to_adbc,
+    ADBCAccessor,
+)
+
 __version__ = "0.1.0"
 
 
@@ -634,6 +727,81 @@ __all__ = [
     "WebLakehouseSession",
     "WebAccessor",
     "create_web_session",
+    # Distributed Consensus & Multi-Master ACID Metadata Coordinator (Phase 40)
+    "RaftRole",
+    "TxStatus",
+    "LogEntry",
+    "TableMetadataRecord",
+    "CatalogStateMachine",
+    "TwoPhaseCommitTx",
+    "TwoPhaseCommitCoordinator",
+    "RaftNode",
+    "RaftCluster",
+    "ConsensusCoordinator",
+    "ConsensusAccessor",
+    "create_cluster",
+    # Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing (Phase 41)
+    "geo_to_h3",
+    "h3_to_geo",
+    "is_valid_h3",
+    "get_resolution",
+    "get_base_cell",
+    "h3_to_string",
+    "string_to_h3",
+    "h3_to_parent",
+    "h3_to_children",
+    "k_ring",
+    "h3_distance",
+    "geo_to_s2",
+    "s2_to_geo",
+    "s2_parent",
+    "H3ColumnOps",
+    "H3Accessor",
+    # Hardware-Accelerated Dynamic Codec & Compressed Execution (Phase 42)
+    "CompressionType",
+    "compression_type_to_string",
+    "string_to_compression_type",
+    "CompressedColumn",
+    "CompressedTable",
+    "DynamicCodecEngine",
+    "CodecAccessor",
+    "compress_codec",
+    # Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices (Phase 43)
+    "IndexType",
+    "index_type_to_string",
+    "string_to_index_type",
+    "ColumnAccessStats",
+    "IndexRecommendation",
+    "QueryTelemetryCollector",
+    "BaseSecondaryIndex",
+    "ZonemapIndex",
+    "BitmapIndex",
+    "BTreeIndex",
+    "WorkloadAutoTuner",
+    "SelfDrivingTable",
+    "TunerAccessor",
+    "global_telemetry",
+    # Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing (Phase 44)
+    "HybridFusionMode",
+    "BM25Config",
+    "HybridSearchConfig",
+    "RAGSearchResult",
+    "BM25Index",
+    "HybridRAGIndex",
+    "fuse_rrf",
+    "fuse_linear",
+    "bm25",
+    "RAGAccessor",
+    # Zero-Copy Arrow Database Connectivity (ADBC) (Phase 45)
+    "AdbcDriverType",
+    "AdbcIngestMode",
+    "AdbcTableStats",
+    "AdbcRecordBatchReader",
+    "AdbcConnection",
+    "connect_adbc",
+    "read_adbc",
+    "to_adbc",
+    "ADBCAccessor",
 ]
 
 

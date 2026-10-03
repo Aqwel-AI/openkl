@@ -111,6 +111,18 @@ class Series:
         from .geo import GeoAccessor
         return GeoAccessor(self)
 
+    @property
+    def h3(self):
+        """Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing accessor."""
+        from .h3 import H3Accessor
+        return H3Accessor(self)
+
+    @property
+    def codec(self):
+        """Hardware-Accelerated Dynamic Codec & Compressed Execution accessor."""
+        from .codec import CodecAccessor
+        return CodecAccessor(self)
+
     def to_torch(self, device: str = "cpu"):
         """Zero-copy export into a PyTorch Tensor."""
         from .ml import to_torch

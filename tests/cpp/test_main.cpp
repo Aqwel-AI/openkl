@@ -2839,11 +2839,554 @@ int main() {
         std::cout << "[PASS] 45. Zero-Copy WebGPU & WebAssembly (Wasm 2.0 / SIMD128) Browser Lakehouse Engine (Phase 39 Parity)" << std::endl;
     }
 
+    // =========================================================================
+    // SECTION 46: Distributed Consensus & Multi-Master ACID Metadata Coordinator (Phase 40)
+    // =========================================================================
+    {
+        using namespace openkl::consensus;
+
+        // 46.1 Cluster Initialization and Leader Election
+        RaftCluster cluster(3);
+        auto ids = cluster.node_ids();
+        ASSERT_TRUE(ids.size() == 3, "Cluster must have 3 nodes");
+
+        cluster.elect_leader("node-1");
+        std::string leader = cluster.leader_id();
+        ASSERT_TRUE(leader == "node-1", "node-1 must be elected leader");
+
+        auto lnode = cluster.get_node(leader);
+        ASSERT_TRUE(lnode != nullptr, "Leader node must exist");
+        ASSERT_TRUE(lnode->role() == RaftRole::Leader, "Leader role mismatch");
+        ASSERT_TRUE(lnode->current_term() >= 1, "Leader term must be >= 1");
+
+        // 46.2 Raft Log Replication & State Machine Application
+        bool prop_ok = cluster.propose("CREATE_TABLE:lineitem", "l_orderkey:int64,l_extendedprice:float32,l_discount:float32");
+        ASSERT_TRUE(prop_ok, "Raft propose must succeed on leader");
+
+        // Verify leader state machine
+        auto l_sm = lnode->state_machine();
+        ASSERT_TRUE(l_sm->has_table("lineitem"), "Leader state machine must contain lineitem table");
+        auto tbl_meta = l_sm->get_table("lineitem");
+        ASSERT_TRUE(tbl_meta.name == "lineitem", "Table metadata name mismatch");
+        ASSERT_TRUE(tbl_meta.column_names.size() == 3, "Table column count mismatch");
+        ASSERT_TRUE(tbl_meta.column_names[0] == "l_orderkey", "First column name mismatch");
+
+        // Verify follower state machine replication
+        auto fnode = cluster.get_node("node-2");
+        ASSERT_TRUE(fnode != nullptr, "Follower node-2 must exist");
+        ASSERT_TRUE(fnode->state_machine()->has_table("lineitem"), "Follower node-2 must have replicated lineitem table");
+
+        // 46.3 Distributed 2-Phase Commit (2PC)
+        bool tpc_ok = cluster.commit_distributed_transaction(
+            "tx_metadata_001",
+            {"node-1", "node-2", "node-3"},
+            "orders",
+            {"o_orderkey", "o_custkey", "o_totalprice"},
+            {"int64", "int64", "float32"}
+        );
+        ASSERT_TRUE(tpc_ok, "Distributed 2PC transaction must commit successfully");
+        ASSERT_TRUE(l_sm->has_table("orders"), "Leader state machine must contain committed orders table");
+        ASSERT_TRUE(cluster.get_node("node-3")->state_machine()->has_table("orders"),
+                    "node-3 must have committed orders table");
+
+        // 46.4 Fault Tolerance: Network Partition and Quorum Recovery
+        cluster.partition_node("node-3");
+        ASSERT_TRUE(cluster.is_partitioned("node-3"), "node-3 must be marked partitioned");
+
+        // Majority quorum (node-1, node-2 = 2/3) can still commit new tables
+        bool part_prop = cluster.propose("CREATE_TABLE:customer", "c_custkey:int64,c_name:string,c_acctbal:float32");
+        ASSERT_TRUE(part_prop, "Majority quorum must succeed despite isolated node-3");
+        ASSERT_TRUE(l_sm->has_table("customer"), "Leader must commit customer table during partition");
+        ASSERT_TRUE(fnode->state_machine()->has_table("customer"), "Follower node-2 must commit customer table");
+        ASSERT_TRUE(!cluster.get_node("node-3")->state_machine()->has_table("customer"),
+                    "Isolated node-3 must not see customer table before healing");
+
+        // Heal partition and sync cluster
+        cluster.heal_node("node-3");
+        ASSERT_TRUE(!cluster.is_partitioned("node-3"), "node-3 must be healed");
+        ASSERT_TRUE(cluster.get_node("node-3")->state_machine()->has_table("customer"),
+                    "Healed node-3 must catch up and apply customer table");
+
+        std::cout << "[PASS] 46. Distributed Consensus & Multi-Master ACID Metadata Coordinator (Phase 40 Parity)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 47: Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing (Phase 41)
+    // =========================================================================
+    {
+        using namespace openkl::h3;
+
+        // 47.1 Coordinate to H3 Hexagonal Cell Encoding
+        double sf_lat = 37.7749;
+        double sf_lon = -122.4194;
+        uint64_t sf_h3_res8 = geo_to_h3(sf_lat, sf_lon, 8);
+
+        ASSERT_TRUE(is_valid_h3(sf_h3_res8), "H3 index must be valid");
+        ASSERT_TRUE(get_resolution(sf_h3_res8) == 8, "H3 resolution must be 8");
+
+        std::string h3_str = h3_to_string(sf_h3_res8);
+        ASSERT_TRUE(h3_str.length() == 16, "H3 string must be 16 hex chars");
+        ASSERT_TRUE(string_to_h3(h3_str) == sf_h3_res8, "H3 string roundtrip mismatch");
+
+        auto sf_center = h3_to_geo(sf_h3_res8);
+        ASSERT_FLOAT_NEAR(sf_center.first, sf_lat, 0.05, "H3 center latitude mismatch");
+        ASSERT_FLOAT_NEAR(sf_center.second, sf_lon, 0.05, "H3 center longitude mismatch");
+
+        // 47.2 Hierarchical Parent & Child Navigation
+        uint64_t parent_res6 = h3_to_parent(sf_h3_res8, 6);
+        ASSERT_TRUE(is_valid_h3(parent_res6), "Parent H3 index must be valid");
+        ASSERT_TRUE(get_resolution(parent_res6) == 6, "Parent resolution must be 6");
+
+        auto children_res9 = h3_to_children(sf_h3_res8, 9);
+        ASSERT_TRUE(children_res9.size() == 7, "Aperture 7 child count must be 7");
+        for (uint64_t child : children_res9) {
+            ASSERT_TRUE(is_valid_h3(child), "Child H3 index must be valid");
+            ASSERT_TRUE(get_resolution(child) == 9, "Child resolution must be 9");
+        }
+
+        // 47.3 Hexagonal K-Ring Neighbor Lookups & Grid Distance
+        auto disk_k1 = k_ring(sf_h3_res8, 1);
+        ASSERT_TRUE(disk_k1.size() == 7, "k_ring(r=1) must contain 7 hexagonal cells (1 center + 6 neighbors)");
+        ASSERT_TRUE(disk_k1[0] == sf_h3_res8, "First element of k_ring must be origin");
+
+        auto disk_k2 = k_ring(sf_h3_res8, 2);
+        ASSERT_TRUE(disk_k2.size() >= 19, "k_ring(r=2) must contain at least 19 hexagonal cells");
+
+        int dist_self = h3_distance(sf_h3_res8, sf_h3_res8);
+        ASSERT_TRUE(dist_self == 0, "Distance to self must be 0");
+        int dist_neighbor = h3_distance(sf_h3_res8, disk_k1[1]);
+        ASSERT_TRUE(dist_neighbor == 1, "Distance to direct neighbor must be 1");
+
+        // 47.4 Google S2 Spherical Cell Representation
+        uint64_t sf_s2_lvl13 = geo_to_s2(sf_lat, sf_lon, 13);
+        ASSERT_TRUE(sf_s2_lvl13 != 0, "S2 cell ID must not be zero");
+        uint64_t sf_s2_parent = s2_parent(sf_s2_lvl13, 10);
+        ASSERT_TRUE(sf_s2_parent != 0, "S2 parent ID must not be zero");
+
+        // 47.5 High-Throughput Columnar Operations & Spatial Binning Aggregation
+        const size_t N_PTS = 1000;
+        std::vector<float> lats(N_PTS);
+        std::vector<float> lons(N_PTS);
+        std::vector<float> trip_fares(N_PTS);
+
+        for (size_t i = 0; i < N_PTS; ++i) {
+            lats[i] = 37.70f + static_cast<float>(i % 20) * 0.01f;
+            lons[i] = -122.45f + static_cast<float>(i % 20) * 0.01f;
+            trip_fares[i] = 10.0f + static_cast<float>(i);
+        }
+
+        auto c_lat = openkl::Column::from_vector(lats, openkl::DeviceType::CPU, "pickup_lat");
+        auto c_lon = openkl::Column::from_vector(lons, openkl::DeviceType::CPU, "pickup_lon");
+        auto c_fare = openkl::Column::from_vector(trip_fares, openkl::DeviceType::CPU, "fare");
+
+        // Vectorized geo_to_h3
+        auto c_h3 = H3ColumnOps::geo_to_h3(*c_lat, *c_lon, 8);
+        ASSERT_TRUE(c_h3->size() == N_PTS, "H3 column size mismatch");
+        ASSERT_TRUE(c_h3->type() == openkl::DataType::Int64, "H3 column type must be Int64");
+
+        // Vectorized h3_to_parent
+        auto c_h3_parent = H3ColumnOps::h3_to_parent(*c_h3, 6);
+        ASSERT_TRUE(c_h3_parent->size() == N_PTS, "H3 parent column size mismatch");
+
+        // Spatial Binning & Aggregation
+        auto taxi_tbl = openkl::Table::create({c_lat, c_lon, c_fare});
+        auto agg_tbl = H3ColumnOps::spatial_bin_aggregate(*taxi_tbl, "pickup_lat", "pickup_lon", 8, "fare", "sum");
+        ASSERT_TRUE(agg_tbl != nullptr, "Aggregated spatial table must not be null");
+        ASSERT_TRUE(agg_tbl->has_column("h3_index"), "Aggregated table missing h3_index column");
+        ASSERT_TRUE(agg_tbl->has_column("fare_sum"), "Aggregated table missing fare_sum column");
+        ASSERT_TRUE(agg_tbl->num_rows() > 0 && agg_tbl->num_rows() <= 20, "Spatial bin cluster count mismatch");
+
+        std::cout << "[PASS] 47. Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing (Phase 41 Parity)" << std::endl;
+    }
+
+    // =========================================================================
+    // 48. Hardware-Accelerated Dynamic Codec & Compressed Execution (Phase 42)
+    // =========================================================================
+    {
+        using namespace openkl::codec;
+
+        // 48.1 Bit-Packing Compression & Decompression
+        const size_t N_BP = 2000;
+        std::vector<int64_t> raw_bp(N_BP);
+        for (size_t i = 0; i < N_BP; ++i) {
+            raw_bp[i] = static_cast<int64_t>(i % 32); // Max 31 -> 5 bits
+        }
+        auto col_bp = openkl::Column::from_vector(raw_bp, openkl::DeviceType::CPU, "bp_col");
+        auto comp_bp = DynamicCodecEngine::compress(*col_bp, CompressionType::BitPacking);
+
+        ASSERT_TRUE(comp_bp != nullptr, "Compressed column must not be null");
+        ASSERT_TRUE(comp_bp->type() == CompressionType::BitPacking, "Codec must be BitPacking");
+        ASSERT_TRUE(comp_bp->bit_width == 5, "Bit width must be 5 for values <= 31");
+        ASSERT_TRUE(comp_bp->compression_ratio() > 10.0, "Bit-packing compression ratio must exceed 10x");
+
+        auto decomp_bp = comp_bp->decompress();
+        ASSERT_TRUE(decomp_bp->size() == N_BP, "Decompressed length mismatch");
+        const int64_t* decomp_bp_ptr = reinterpret_cast<const int64_t*>(decomp_bp->buffer()->data());
+        for (size_t i = 0; i < N_BP; ++i) {
+            ASSERT_TRUE(decomp_bp_ptr[i] == raw_bp[i], "BitPacking roundtrip mismatch");
+        }
+
+        // 48.2 Frame-Of-Reference (FOR) & Compute-Over-Compressed Data
+        const size_t N_FOR = 5000;
+        const int64_t FOR_BASE = 50000000;
+        std::vector<int64_t> raw_for(N_FOR);
+        double expected_sum = 0.0;
+        int64_t expected_min = std::numeric_limits<int64_t>::max();
+        int64_t expected_max = std::numeric_limits<int64_t>::lowest();
+
+        for (size_t i = 0; i < N_FOR; ++i) {
+            int64_t delta = static_cast<int64_t>(i % 16); // 4 bits
+            raw_for[i] = FOR_BASE + delta;
+            expected_sum += static_cast<double>(raw_for[i]);
+            if (raw_for[i] < expected_min) expected_min = raw_for[i];
+            if (raw_for[i] > expected_max) expected_max = raw_for[i];
+        }
+
+        auto col_for = openkl::Column::from_vector(raw_for, openkl::DeviceType::CPU, "for_col");
+        auto comp_for = DynamicCodecEngine::compress(*col_for, CompressionType::FOR);
+
+        ASSERT_TRUE(comp_for->type() == CompressionType::FOR, "Codec must be FOR");
+        ASSERT_TRUE(comp_for->base_value == FOR_BASE, "FOR base value mismatch");
+        ASSERT_TRUE(comp_for->bit_width == 4, "FOR bit width must be 4");
+        ASSERT_TRUE(comp_for->compression_ratio() > 12.0, "FOR compression ratio must exceed 12x");
+
+        // Direct compute-over-compressed-data (without decompressing into RAM!)
+        double direct_sum = comp_for->sum();
+        ASSERT_FLOAT_NEAR(direct_sum, expected_sum, 1e-3, "Direct compressed sum mismatch");
+
+        double direct_min = comp_for->min();
+        ASSERT_TRUE(static_cast<int64_t>(direct_min) == expected_min, "Direct compressed min mismatch");
+
+        double direct_max = comp_for->max();
+        ASSERT_TRUE(static_cast<int64_t>(direct_max) == expected_max, "Direct compressed max mismatch");
+
+        double direct_mean = comp_for->mean();
+        ASSERT_FLOAT_NEAR(direct_mean, (expected_sum / N_FOR), 1e-3, "Direct compressed mean mismatch");
+
+        // Direct predicate filter on compressed payload
+        auto filtered_indices = comp_for->filter(">", FOR_BASE + 10);
+        size_t expected_filter_count = 0;
+        for (size_t i = 0; i < N_FOR; ++i) {
+            if (raw_for[i] > FOR_BASE + 10) expected_filter_count++;
+        }
+        ASSERT_TRUE(filtered_indices.size() == expected_filter_count, "Direct compressed filter count mismatch");
+
+        // 48.3 Delta-of-Delta for Monotonic Timestamps
+        const size_t N_TS = 1000;
+        std::vector<int64_t> timestamps(N_TS);
+        timestamps[0] = 1700000000000LL;
+        for (size_t i = 1; i < N_TS; ++i) {
+            timestamps[i] = timestamps[i - 1] + 1000LL; // Constant 1s deltas -> Delta-of-Delta = 0
+        }
+        auto col_ts = openkl::Column::from_vector(timestamps, openkl::DeviceType::CPU, "ts");
+        auto rec_codec = DynamicCodecEngine::recommend_codec(*col_ts);
+        ASSERT_TRUE(rec_codec == CompressionType::DeltaOfDelta, "Recommendation for regular timestamps must be DeltaOfDelta");
+
+        auto comp_ts = DynamicCodecEngine::compress(*col_ts, CompressionType::DeltaOfDelta);
+        ASSERT_TRUE(comp_ts->type() == CompressionType::DeltaOfDelta, "Type must be DeltaOfDelta");
+        auto decomp_ts = comp_ts->decompress();
+        const int64_t* decomp_ts_ptr = reinterpret_cast<const int64_t*>(decomp_ts->buffer()->data());
+        for (size_t i = 0; i < N_TS; ++i) {
+            ASSERT_TRUE(decomp_ts_ptr[i] == timestamps[i], "DeltaOfDelta roundtrip mismatch");
+        }
+
+        // 48.4 Dictionary Encoding
+        std::vector<std::string> cats = {"alpha", "beta", "gamma", "delta"};
+        std::vector<std::string> raw_strings(1200);
+        for (size_t i = 0; i < 1200; ++i) {
+            raw_strings[i] = cats[i % cats.size()];
+        }
+        auto col_str = openkl::Column::from_strings(raw_strings, openkl::DeviceType::CPU, "category");
+        auto comp_str = DynamicCodecEngine::compress(*col_str, CompressionType::Dictionary);
+        ASSERT_TRUE(comp_str->type() == CompressionType::Dictionary, "String codec must be Dictionary");
+        ASSERT_TRUE(comp_str->dictionary_str.size() == 4, "Dictionary distinct entries must be 4");
+
+        auto decomp_str = comp_str->decompress();
+        ASSERT_TRUE(decomp_str->size() == 1200, "Decompressed string column size mismatch");
+
+        // 48.5 Full Table Compression
+        std::vector<int64_t> raw_bp_1k(raw_bp.begin(), raw_bp.begin() + 1000);
+        std::vector<int64_t> raw_for_1k(raw_for.begin(), raw_for.begin() + 1000);
+        auto col_bp_1k = openkl::Column::from_vector(raw_bp_1k, openkl::DeviceType::CPU, "c_bp");
+        auto col_for_1k = openkl::Column::from_vector(raw_for_1k, openkl::DeviceType::CPU, "c_for");
+
+        auto raw_tbl = openkl::Table::create({col_bp_1k, col_for_1k, col_ts});
+        auto comp_tbl = DynamicCodecEngine::compress_table(*raw_tbl, CompressionType::Auto);
+        ASSERT_TRUE(comp_tbl->num_columns() == 3, "Compressed table must contain 3 columns");
+        ASSERT_TRUE(comp_tbl->num_rows() == 1000, "Compressed table row count mismatch");
+        ASSERT_TRUE(comp_tbl->compression_ratio() > 5.0, "Overall table compression ratio must exceed 5x");
+
+        auto decomp_tbl = comp_tbl->decompress();
+        ASSERT_TRUE(decomp_tbl->num_columns() == 3, "Decompressed table column count mismatch");
+        ASSERT_TRUE(decomp_tbl->num_rows() == 1000, "Decompressed table row count mismatch");
+
+        std::cout << "[PASS] 48. Hardware-Accelerated Dynamic Codec & Compressed Execution (Phase 42 Parity)" << std::endl;
+    }
+
+    // =========================================================================
+    // 49. Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices (Phase 43)
+    // =========================================================================
+    {
+        using namespace openkl::tuner;
+
+        // 49.1 Query Telemetry Collection
+        auto& collector = QueryTelemetryCollector::instance();
+        collector.reset();
+
+        collector.record_scan("orders", "price", 10000, 1.2);
+        collector.record_filter("orders", "price", ">", 0.05, 0.8);
+        collector.record_filter("orders", "price", ">", 0.03, 0.6);
+        collector.record_sort("orders", "price", 2.5);
+
+        auto stats_price = collector.get_stats("orders", "price");
+        ASSERT_TRUE(stats_price.scan_count == 1, "Scan count must be 1");
+        ASSERT_TRUE(stats_price.filter_count == 2, "Filter count must be 2");
+        ASSERT_TRUE(stats_price.sort_count == 1, "Sort count must be 1");
+        ASSERT_FLOAT_NEAR(stats_price.average_selectivity(), 0.04, 1e-4, "Average selectivity mismatch");
+
+        // 49.2 Block-Pruning Zonemap Index
+        const size_t N_ZONE = 5000;
+        std::vector<int64_t> zone_vals(N_ZONE);
+        for (size_t i = 0; i < N_ZONE; ++i) {
+            zone_vals[i] = static_cast<int64_t>(i); // Clustered monotonic series
+        }
+        auto col_zone = openkl::Column::from_vector(zone_vals, openkl::DeviceType::CPU, "order_id");
+        ZonemapIndex zonemap(*col_zone, 1024);
+
+        ASSERT_TRUE(zonemap.blocks_count() == 5, "Zonemap block count must be 5 (5000 / 1024)");
+        size_t pruned = zonemap.pruned_blocks_count(">", 4500);
+        ASSERT_TRUE(pruned >= 4, "Zonemap must prune at least 4 out of 5 blocks for val > 4500");
+
+        auto zone_matches = zonemap.lookup(">", 4500);
+        ASSERT_TRUE(zone_matches.size() == 499, "Matching row count for val > 4500 must be 499");
+        ASSERT_TRUE(zone_matches[0] == 4501, "First matching row index must be 4501");
+
+        // 49.3 Vectorized Bitmap Index
+        const size_t N_BM = 5000;
+        std::vector<int64_t> bm_vals(N_BM);
+        for (size_t i = 0; i < N_BM; ++i) {
+            bm_vals[i] = static_cast<int64_t>(i % 4); // 4 distinct categories (0, 1, 2, 3)
+        }
+        auto col_bm = openkl::Column::from_vector(bm_vals, openkl::DeviceType::CPU, "status_code");
+        BitmapIndex bitmap(*col_bm);
+
+        ASSERT_TRUE(bitmap.distinct_cardinality() == 4, "Bitmap distinct cardinality must be 4");
+        auto bm_matches = bitmap.lookup("==", 2);
+        ASSERT_TRUE(bm_matches.size() == 1250, "Bitmap lookup for code 2 must yield exactly 1250 rows");
+
+        // 49.4 Binary Search BTree Index
+        const size_t N_BT = 5000;
+        std::vector<int64_t> bt_vals(N_BT);
+        for (size_t i = 0; i < N_BT; ++i) {
+            bt_vals[i] = static_cast<int64_t>((i * 17) % 5000); // High-cardinality pseudo-random keys
+        }
+        auto col_bt = openkl::Column::from_vector(bt_vals, openkl::DeviceType::CPU, "user_id");
+        BTreeIndex btree(*col_bt);
+
+        auto bt_matches = btree.lookup("<", 50);
+        size_t expected_bt_count = 0;
+        for (size_t i = 0; i < N_BT; ++i) {
+            if (bt_vals[i] < 50) expected_bt_count++;
+        }
+        ASSERT_TRUE(bt_matches.size() == expected_bt_count, "BTree range match count mismatch");
+
+        // 49.5 Workload Auto-Tuner & Self-Driving Table
+        auto demo_tbl = openkl::Table::create({col_zone, col_bm, col_bt});
+        auto recs = WorkloadAutoTuner::recommend_indices(*demo_tbl, 0.1, "orders");
+        ASSERT_TRUE(!recs.empty(), "Auto-tuner must generate index recommendations");
+
+        SelfDrivingTable sdt(demo_tbl, "orders");
+        size_t built = sdt.auto_tune(0.1);
+        ASSERT_TRUE(built > 0, "Self-driving table must autonomously build recommended indices");
+        ASSERT_TRUE(!sdt.indexed_columns().empty(), "Self-driving table must have indexed columns");
+
+        auto filtered_tbl = sdt.indexed_filter("order_id", ">", 4500);
+        ASSERT_TRUE(filtered_tbl->num_rows() == 499, "Self-driving indexed filter row count mismatch");
+        ASSERT_TRUE(filtered_tbl->num_columns() == 3, "Filtered table column count mismatch");
+
+        std::cout << "[PASS] 49. Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices (Phase 43 Parity)" << std::endl;
+    }
+
+    // --------------------------------------------------------------------------
+    // 50. Phase 44: Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing (openkl.rag)
+    // --------------------------------------------------------------------------
+    {
+        using namespace openkl;
+        using namespace openkl::rag;
+
+        // 50.1 BM25 Lexical Inverted Index
+        BM25Index bm25(1.5, 0.75);
+        std::vector<std::string> corpus = {
+            "OpenKL is a hardware-accelerated GPU dataframe engine written in modern C++ and Metal",
+            "Retrieval-augmented generation combines dense vector embeddings with sparse BM25 scoring",
+            "High performance multi-gpu execution saturates NVMe disk bandwidth for deep learning",
+            "Financial markets and high frequency algorithmic trading require sub-microsecond latency",
+            "Vector databases use approximate nearest neighbor graphs like HNSW and IVF-Flat"
+        };
+        bm25.build(corpus);
+
+        ASSERT_TRUE(bm25.num_documents() == 5, "BM25 document count must be 5");
+        ASSERT_TRUE(bm25.vocab_size() > 20, "BM25 vocabulary size must be > 20");
+        ASSERT_TRUE(bm25.avg_doc_len() > 5.0, "BM25 average document length must be > 5.0");
+
+        auto sparse_hits = bm25.search("OpenKL GPU dataframe engine", 3);
+        ASSERT_TRUE(!sparse_hits.empty(), "BM25 search should return hits");
+        ASSERT_TRUE(sparse_hits[0].first == 0, "Top hit for 'OpenKL GPU' query must be doc 0");
+        ASSERT_TRUE(sparse_hits[0].second > 0.0f, "BM25 score must be strictly positive");
+
+        auto finance_hits = bm25.search("financial trading latency", 2);
+        ASSERT_TRUE(!finance_hits.empty(), "BM25 search for finance should return hits");
+        ASSERT_TRUE(finance_hits[0].first == 3, "Top hit for financial query must be doc 3");
+
+        // 50.2 Dense Vector & Hybrid RAG Index Construction
+        const size_t DIM = 4;
+        std::vector<std::vector<float>> doc_vecs = {
+            {1.0f, 0.0f, 0.0f, 0.0f}, // Doc 0: Vector query target
+            {0.0f, 1.0f, 0.0f, 0.0f}, // Doc 1: RAG
+            {0.0f, 0.0f, 1.0f, 0.0f}, // Doc 2: GPU NVMe
+            {0.0f, 0.0f, 0.0f, 1.0f}, // Doc 3: Finance
+            {0.5f, 0.5f, 0.0f, 0.0f}  // Doc 4: Hybrid
+        };
+
+        std::vector<float> flat_vecs;
+        for (const auto& v : doc_vecs) {
+            flat_vecs.insert(flat_vecs.end(), v.begin(), v.end());
+        }
+
+        auto col_vec = Column::from_flat_vectors(flat_vecs.data(), 5, DIM, DeviceType::CPU, "embedding");
+        auto col_text = Column::from_strings(corpus, DeviceType::CPU, "text");
+        std::vector<std::string> doc_ids = {"doc_001", "doc_002", "doc_003", "doc_004", "doc_005"};
+        auto col_id = Column::from_strings(doc_ids, DeviceType::CPU, "doc_id");
+        std::vector<int32_t> categories = {1, 2, 1, 3, 2}; // Relational metadata
+        auto col_cat = Column::from_vector(categories, DeviceType::CPU, "category_id");
+
+        auto rag_table = Table::create({col_vec, col_text, col_id, col_cat});
+
+        HybridRAGIndex rag_idx;
+        rag_idx.build(rag_table, "embedding", "text", "doc_id");
+
+        ASSERT_TRUE(rag_idx.size() == 5, "Hybrid RAG index size must be 5");
+        ASSERT_TRUE(rag_idx.dimension() == DIM, "Hybrid RAG index dimension must be 4");
+
+        // 50.3 Dense Search
+        std::vector<float> q_dense = {0.9f, 0.1f, 0.0f, 0.0f}; // Closest to doc 0
+        auto dense_hits = rag_idx.search_dense(q_dense, 2);
+        ASSERT_TRUE(dense_hits.size() == 2, "Dense search result size mismatch");
+        ASSERT_TRUE(dense_hits[0].index == 0, "Top dense match must be doc 0");
+        ASSERT_TRUE(dense_hits[0].doc_id == "doc_001", "Doc ID mismatch on dense hit");
+
+        // 50.4 Hybrid Search with Reciprocal Rank Fusion (RRF)
+        HybridSearchConfig rrf_cfg;
+        rrf_cfg.mode = HybridFusionMode::RRF;
+        rrf_cfg.rrf_k = 60.0f;
+        auto rrf_results = rag_idx.search(q_dense, "financial trading latency", 3, rrf_cfg);
+        ASSERT_TRUE(!rrf_results.empty(), "RRF search must return results");
+        ASSERT_TRUE(rrf_results[0].hybrid_score > 0.0f, "RRF hybrid score must be positive");
+
+        // 50.5 Hybrid Search with Linear Combination
+        HybridSearchConfig linear_cfg;
+        linear_cfg.mode = HybridFusionMode::LinearCombination;
+        linear_cfg.alpha = 0.5f;
+        auto linear_results = rag_idx.search(q_dense, "OpenKL GPU", 3, linear_cfg);
+        ASSERT_TRUE(!linear_results.empty(), "Linear combination search must return results");
+        ASSERT_TRUE(linear_results[0].index == 0, "Top linear hybrid result for OpenKL query should be doc 0");
+
+        // 50.6 Relational Metadata Filter Pushdown
+        // Filter mask: include only doc 1, 2, 3, 4 (exclude doc 0)
+        std::vector<uint8_t> mask_vals = {0, 1, 1, 1, 1};
+        auto filter_mask = Column::from_vector(mask_vals, DeviceType::CPU, "mask");
+        auto filtered_dense = rag_idx.search_dense(q_dense, 2, filter_mask.get());
+        ASSERT_TRUE(filtered_dense.size() == 2, "Filtered dense search count mismatch");
+        ASSERT_TRUE(filtered_dense[0].index != 0, "Filtered search must exclude doc 0");
+        ASSERT_TRUE(filtered_dense[0].index == 4, "Next closest dense match must be doc 4");
+
+        // 50.7 Table Conversion with Metadata Columns
+        auto result_tbl = rag_idx.search_to_table(linear_results, {"category_id"});
+        ASSERT_TRUE(result_tbl->num_rows() == linear_results.size(), "Result table row count mismatch");
+        ASSERT_TRUE(result_tbl->has_column("index"), "Result table must contain 'index' column");
+        ASSERT_TRUE(result_tbl->has_column("id"), "Result table must contain 'id' column");
+        ASSERT_TRUE(result_tbl->has_column("text"), "Result table must contain 'text' column");
+        ASSERT_TRUE(result_tbl->has_column("hybrid_score"), "Result table must contain 'hybrid_score' column");
+        ASSERT_TRUE(result_tbl->has_column("category_id"), "Result table must contain requested metadata 'category_id'");
+
+        std::cout << "[PASS] 50. Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing (Phase 44 Parity)" << std::endl;
+    }
+
+    // --------------------------------------------------------------------------
+    // 51. Phase 45: Zero-Copy Arrow Database Connectivity (ADBC) (openkl.adbc)
+    // --------------------------------------------------------------------------
+    {
+        using namespace openkl;
+        using namespace openkl::adbc;
+
+        // 51.1 Driver parsing & connection initialization
+        ASSERT_TRUE(string_to_driver_type("memory") == AdbcDriverType::Memory, "Driver memory parsing failed");
+        ASSERT_TRUE(string_to_driver_type("sqlite:///tmp/test.db") == AdbcDriverType::SQLite, "Driver sqlite parsing failed");
+        ASSERT_TRUE(string_to_driver_type("duckdb:analytics.db") == AdbcDriverType::DuckDB, "Driver duckdb parsing failed");
+        ASSERT_TRUE(string_to_driver_type("postgresql://localhost/db") == AdbcDriverType::PostgreSQL, "Driver postgres parsing failed");
+
+        auto conn = AdbcEngine::connect("memory://adbc_cluster");
+        ASSERT_TRUE(conn != nullptr, "ADBC connection must not be null");
+
+        // 51.2 Table creation and columnar ingestion
+        const size_t N_ROWS = 10000;
+        std::vector<int64_t> ids(N_ROWS);
+        std::vector<double> values(N_ROWS);
+        for (size_t i = 0; i < N_ROWS; ++i) {
+            ids[i] = static_cast<int64_t>(i);
+            values[i] = static_cast<double>(i) * 1.5;
+        }
+
+        auto col_id = Column::from_vector(ids, DeviceType::CPU, "metric_id");
+        auto col_val = Column::from_vector(values, DeviceType::CPU, "metric_val");
+        auto src_tbl = Table::create({col_id, col_val});
+
+        size_t written = conn->write_table("telemetry", *src_tbl, AdbcIngestMode::Create);
+        ASSERT_TRUE(written == N_ROWS, "Written row count must be 10000");
+        ASSERT_TRUE(conn->has_table("telemetry"), "Table 'telemetry' must exist in connection");
+
+        // 51.3 Append mode
+        size_t appended = conn->write_table("telemetry", *src_tbl, AdbcIngestMode::Append);
+        ASSERT_TRUE(appended == N_ROWS, "Appended row count must be 10000");
+        ASSERT_TRUE(conn->get_table("telemetry")->num_rows() == 20000, "Total rows after append must be 20000");
+
+        // 51.4 Streaming RecordBatch Reader with Chunking
+        auto reader = conn->execute_query("SELECT * FROM telemetry", 4096);
+        ASSERT_TRUE(reader != nullptr, "RecordBatch reader must not be null");
+        ASSERT_TRUE(reader->has_next(), "Reader should have initial batches");
+
+        size_t batches_read = 0;
+        size_t total_streamed_rows = 0;
+        while (reader->has_next()) {
+            auto batch = reader->next_batch();
+            ASSERT_TRUE(batch != nullptr, "Batch must not be null");
+            batches_read++;
+            total_streamed_rows += batch->num_rows();
+        }
+
+        ASSERT_TRUE(total_streamed_rows == 20000, "Total streamed rows must equal 20000");
+        ASSERT_TRUE(batches_read == 5, "Batches count should be 5 (ceil(20000 / 4096))");
+        ASSERT_TRUE(reader->total_rows_read() == 20000, "Telemetry rows read mismatch");
+        ASSERT_TRUE(reader->total_batches_read() == 5, "Telemetry batches read mismatch");
+
+        // 51.5 High-Level AdbcEngine read/write roundtrip
+        AdbcOptions opts;
+        opts.batch_size = 5000;
+        auto all_tbl = AdbcEngine::read_adbc("memory://adbc_cluster", "SELECT * FROM telemetry", opts);
+        ASSERT_TRUE(all_tbl != nullptr, "AdbcEngine::read_adbc returned null");
+        ASSERT_TRUE(all_tbl->num_rows() == 20000, "AdbcEngine::read_adbc total rows must be 20000");
+        ASSERT_TRUE(all_tbl->num_columns() == 2, "AdbcEngine::read_adbc column count must be 2");
+
+        std::cout << "[PASS] 51. Zero-Copy Arrow Database Connectivity (ADBC) (Phase 45 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;
     return 0;
 }
+
+
 
 
 

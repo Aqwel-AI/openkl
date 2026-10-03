@@ -831,6 +831,423 @@ PYBIND11_MODULE(_openkl, m) {
         .def("has_table", &web::WebLakehouseSession::has_table, py::arg("name"))
         .def("list_tables", &web::WebLakehouseSession::list_tables)
         .def("get_table", &web::WebLakehouseSession::get_table, py::arg("name"));
+
+    // Phase 40: Distributed Consensus & Multi-Master ACID Metadata Coordinator
+    py::enum_<consensus::RaftRole>(m, "RaftRole")
+        .value("Follower", consensus::RaftRole::Follower)
+        .value("Candidate", consensus::RaftRole::Candidate)
+        .value("Leader", consensus::RaftRole::Leader)
+        .export_values();
+
+    py::enum_<consensus::TxStatus>(m, "TxStatus")
+        .value("Initiated", consensus::TxStatus::Initiated)
+        .value("Preparing", consensus::TxStatus::Preparing)
+        .value("Prepared", consensus::TxStatus::Prepared)
+        .value("Committed", consensus::TxStatus::Committed)
+        .value("Aborted", consensus::TxStatus::Aborted)
+        .export_values();
+
+    py::class_<consensus::LogEntry>(m, "LogEntry")
+        .def(py::init<>())
+        .def_readwrite("term", &consensus::LogEntry::term)
+        .def_readwrite("index", &consensus::LogEntry::index)
+        .def_readwrite("command", &consensus::LogEntry::command)
+        .def_readwrite("payload", &consensus::LogEntry::payload);
+
+    py::class_<consensus::TableMetadataRecord>(m, "TableMetadataRecord")
+        .def(py::init<>())
+        .def_readwrite("name", &consensus::TableMetadataRecord::name)
+        .def_readwrite("column_names", &consensus::TableMetadataRecord::column_names)
+        .def_readwrite("column_types", &consensus::TableMetadataRecord::column_types)
+        .def_readwrite("version", &consensus::TableMetadataRecord::version)
+        .def_readwrite("storage_location", &consensus::TableMetadataRecord::storage_location);
+
+    py::class_<consensus::CatalogStateMachine, std::shared_ptr<consensus::CatalogStateMachine>>(m, "CatalogStateMachine")
+        .def(py::init<>())
+        .def("apply", &consensus::CatalogStateMachine::apply, py::arg("entry"))
+        .def("has_table", &consensus::CatalogStateMachine::has_table, py::arg("name"))
+        .def("get_table", &consensus::CatalogStateMachine::get_table, py::arg("name"))
+        .def("list_tables", &consensus::CatalogStateMachine::list_tables)
+        .def_property_readonly("last_applied_index", &consensus::CatalogStateMachine::last_applied_index);
+
+    py::class_<consensus::TwoPhaseCommitTx>(m, "TwoPhaseCommitTx")
+        .def(py::init<>())
+        .def_readwrite("tx_id", &consensus::TwoPhaseCommitTx::tx_id)
+        .def_readwrite("participants", &consensus::TwoPhaseCommitTx::participants)
+        .def_readwrite("metadata_delta", &consensus::TwoPhaseCommitTx::metadata_delta)
+        .def_readwrite("status", &consensus::TwoPhaseCommitTx::status)
+        .def_readwrite("votes", &consensus::TwoPhaseCommitTx::votes);
+
+    py::class_<consensus::TwoPhaseCommitCoordinator>(m, "TwoPhaseCommitCoordinator")
+        .def(py::init<>())
+        .def("begin_transaction", &consensus::TwoPhaseCommitCoordinator::begin_transaction,
+             py::arg("tx_id"), py::arg("participants"), py::arg("metadata_delta"))
+        .def("vote_prepare", &consensus::TwoPhaseCommitCoordinator::vote_prepare,
+             py::arg("tx_id"), py::arg("participant_id"), py::arg("vote"))
+        .def("can_commit", &consensus::TwoPhaseCommitCoordinator::can_commit, py::arg("tx_id"))
+        .def("execute_commit", &consensus::TwoPhaseCommitCoordinator::execute_commit, py::arg("tx_id"))
+        .def("execute_abort", &consensus::TwoPhaseCommitCoordinator::execute_abort, py::arg("tx_id"))
+        .def("get_status", &consensus::TwoPhaseCommitCoordinator::get_status, py::arg("tx_id"))
+        .def("get_transaction", &consensus::TwoPhaseCommitCoordinator::get_transaction, py::arg("tx_id"));
+
+    py::class_<consensus::RaftNode, std::shared_ptr<consensus::RaftNode>>(m, "RaftNode")
+        .def(py::init<std::string, std::vector<std::string>>(), py::arg("node_id"), py::arg("peers") = std::vector<std::string>{})
+        .def_property_readonly("node_id", &consensus::RaftNode::node_id)
+        .def_property_readonly("role", &consensus::RaftNode::role)
+        .def_property_readonly("current_term", &consensus::RaftNode::current_term)
+        .def_property_readonly("voted_for", &consensus::RaftNode::voted_for)
+        .def_property_readonly("commit_index", &consensus::RaftNode::commit_index)
+        .def("last_log_index", &consensus::RaftNode::last_log_index)
+        .def("last_log_term", &consensus::RaftNode::last_log_term)
+        .def("log_size", &consensus::RaftNode::log_size)
+        .def("get_log", &consensus::RaftNode::get_log)
+        .def("add_peer", &consensus::RaftNode::add_peer, py::arg("peer_id"))
+        .def("set_role", &consensus::RaftNode::set_role, py::arg("role"))
+        .def("start_election", &consensus::RaftNode::start_election)
+        .def("propose", &consensus::RaftNode::propose, py::arg("command"), py::arg("payload"))
+        .def("advance_commit_index", &consensus::RaftNode::advance_commit_index, py::arg("new_commit_index"))
+        .def("broadcast_heartbeats", &consensus::RaftNode::broadcast_heartbeats)
+        .def_property_readonly("state_machine", &consensus::RaftNode::state_machine);
+
+    py::class_<consensus::RaftCluster, std::shared_ptr<consensus::RaftCluster>>(m, "RaftCluster")
+        .def(py::init<size_t>(), py::arg("node_count") = 3)
+        .def("get_node", &consensus::RaftCluster::get_node, py::arg("node_id"))
+        .def("node_ids", &consensus::RaftCluster::node_ids)
+        .def("leader_id", &consensus::RaftCluster::leader_id)
+        .def("elect_leader", &consensus::RaftCluster::elect_leader, py::arg("candidate_id") = "")
+        .def("propose", &consensus::RaftCluster::propose, py::arg("command"), py::arg("payload"))
+        .def("sync_cluster", &consensus::RaftCluster::sync_cluster)
+        .def("partition_node", &consensus::RaftCluster::partition_node, py::arg("node_id"))
+        .def("heal_node", &consensus::RaftCluster::heal_node, py::arg("node_id"))
+        .def("is_partitioned", &consensus::RaftCluster::is_partitioned, py::arg("node_id"))
+        .def("commit_distributed_transaction", &consensus::RaftCluster::commit_distributed_transaction,
+             py::arg("tx_id"), py::arg("participants"), py::arg("table_name"), py::arg("cols"), py::arg("types"))
+        .def("tpc_coordinator", &consensus::RaftCluster::tpc_coordinator, py::return_value_policy::reference);
+
+    // Phase 41: Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing
+    m.def("geo_to_h3", &h3::geo_to_h3, py::arg("lat"), py::arg("lon"), py::arg("resolution") = 8);
+    m.def("h3_to_geo", &h3::h3_to_geo, py::arg("h3"));
+    m.def("is_valid_h3", &h3::is_valid_h3, py::arg("h3"));
+    m.def("get_resolution", &h3::get_resolution, py::arg("h3"));
+    m.def("get_base_cell", &h3::get_base_cell, py::arg("h3"));
+    m.def("h3_to_string", &h3::h3_to_string, py::arg("h3"));
+    m.def("string_to_h3", &h3::string_to_h3, py::arg("h3_str"));
+    m.def("h3_to_parent", &h3::h3_to_parent, py::arg("h3"), py::arg("parent_res"));
+    m.def("h3_to_children", &h3::h3_to_children, py::arg("h3"), py::arg("child_res"));
+    m.def("k_ring", &h3::k_ring, py::arg("origin"), py::arg("k"));
+    m.def("h3_distance", &h3::h3_distance, py::arg("origin"), py::arg("target"));
+
+    m.def("geo_to_s2", &h3::geo_to_s2, py::arg("lat"), py::arg("lon"), py::arg("level") = 13);
+    m.def("s2_to_geo", &h3::s2_to_geo, py::arg("s2_id"));
+    m.def("s2_parent", &h3::s2_parent, py::arg("s2_id"), py::arg("level"));
+
+    py::class_<h3::H3ColumnOps>(m, "H3ColumnOps")
+        .def_static("geo_to_h3", &h3::H3ColumnOps::geo_to_h3,
+                    py::arg("lat_col"), py::arg("lon_col"), py::arg("resolution") = 8)
+        .def_static("h3_to_parent", &h3::H3ColumnOps::h3_to_parent,
+                    py::arg("h3_col"), py::arg("parent_res"))
+        .def_static("spatial_bin_aggregate", &h3::H3ColumnOps::spatial_bin_aggregate,
+                    py::arg("table"), py::arg("lat_col_name"), py::arg("lon_col_name"),
+                    py::arg("resolution"), py::arg("agg_col_name"), py::arg("agg_op") = "count");
+
+    // Phase 42: Hardware-Accelerated Dynamic Codec & Compressed Execution
+    py::enum_<codec::CompressionType>(m, "CompressionType")
+        .value("Uncompressed", codec::CompressionType::Uncompressed)
+        .value("BitPacking", codec::CompressionType::BitPacking)
+        .value("FOR", codec::CompressionType::FOR)
+        .value("PFOR", codec::CompressionType::PFOR)
+        .value("DeltaOfDelta", codec::CompressionType::DeltaOfDelta)
+        .value("Dictionary", codec::CompressionType::Dictionary)
+        .value("Auto", codec::CompressionType::Auto);
+
+    m.def("compression_type_to_string", &codec::compression_type_to_string, py::arg("type"));
+    m.def("string_to_compression_type", &codec::string_to_compression_type, py::arg("str"));
+
+    py::class_<codec::CompressedColumn, std::shared_ptr<codec::CompressedColumn>>(m, "CompressedColumn")
+        .def(py::init<>())
+        .def_property_readonly("type", &codec::CompressedColumn::type)
+        .def_property_readonly("length", &codec::CompressedColumn::length)
+        .def_property_readonly("name", &codec::CompressedColumn::name)
+        .def_property_readonly("uncompressed_bytes", &codec::CompressedColumn::uncompressed_bytes)
+        .def_property_readonly("compressed_bytes", &codec::CompressedColumn::compressed_bytes)
+        .def_property_readonly("compression_ratio", &codec::CompressedColumn::compression_ratio)
+        .def_readonly("base_value", &codec::CompressedColumn::base_value)
+        .def_readonly("bit_width", &codec::CompressedColumn::bit_width)
+        .def_readonly("dictionary_int", &codec::CompressedColumn::dictionary_int)
+        .def_readonly("dictionary_str", &codec::CompressedColumn::dictionary_str)
+        .def("decompress", &codec::CompressedColumn::decompress)
+        .def("filter", &codec::CompressedColumn::filter, py::arg("op"), py::arg("scalar_val"))
+        .def("sum", &codec::CompressedColumn::sum)
+        .def("min", &codec::CompressedColumn::min)
+        .def("max", &codec::CompressedColumn::max)
+        .def("mean", &codec::CompressedColumn::mean);
+
+    py::class_<codec::CompressedTable, std::shared_ptr<codec::CompressedTable>>(m, "CompressedTable")
+        .def(py::init<>())
+        .def("add_column", &codec::CompressedTable::add_column, py::arg("col"))
+        .def("get_column", py::overload_cast<const std::string&>(&codec::CompressedTable::get_column, py::const_), py::arg("name"))
+        .def("get_column_by_index", py::overload_cast<size_t>(&codec::CompressedTable::get_column, py::const_), py::arg("index"))
+        .def_property_readonly("num_columns", &codec::CompressedTable::num_columns)
+        .def_property_readonly("num_rows", &codec::CompressedTable::num_rows)
+        .def_property_readonly("column_names", &codec::CompressedTable::column_names)
+        .def_property_readonly("uncompressed_bytes", &codec::CompressedTable::uncompressed_bytes)
+        .def_property_readonly("compressed_bytes", &codec::CompressedTable::compressed_bytes)
+        .def_property_readonly("compression_ratio", &codec::CompressedTable::compression_ratio)
+        .def("decompress", &codec::CompressedTable::decompress);
+
+    py::class_<codec::DynamicCodecEngine>(m, "DynamicCodecEngine")
+        .def_static("compress", &codec::DynamicCodecEngine::compress,
+                    py::arg("col"), py::arg("type") = codec::CompressionType::Auto)
+        .def_static("compress_table", &codec::DynamicCodecEngine::compress_table,
+                    py::arg("table"), py::arg("type") = codec::CompressionType::Auto)
+        .def_static("recommend_codec", &codec::DynamicCodecEngine::recommend_codec, py::arg("col"));
+
+    // Phase 43: Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices
+    py::enum_<tuner::IndexType>(m, "IndexType")
+        .value("None", tuner::IndexType::None)
+        .value("Zonemap", tuner::IndexType::Zonemap)
+        .value("Bitmap", tuner::IndexType::Bitmap)
+        .value("BTree", tuner::IndexType::BTree)
+        .value("InvertedHash", tuner::IndexType::InvertedHash);
+
+    m.def("index_type_to_string", &tuner::index_type_to_string, py::arg("type"));
+    m.def("string_to_index_type", &tuner::string_to_index_type, py::arg("str"));
+
+    py::class_<tuner::ColumnAccessStats>(m, "ColumnAccessStats")
+        .def_readonly("table_name", &tuner::ColumnAccessStats::table_name)
+        .def_readonly("column_name", &tuner::ColumnAccessStats::column_name)
+        .def_readonly("scan_count", &tuner::ColumnAccessStats::scan_count)
+        .def_readonly("filter_count", &tuner::ColumnAccessStats::filter_count)
+        .def_readonly("sort_count", &tuner::ColumnAccessStats::sort_count)
+        .def_readonly("join_count", &tuner::ColumnAccessStats::join_count)
+        .def_readonly("total_runtime_ms", &tuner::ColumnAccessStats::total_runtime_ms)
+        .def("average_selectivity", &tuner::ColumnAccessStats::average_selectivity);
+
+    py::class_<tuner::IndexRecommendation>(m, "IndexRecommendation")
+        .def_readonly("column_name", &tuner::IndexRecommendation::column_name)
+        .def_readonly("recommended_index", &tuner::IndexRecommendation::recommended_index)
+        .def_readonly("estimated_benefit", &tuner::IndexRecommendation::estimated_benefit)
+        .def_readonly("estimated_storage_kb", &tuner::IndexRecommendation::estimated_storage_kb)
+        .def_readonly("net_utility", &tuner::IndexRecommendation::net_utility)
+        .def_readonly("rationale", &tuner::IndexRecommendation::rationale);
+
+    py::class_<tuner::QueryTelemetryCollector>(m, "QueryTelemetryCollector")
+        .def_static("instance", &tuner::QueryTelemetryCollector::instance, py::return_value_policy::reference)
+        .def("record_scan", &tuner::QueryTelemetryCollector::record_scan,
+             py::arg("table"), py::arg("col"), py::arg("rows"), py::arg("runtime_ms"))
+        .def("record_filter", &tuner::QueryTelemetryCollector::record_filter,
+             py::arg("table"), py::arg("col"), py::arg("op"), py::arg("selectivity"), py::arg("runtime_ms"))
+        .def("record_sort", &tuner::QueryTelemetryCollector::record_sort,
+             py::arg("table"), py::arg("col"), py::arg("runtime_ms"))
+        .def("record_join", &tuner::QueryTelemetryCollector::record_join,
+             py::arg("table"), py::arg("col"), py::arg("partner_table"), py::arg("partner_col"))
+        .def("get_stats", &tuner::QueryTelemetryCollector::get_stats, py::arg("table"), py::arg("col"))
+        .def("all_stats", &tuner::QueryTelemetryCollector::all_stats)
+        .def("reset", &tuner::QueryTelemetryCollector::reset);
+
+    py::class_<tuner::BaseSecondaryIndex, std::shared_ptr<tuner::BaseSecondaryIndex>>(m, "BaseSecondaryIndex")
+        .def_property_readonly("type", &tuner::BaseSecondaryIndex::type)
+        .def_property_readonly("column_name", &tuner::BaseSecondaryIndex::column_name)
+        .def_property_readonly("size_bytes", &tuner::BaseSecondaryIndex::size_bytes)
+        .def("lookup", &tuner::BaseSecondaryIndex::lookup, py::arg("op"), py::arg("val"));
+
+    py::class_<tuner::ZonemapIndex, tuner::BaseSecondaryIndex, std::shared_ptr<tuner::ZonemapIndex>>(m, "ZonemapIndex")
+        .def(py::init<const Column&, size_t>(), py::arg("col"), py::arg("block_size") = 1024)
+        .def_property_readonly("blocks_count", &tuner::ZonemapIndex::blocks_count)
+        .def("pruned_blocks_count", &tuner::ZonemapIndex::pruned_blocks_count, py::arg("op"), py::arg("val"));
+
+    py::class_<tuner::BitmapIndex, tuner::BaseSecondaryIndex, std::shared_ptr<tuner::BitmapIndex>>(m, "BitmapIndex")
+        .def(py::init<const Column&>(), py::arg("col"))
+        .def_property_readonly("distinct_cardinality", &tuner::BitmapIndex::distinct_cardinality);
+
+    py::class_<tuner::BTreeIndex, tuner::BaseSecondaryIndex, std::shared_ptr<tuner::BTreeIndex>>(m, "BTreeIndex")
+        .def(py::init<const Column&>(), py::arg("col"));
+
+    py::class_<tuner::WorkloadAutoTuner>(m, "WorkloadAutoTuner")
+        .def_static("recommend_indices", &tuner::WorkloadAutoTuner::recommend_indices,
+                    py::arg("table"), py::arg("min_utility_threshold") = 1.0, py::arg("table_name") = "default")
+        .def_static("recommend_sort_key", &tuner::WorkloadAutoTuner::recommend_sort_key,
+                    py::arg("table"), py::arg("table_name") = "default");
+
+    py::class_<tuner::SelfDrivingTable, std::shared_ptr<tuner::SelfDrivingTable>>(m, "SelfDrivingTable")
+        .def(py::init<std::shared_ptr<Table>, std::string>(), py::arg("table"), py::arg("table_name") = "default")
+        .def_property_readonly("table", &tuner::SelfDrivingTable::table)
+        .def_property_readonly("table_name", &tuner::SelfDrivingTable::table_name)
+        .def("add_index", &tuner::SelfDrivingTable::add_index, py::arg("idx"))
+        .def("has_index", &tuner::SelfDrivingTable::has_index, py::arg("col"))
+        .def("get_index", &tuner::SelfDrivingTable::get_index, py::arg("col"))
+        .def("drop_index", &tuner::SelfDrivingTable::drop_index, py::arg("col"))
+        .def_property_readonly("indexed_columns", &tuner::SelfDrivingTable::indexed_columns)
+        .def("indexed_filter", &tuner::SelfDrivingTable::indexed_filter, py::arg("col"), py::arg("op"), py::arg("val"))
+        .def("auto_tune", &tuner::SelfDrivingTable::auto_tune, py::arg("min_utility") = 1.0);
+
+    // Phase 44: Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing (openkl.rag)
+    py::enum_<rag::HybridFusionMode>(m, "HybridFusionMode")
+        .value("RRF", rag::HybridFusionMode::RRF)
+        .value("LinearCombination", rag::HybridFusionMode::LinearCombination)
+        .value("DenseOnly", rag::HybridFusionMode::DenseOnly)
+        .value("SparseOnly", rag::HybridFusionMode::SparseOnly)
+        .export_values();
+
+    py::class_<rag::BM25Config>(m, "BM25Config")
+        .def(py::init<double, double>(), py::arg("k1") = 1.5, py::arg("b") = 0.75)
+        .def_readwrite("k1", &rag::BM25Config::k1)
+        .def_readwrite("b", &rag::BM25Config::b);
+
+    py::class_<rag::HybridSearchConfig>(m, "HybridSearchConfig")
+        .def(py::init([](const std::string& mode_str, float alpha, float rrf_k, size_t candidate_pool, const std::string& metric_str) {
+            rag::HybridSearchConfig cfg;
+            cfg.mode = rag::parse_fusion_mode(mode_str);
+            cfg.alpha = alpha;
+            cfg.rrf_k = rrf_k;
+            cfg.candidate_pool = candidate_pool;
+            cfg.metric = vector_engine::parse_vector_metric(metric_str);
+            return cfg;
+        }), py::arg("mode") = "rrf", py::arg("alpha") = 0.5f, py::arg("rrf_k") = 60.0f,
+            py::arg("candidate_pool") = 100, py::arg("metric") = "cosine")
+        .def_readwrite("mode", &rag::HybridSearchConfig::mode)
+        .def_readwrite("alpha", &rag::HybridSearchConfig::alpha)
+        .def_readwrite("rrf_k", &rag::HybridSearchConfig::rrf_k)
+        .def_readwrite("candidate_pool", &rag::HybridSearchConfig::candidate_pool)
+        .def_readwrite("metric", &rag::HybridSearchConfig::metric);
+
+    py::class_<rag::RAGSearchResult>(m, "RAGSearchResult")
+        .def_readonly("index", &rag::RAGSearchResult::index)
+        .def_readonly("doc_id", &rag::RAGSearchResult::doc_id)
+        .def_readonly("text", &rag::RAGSearchResult::text)
+        .def_readonly("dense_score", &rag::RAGSearchResult::dense_score)
+        .def_readonly("sparse_score", &rag::RAGSearchResult::sparse_score)
+        .def_readonly("hybrid_score", &rag::RAGSearchResult::hybrid_score)
+        .def_readonly("dense_rank", &rag::RAGSearchResult::dense_rank)
+        .def_readonly("sparse_rank", &rag::RAGSearchResult::sparse_rank);
+
+    py::class_<rag::BM25Index, std::shared_ptr<rag::BM25Index>>(m, "BM25Index")
+        .def(py::init<double, double>(), py::arg("k1") = 1.5, py::arg("b") = 0.75)
+        .def("build", py::overload_cast<const Column&>(&rag::BM25Index::build), py::arg("text_col"))
+        .def("build_corpus", py::overload_cast<const std::vector<std::string>&>(&rag::BM25Index::build), py::arg("corpus"))
+        .def("search", &rag::BM25Index::search, py::arg("query"), py::arg("top_k") = 10, py::arg("filter_mask") = nullptr)
+        .def_property_readonly("num_documents", &rag::BM25Index::num_documents)
+        .def_property_readonly("avg_doc_len", &rag::BM25Index::avg_doc_len)
+        .def_property_readonly("vocab_size", &rag::BM25Index::vocab_size)
+        .def_property_readonly("k1", &rag::BM25Index::k1)
+        .def_property_readonly("b", &rag::BM25Index::b)
+        .def_static("tokenize", &rag::BM25Index::tokenize, py::arg("text"));
+
+    py::class_<rag::HybridRAGIndex, std::shared_ptr<rag::HybridRAGIndex>>(m, "HybridRAGIndex")
+        .def(py::init<>())
+        .def("build", [](rag::HybridRAGIndex& self, std::shared_ptr<Table> table, const std::string& vector_col,
+                         const std::string& text_col, const std::string& id_col, double k1, double b,
+                         const std::string& metric_str) {
+            rag::BM25Config cfg{k1, b};
+            auto metric = vector_engine::parse_vector_metric(metric_str);
+            self.build(table, vector_col, text_col, id_col, cfg, metric);
+        }, py::arg("table"), py::arg("vector_col"), py::arg("text_col"), py::arg("id_col") = "",
+           py::arg("k1") = 1.5, py::arg("b") = 0.75, py::arg("metric") = "cosine")
+        .def("search", [](const rag::HybridRAGIndex& self, const std::vector<float>& query_vec,
+                          const std::string& query_text, size_t top_k, const std::string& mode_str,
+                          float alpha, float rrf_k, size_t candidate_pool, const Column* filter_mask) {
+            rag::HybridSearchConfig cfg;
+            cfg.mode = rag::parse_fusion_mode(mode_str);
+            cfg.alpha = alpha;
+            cfg.rrf_k = rrf_k;
+            cfg.candidate_pool = candidate_pool;
+            cfg.metric = self.metric();
+            return self.search(query_vec, query_text, top_k, cfg, filter_mask);
+        }, py::arg("query_vec"), py::arg("query_text"), py::arg("top_k") = 10,
+           py::arg("mode") = "rrf", py::arg("alpha") = 0.5f, py::arg("rrf_k") = 60.0f,
+           py::arg("candidate_pool") = 100, py::arg("filter_mask") = nullptr)
+        .def("search_dense", &rag::HybridRAGIndex::search_dense,
+             py::arg("query_vec"), py::arg("top_k") = 10, py::arg("filter_mask") = nullptr)
+        .def("search_sparse", &rag::HybridRAGIndex::search_sparse,
+             py::arg("query_text"), py::arg("top_k") = 10, py::arg("filter_mask") = nullptr)
+        .def("search_to_table", &rag::HybridRAGIndex::search_to_table,
+             py::arg("results"), py::arg("metadata_cols") = std::vector<std::string>())
+        .def_property_readonly("size", &rag::HybridRAGIndex::size)
+        .def_property_readonly("dimension", &rag::HybridRAGIndex::dimension)
+        .def_property_readonly("vector_column_name", &rag::HybridRAGIndex::vector_column_name)
+        .def_property_readonly("text_column_name", &rag::HybridRAGIndex::text_column_name)
+        .def_property_readonly("id_column_name", &rag::HybridRAGIndex::id_column_name)
+        .def_property_readonly("table", &rag::HybridRAGIndex::table);
+
+    m.def("fuse_rrf", &rag::fuse_rrf, py::arg("dense_results"), py::arg("sparse_results"),
+          py::arg("top_k") = 10, py::arg("rrf_k") = 60.0f);
+    m.def("fuse_linear", &rag::fuse_linear, py::arg("dense_results"), py::arg("sparse_results"),
+          py::arg("top_k") = 10, py::arg("alpha") = 0.5f);
+
+    // Phase 45: Zero-Copy Arrow Database Connectivity (ADBC) (openkl.adbc)
+    py::enum_<adbc::AdbcDriverType>(m, "AdbcDriverType")
+        .value("Memory", adbc::AdbcDriverType::Memory)
+        .value("SQLite", adbc::AdbcDriverType::SQLite)
+        .value("DuckDB", adbc::AdbcDriverType::DuckDB)
+        .value("PostgreSQL", adbc::AdbcDriverType::PostgreSQL)
+        .export_values();
+
+    py::enum_<adbc::AdbcIngestMode>(m, "AdbcIngestMode")
+        .value("Create", adbc::AdbcIngestMode::Create)
+        .value("Append", adbc::AdbcIngestMode::Append)
+        .value("Replace", adbc::AdbcIngestMode::Replace)
+        .export_values();
+
+    py::class_<adbc::AdbcTableStats>(m, "AdbcTableStats")
+        .def_readonly("rows_read", &adbc::AdbcTableStats::rows_read)
+        .def_readonly("bytes_read", &adbc::AdbcTableStats::bytes_read)
+        .def_readonly("batches_read", &adbc::AdbcTableStats::batches_read)
+        .def_readonly("duration_ms", &adbc::AdbcTableStats::duration_ms)
+        .def_readonly("throughput_mb_s", &adbc::AdbcTableStats::throughput_mb_s);
+
+    py::class_<adbc::AdbcRecordBatchReader, std::shared_ptr<adbc::AdbcRecordBatchReader>>(m, "AdbcRecordBatchReader")
+        .def("has_next", &adbc::AdbcRecordBatchReader::has_next)
+        .def("next_batch", &adbc::AdbcRecordBatchReader::next_batch)
+        .def("read_all", &adbc::AdbcRecordBatchReader::read_all)
+        .def_property_readonly("total_rows_read", &adbc::AdbcRecordBatchReader::total_rows_read)
+        .def_property_readonly("total_batches_read", &adbc::AdbcRecordBatchReader::total_batches_read)
+        .def_property_readonly("remaining_batches", &adbc::AdbcRecordBatchReader::remaining_batches)
+        .def_property_readonly("stats", &adbc::AdbcRecordBatchReader::stats);
+
+    py::class_<adbc::AdbcOptions>(m, "AdbcOptions")
+        .def(py::init<>())
+        .def_readwrite("uri", &adbc::AdbcOptions::uri)
+        .def_readwrite("batch_size", &adbc::AdbcOptions::batch_size)
+        .def_readwrite("read_only", &adbc::AdbcOptions::read_only);
+
+    py::class_<adbc::AdbcConnection, std::shared_ptr<adbc::AdbcConnection>>(m, "AdbcConnection")
+        .def(py::init([](const std::string& uri) {
+            return std::make_shared<adbc::AdbcConnection>(uri);
+        }), py::arg("uri"))
+        .def_property_readonly("uri", &adbc::AdbcConnection::uri)
+        .def_property_readonly("driver_type", &adbc::AdbcConnection::driver_type)
+        .def("execute_query", &adbc::AdbcConnection::execute_query,
+             py::arg("sql"), py::arg("batch_size") = 65536)
+        .def("execute_update", &adbc::AdbcConnection::execute_update, py::arg("sql"))
+        .def("write_table", [](adbc::AdbcConnection& self, const std::string& table_name,
+                               const Table& table, const std::string& mode_str) {
+            auto mode = adbc::string_to_ingest_mode(mode_str);
+            return self.write_table(table_name, table, mode);
+        }, py::arg("table_name"), py::arg("table"), py::arg("mode") = "create")
+        .def("has_table", &adbc::AdbcConnection::has_table, py::arg("table_name"))
+        .def("list_tables", &adbc::AdbcConnection::list_tables)
+        .def("get_table", &adbc::AdbcConnection::get_table, py::arg("table_name"))
+        .def("drop_table", &adbc::AdbcConnection::drop_table, py::arg("table_name"));
+
+    m.def("adbc_connect", [](const std::string& uri, size_t batch_size) {
+        adbc::AdbcOptions opts;
+        opts.batch_size = batch_size;
+        return adbc::AdbcEngine::connect(uri, opts);
+    }, py::arg("uri"), py::arg("batch_size") = 65536);
+
+    m.def("adbc_read", [](const std::string& uri, const std::string& query, size_t batch_size) {
+        adbc::AdbcOptions opts;
+        opts.batch_size = batch_size;
+        return adbc::AdbcEngine::read_adbc(uri, query, opts);
+    }, py::arg("uri"), py::arg("query"), py::arg("batch_size") = 65536);
+
+    m.def("adbc_write", [](const std::string& uri, const std::string& table_name,
+                           const Table& table, const std::string& mode_str) {
+        auto mode = adbc::string_to_ingest_mode(mode_str);
+        return adbc::AdbcEngine::to_adbc(uri, table_name, table, mode);
+    }, py::arg("uri"), py::arg("table_name"), py::arg("table"), py::arg("mode") = "create");
 }
+
+
 
 
