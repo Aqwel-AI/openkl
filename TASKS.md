@@ -413,51 +413,83 @@ flowchart LR
 
 ---
 
-## 🔮 Upcoming Technical Phases: Next Session Roadmap (Phases 46–50)
+## 🎯 The Pandas & Polars Replacement Roadmap: Phases 46–50
 
-### ⚡ Phase 46: Native Temporal Event-Time Sliding Sessionization & Complex Event Processing (`openkl.cep`) (Next Up)
-* **Focus**: High-frequency temporal pattern matching and dynamic sessionization across event-time series without full table rescans.
-* **Key Deliverables**:
-  - Gap-based dynamic session windowing with configurable inactivity timeout thresholds (`sessionize(timeout="30m")`).
-  - CEP regex-over-events pattern matching engine evaluating sequential conditions (e.g., `A -> B* -> C within 5 minutes`).
-  - High-throughput streaming state machine evaluating event streams with nanosecond event-time watermarking.
-  - Python interface: `df.cep.sessionize(...)`, `df.cep.match_pattern(...)`, `df.cep.consecutive(...)`.
+To definitively replace both **Pandas** (the standard for data science & time-series) and **Polars** (the standard for fast expression-based data engineering), OpenKL implements the 5 core capabilities where users are currently forced to fall back:
 
----
+```mermaid
+flowchart TD
+    subgraph PandasParity["Pandas Replacement Engines"]
+        P46["Phase 46:\nData Reshaping & Pivoting\n(pivot, melt, stack, unstack)"]
+        P49["Phase 49:\nTime-Series Resampling & Imputation\n(resample, interpolate, ffill, bfill)"]
+    end
 
-### 🗺️ Phase 47: High-Performance Columnar Polygon Topology & Spatial Geometry Indexing (`openkl.spatial`)
-* **Focus**: Vectorized R-Tree / BVH hierarchical bounding box indexing and geometry intersection predicates (Contains, Intersects, Disjoint, Touches) over millions of spatial polygons.
-* **Key Deliverables**:
-  - Packed Hilbert R-Tree / Bounding Volume Hierarchy (BVH) spatial index over 2D/3D polygons.
-  - Direct SIMD-accelerated Sutherland-Hodgman polygon clipping and ray-casting point-in-polygon acceleration.
-  - Cross-layer spatial joins (`df.spatial.join(other, predicate="intersects")`).
+    subgraph PolarsParity["Polars Replacement Engines"]
+        P47["Phase 47:\nNested & Semi-Structured Columnar\n(List[T], Struct, JSON unnesting)"]
+        P48["Phase 48:\nVectorized Expression DSL\n(okl.col, when/then/otherwise, with_columns)"]
+        P50["Phase 50:\nConcurrent Multi-File Parquet Scanner\n(Hive directory partition pruning)"]
+    end
 
----
-
-### 🛡️ Phase 48: Sub-Millisecond Distributed Transactional Log Replication & Checkpointing (`openkl.raft_wal`)
-* **Focus**: High-concurrency persistent Write-Ahead Log (WAL) with group commit, zero-copy memory-mapped append log, and fast Raft snapshotting.
-* **Key Deliverables**:
-  - Ring-buffer memory-mapped WAL with atomic `fsync` grouping.
-  - Zero-copy snapshot compaction and checkpoint generation for distributed consensus nodes.
-  - Automatic crash recovery and log truncation primitives.
+    PandasParity --> Unified["OpenKL Single-Engine Supremacy"]
+    PolarsParity --> Unified
+```
 
 ---
 
-### 🔐 Phase 49: Quantum-Resistant Post-Quantum Columnar Cryptography (`openkl.pqc`)
-* **Focus**: Post-Quantum Cryptography (NIST FIPS 203 / ML-KEM) column encryption and lattice-based homomorphic primitives for zero-trust confidential analytics.
+### 🔄 Phase 46: High-Performance Data Reshaping, Pivoting & Unpivoting Engine (`openkl.reshape`) (Next Up)
+* **Why It Replaces Pandas & Polars**:
+  Every data scientist relies on `pivot`, `pivot_table`, `melt`, and `unpivot` for exploratory analysis and ML preprocessing. Pandas' implementation is slow and memory-intensive; Polars has optimized pivot/unpivot. OpenKL implements zero-copy hardware-accelerated reshaping with direct SIMD memory layout transpositions.
 * **Key Deliverables**:
-  - Lattice-based ML-KEM-768/1024 key encapsulation mechanism for column-level encryption.
-  - Hardware-accelerated Kyber/Dilithium vectorized NTT polynomial arithmetic.
-  - Encrypted columnar aggregation preserving differential privacy under quantum threat models.
+  - `df.pivot()` and `df.pivot_table()`: Multi-index row and column pivoting with vectorized aggregations (`mean`, `sum`, `count`, `min`, `max`, `first`, `last`).
+  - `df.melt()` and `df.unpivot()`: Wide-to-long unpivoting with identifier columns (`id_vars`) and value variable unrolling (`value_vars`).
+  - `df.stack()` and `df.unstack()`: Index-to-column and column-to-index hierarchy rotation.
+  - `okl.crosstab()`: Two-way contingency frequency table generation with marginal subtotals (`margins=True`).
+  - `df.explode()`: Scalar list and array element vertical unnesting.
 
 ---
 
-### 📈 Phase 50: Continuous Predictive Auto-Materialization & Real-Time Feature Store (`openkl.feature_store`)
-* **Focus**: Autonomous real-time feature store with automatic offline-to-online time-travel synchronization and point-in-time correctness for low-latency ML serving.
+### 🧬 Phase 47: Native Nested & Semi-Structured Columnar Engine (`List`, `Struct`, `JSON`) (`openkl.nested`)
+* **Why It Replaces Pandas & Polars**:
+  The #1 reason data engineers migrate from Pandas to Polars is Polars' first-class support for nested types (`List`, `Struct`, `Array`). In Pandas, lists and dicts are boxed as slow Python heap objects (`object` dtype). OpenKL introduces Arrow-native contiguous nested columnar layouts with zero-copy offsets.
 * **Key Deliverables**:
-  - As-of point-in-time join engine eliminating feature leakage.
-  - Automated continuous feature materialization pipeline with sliding aggregation updates.
-  - Sub-microsecond online key-value feature retrieval matching Feast / Hopsworks APIs.
+  - Native Arrow `ListColumn` (continuous value buffer + uint32 offset buffer) and `StructColumn` (ordered field columns).
+  - High-performance list expressions: `.list.lengths()`, `.list.get()`, `.list.contains()`, `.list.slice()`, `.list.sum()`, `.list.mean()`.
+  - Struct field extraction and unnesting: `df['user'].struct.field('email')` and `df.unnest('user')`.
+  - Fast SIMD JSON parser reading newline-delimited JSON (`ndjson`) directly into native List/Struct columns without intermediate Python dicts.
+
+---
+
+### ⚡ Phase 48: Polars-Parity Vectorized Expression Engine & Multi-Output Aggregations (`openkl.expr`)
+* **Why It Replaces Pandas & Polars**:
+  Polars developers refuse to write Pandas syntax because Polars' expression DSL (`df.select([pl.col("a") * 2, pl.col("b").sum()])`) is vastly more concise, chainable, and automatically parallelizable. OpenKL provides a complete Polars-compatible expression DSL running on Apple Metal GPU and CPU SIMD.
+* **Key Deliverables**:
+  - Expression primitives: `okl.col(name)`, `okl.lit(val)`, `okl.when(cond).then(val).otherwise(default)`.
+  - Multi-expression projection & mutation: `df.select(...)` and `df.with_columns(...)`.
+  - Multi-expression GroupBy: `df.group_by("k").agg(okl.col("v").filter(okl.col("flag")).mean().alias("avg_active"))`.
+  - Window expressions: `okl.col("val").over("category")`.
+
+---
+
+### ⏱️ Phase 49: Advanced Time-Series Resampling, Imputation & Trend Analytics (`openkl.resample`)
+* **Why It Replaces Pandas & Polars**:
+  Financial quantitative analysts and IoT engineers cannot leave Pandas without `df.resample('1D').mean()`, `.interpolate(method="linear")`, `.ffill()`, `.bfill()`, `.pct_change()`, and `.diff()`. OpenKL implements nanosecond-precision timestamp binning, calendar boundary alignment, and zero-allocation forward/backward fill kernels.
+* **Key Deliverables**:
+  - Dynamic time-interval resampling: `df.resample(rule="5min", on="timestamp").agg({"price": ["open", "high", "low", "close"]})`.
+  - Hardware-accelerated forward-fill (`ffill`), backward-fill (`bfill`), and linear interpolation (`interpolate`).
+  - Vectorized financial delta primitives: `s.pct_change(periods=1)`, `s.diff(periods=1)`.
+  - Rolling time windows: `df.rolling(window="30s", on="timestamp")`.
+
+---
+
+### 📂 Phase 50: Concurrent Multi-File Parquet Scanner & Hive Directory Pruning (`openkl.scan`)
+* **Why It Replaces Pandas & Polars**:
+  In enterprise data lakes, datasets are split across hundreds or thousands of Parquet files partitioned into directories like `year=2024/region=EU/*.parquet`. Pandas cannot read this without reading files sequentially and exhausting RAM. Polars' `scan_parquet` is industry-standard for this. OpenKL introduces an asynchronous multi-file Parquet scanner with automatic Hive partition inference and file-level projection/predicate pushdown.
+* **Key Deliverables**:
+  - Wildcard and directory glob scanning (`okl.scan_parquet("data/**/*.parquet")`).
+  - Automatic Hive partition directory parsing (`year=2024` -> categorical/integer column).
+  - Asynchronous multi-file metadata prefetching and parallel row group decoding.
+  - Pushdown filtering before reading row groups from disk.
+
 
 
 ---
