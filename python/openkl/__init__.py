@@ -471,6 +471,17 @@ from .adbc import (
     ADBCAccessor,
 )
 
+# 42. High-Performance Data Reshaping, Pivoting & Unpivoting Engine (Phase 46)
+from .reshape import (
+    melt,
+    unpivot,
+    pivot,
+    pivot_table,
+    crosstab,
+    explode,
+    ReshapeAccessor,
+)
+
 __version__ = "0.1.0"
 
 
@@ -802,6 +813,14 @@ __all__ = [
     "read_adbc",
     "to_adbc",
     "ADBCAccessor",
+    # High-Performance Data Reshaping, Pivoting & Unpivoting Engine (Phase 46)
+    "melt",
+    "unpivot",
+    "pivot",
+    "pivot_table",
+    "crosstab",
+    "explode",
+    "ReshapeAccessor",
 ]
 
 

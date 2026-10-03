@@ -80,6 +80,7 @@ set(OPENKL_CORE_SOURCES
     src/core/tuner.cpp
     src/core/rag_engine.cpp
     src/core/adbc_engine.cpp
+    src/core/reshape.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

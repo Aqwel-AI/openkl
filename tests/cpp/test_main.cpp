@@ -3380,6 +3380,87 @@ int main() {
         std::cout << "[PASS] 51. Zero-Copy Arrow Database Connectivity (ADBC) (Phase 45 Parity)" << std::endl;
     }
 
+    // =========================================================================
+    // SECTION 52: High-Performance Data Reshaping, Pivoting & Unpivoting Engine (Phase 46)
+    // =========================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::reshape;
+
+        // 52.1 Melt / Unpivot
+        std::vector<int64_t> ids = {101, 102};
+        std::vector<std::string> names = {"Alice", "Bob"};
+        std::vector<double> math_scores = {90.0, 80.0};
+        std::vector<double> english_scores = {85.0, 95.0};
+
+        auto tbl = Table::create({
+            Column::from_vector(ids, DeviceType::CPU, "id"),
+            Column::from_strings(names, DeviceType::CPU, "name"),
+            Column::from_vector(math_scores, DeviceType::CPU, "math"),
+            Column::from_vector(english_scores, DeviceType::CPU, "english")
+        });
+
+        auto melted = melt(*tbl, {"id", "name"}, {"math", "english"}, "subject", "score");
+        ASSERT_TRUE(melted != nullptr, "melt returned null");
+        ASSERT_TRUE(melted->num_rows() == 4, "Melted row count must be 4");
+        ASSERT_TRUE(melted->num_columns() == 4, "Melted column count must be 4");
+        ASSERT_TRUE(melted->has_column("id") && melted->has_column("name"), "Melted must have id and name");
+        ASSERT_TRUE(melted->has_column("subject") && melted->has_column("score"), "Melted must have subject and score");
+
+        // 52.2 Pivot Table
+        std::vector<std::string> dates = {"2026-01-01", "2026-01-01", "2026-01-02", "2026-01-02"};
+        std::vector<std::string> cities = {"NY", "SF", "NY", "SF"};
+        std::vector<double> temps = {30.0, 55.0, 32.0, 58.0};
+
+        auto weather_tbl = Table::create({
+            Column::from_strings(dates, DeviceType::CPU, "date"),
+            Column::from_strings(cities, DeviceType::CPU, "city"),
+            Column::from_vector(temps, DeviceType::CPU, "temp")
+        });
+
+        auto pivoted = pivot_table(*weather_tbl, "date", "city", "temp", AggType::Mean);
+        ASSERT_TRUE(pivoted != nullptr, "pivot_table returned null");
+        ASSERT_TRUE(pivoted->num_rows() == 2, "Pivoted row count must be 2 (2 distinct dates)");
+        ASSERT_TRUE(pivoted->has_column("date"), "Pivoted must contain date column");
+        ASSERT_TRUE(pivoted->has_column("NY") && pivoted->has_column("SF"), "Pivoted must have NY and SF columns");
+
+        // Verify values
+        auto ny_col = pivoted->get_column("NY");
+        auto sf_col = pivoted->get_column("SF");
+        ASSERT_TRUE(ny_col != nullptr && sf_col != nullptr, "Pivoted columns null");
+        const double* ny_vals = ny_col->data<double>();
+        const double* sf_vals = sf_col->data<double>();
+        ASSERT_TRUE(ny_vals[0] == 30.0 && sf_vals[0] == 55.0, "Pivoted row 0 values mismatch");
+        ASSERT_TRUE(ny_vals[1] == 32.0 && sf_vals[1] == 58.0, "Pivoted row 1 values mismatch");
+
+        // 52.3 Crosstab Frequency Table
+        auto xtab = crosstab(*weather_tbl, "city", "date", false);
+        ASSERT_TRUE(xtab != nullptr, "crosstab returned null");
+        ASSERT_TRUE(xtab->num_rows() == 2, "Crosstab row count must be 2");
+        ASSERT_TRUE(xtab->has_column("city"), "Crosstab must have city index");
+        ASSERT_TRUE(xtab->has_column("2026-01-01") && xtab->has_column("2026-01-02"), "Crosstab columns missing");
+
+        // 52.4 Explode Array Column
+        std::vector<std::string> users = {"Alice", "Bob"};
+        std::vector<std::string> tag_arrays = {"[\"db\", \"ml\"]", "[\"cloud\"]"};
+        auto tag_tbl = Table::create({
+            Column::from_strings(users, DeviceType::CPU, "user"),
+            Column::from_strings(tag_arrays, DeviceType::CPU, "tags")
+        });
+
+        auto exploded = explode(*tag_tbl, "tags");
+        ASSERT_TRUE(exploded != nullptr, "explode returned null");
+        ASSERT_TRUE(exploded->num_rows() == 3, "Exploded row count must be 3 (Alice*2 + Bob*1)");
+        ASSERT_TRUE(exploded->num_columns() == 2, "Exploded column count must be 2");
+        auto exp_user = exploded->get_column("user");
+        auto exp_tag = exploded->get_column("tags");
+        ASSERT_TRUE(exp_user->get_string(0) == "Alice" && exp_tag->get_string(0) == "db", "Exploded row 0 mismatch");
+        ASSERT_TRUE(exp_user->get_string(1) == "Alice" && exp_tag->get_string(1) == "ml", "Exploded row 1 mismatch");
+        ASSERT_TRUE(exp_user->get_string(2) == "Bob" && exp_tag->get_string(2) == "cloud", "Exploded row 2 mismatch");
+
+        std::cout << "[PASS] 52. High-Performance Data Reshaping, Pivoting & Unpivoting Engine (Phase 46 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

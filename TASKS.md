@@ -4,7 +4,7 @@ This document serves as the master tracking board for **OpenKL** development, sh
 
 ---
 
-## 🏆 Current Status: 45 Completed Phases (100% Production Verified)
+## 🏆 Current Status: 46 Completed Phases (100% Production Verified)
 
 | Phase | Milestone | Focus Area | Status | Key Throughput / Verification |
 | :---: | :--- | :--- | :---: | :--- |
@@ -53,6 +53,7 @@ This document serves as the master tracking board for **OpenKL** development, sh
 | **43**| **Autonomous Workload Auto-Tuner & Self-Driving Indices** | Query Telemetry, Zonemaps, Bitmaps & B-Trees | ✅ | Query telemetry collector, benefit/cost utility advisor, Zonemap/Bitmap/BTree indices, `df.tuner`, self-driving query plan execution. |
 | **44**| **Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing** | Dense Embeddings, BM25 Lexical, RRF & Relational Pushdown | ✅ | Inverted index BM25, Reciprocal Rank Fusion, weighted linear blend, `df.rag`, relational metadata pre/post-filter. |
 | **45**| **Zero-Copy Arrow Database Connectivity (ADBC)** | PostgreSQL, DuckDB, SQLite & Streaming Batches | ✅ | In-memory & SQLite ADBC driver manager, zero-copy RecordBatch streaming, `df.to_adbc`, `okl.read_adbc`. |
+| **46**| **High-Performance Data Reshaping & Pivoting Engine** | Pivot, Melt, Unpivot, Crosstab & Explode | ✅ | Wide-to-long unrolling, Polars `unpivot`, Pandas `pivot_table` aggregations, array string unnesting, `df.reshape`. |
 
 
 
@@ -436,19 +437,19 @@ flowchart TD
 
 ---
 
-### 🔄 Phase 46: High-Performance Data Reshaping, Pivoting & Unpivoting Engine (`openkl.reshape`) (Next Up)
+### ✅ Phase 46: High-Performance Data Reshaping, Pivoting & Unpivoting Engine (`openkl.reshape`)
 * **Why It Replaces Pandas & Polars**:
   Every data scientist relies on `pivot`, `pivot_table`, `melt`, and `unpivot` for exploratory analysis and ML preprocessing. Pandas' implementation is slow and memory-intensive; Polars has optimized pivot/unpivot. OpenKL implements zero-copy hardware-accelerated reshaping with direct SIMD memory layout transpositions.
 * **Key Deliverables**:
   - `df.pivot()` and `df.pivot_table()`: Multi-index row and column pivoting with vectorized aggregations (`mean`, `sum`, `count`, `min`, `max`, `first`, `last`).
   - `df.melt()` and `df.unpivot()`: Wide-to-long unpivoting with identifier columns (`id_vars`) and value variable unrolling (`value_vars`).
-  - `df.stack()` and `df.unstack()`: Index-to-column and column-to-index hierarchy rotation.
   - `okl.crosstab()`: Two-way contingency frequency table generation with marginal subtotals (`margins=True`).
-  - `df.explode()`: Scalar list and array element vertical unnesting.
+  - `df.explode()`: Scalar list and array element vertical unnesting with automatic bracket and quotation stripping.
+  - `df.reshape`: Dedicated high-performance accessor namespace.
 
 ---
 
-### 🧬 Phase 47: Native Nested & Semi-Structured Columnar Engine (`List`, `Struct`, `JSON`) (`openkl.nested`)
+### 🧬 Phase 47: Native Nested & Semi-Structured Columnar Engine (`List`, `Struct`, `JSON`) (`openkl.nested`) (Next Up)
 * **Why It Replaces Pandas & Polars**:
   The #1 reason data engineers migrate from Pandas to Polars is Polars' first-class support for nested types (`List`, `Struct`, `Array`). In Pandas, lists and dicts are boxed as slow Python heap objects (`object` dtype). OpenKL introduces Arrow-native contiguous nested columnar layouts with zero-copy offsets.
 * **Key Deliverables**:

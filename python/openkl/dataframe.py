@@ -547,6 +547,31 @@ class DataFrame:
         from .adbc import to_adbc
         return to_adbc(self, uri, table_name, mode=mode)
 
+    def melt(self, id_vars=None, value_vars=None, var_name="variable", value_name="value"):
+        """Unpivot a DataFrame from wide to long format."""
+        from .reshape import melt
+        return melt(self, id_vars=id_vars, value_vars=value_vars, var_name=var_name, value_name=value_name)
+
+    def unpivot(self, index=None, on=None, variable_name="variable", value_name="value", id_vars=None, value_vars=None, var_name=None):
+        """Polars-compatible alias for melt()."""
+        from .reshape import unpivot
+        return unpivot(self, index=index, on=on, variable_name=variable_name, value_name=value_name, id_vars=id_vars, value_vars=value_vars, var_name=var_name)
+
+    def pivot_table(self, index, columns, values, aggfunc="mean", fill_value=0.0):
+        """Create a spreadsheet-style pivot table."""
+        from .reshape import pivot_table
+        return pivot_table(self, index=index, columns=columns, values=values, aggfunc=aggfunc, fill_value=fill_value)
+
+    def pivot(self, index, columns, values, fill_value=0.0):
+        """Reshape data based on column values."""
+        from .reshape import pivot
+        return pivot(self, index=index, columns=columns, values=values, fill_value=fill_value)
+
+    def explode(self, column, delimiter=","):
+        """Explode a delimited string or array column into multiple rows."""
+        from .reshape import explode
+        return explode(self, column=column, delimiter=delimiter)
+
     def merge_into(self, source, on):
         """
         Create an ACID MergeBuilder to execute MERGE INTO (upsert) queries.
@@ -1097,6 +1122,12 @@ class DataFrame:
         """Zero-Copy Arrow Database Connectivity (ADBC) accessor."""
         from .adbc import ADBCAccessor
         return ADBCAccessor(self)
+
+    @property
+    def reshape(self):
+        """High-Performance Reshaping, Pivoting & Unpivoting accessor."""
+        from .reshape import ReshapeAccessor
+        return ReshapeAccessor(self)
 
 def _parse_agg_type(name):
     name = str(name).lower()

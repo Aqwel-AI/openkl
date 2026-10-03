@@ -1246,7 +1246,37 @@ PYBIND11_MODULE(_openkl, m) {
         auto mode = adbc::string_to_ingest_mode(mode_str);
         return adbc::AdbcEngine::to_adbc(uri, table_name, table, mode);
     }, py::arg("uri"), py::arg("table_name"), py::arg("table"), py::arg("mode") = "create");
+
+    // Phase 46: High-Performance Data Reshaping & Pivoting Engine (openkl.reshape)
+    m.def("melt", [](const Table& table, const std::vector<std::string>& id_vars,
+                     const std::vector<std::string>& value_vars, const std::string& var_name,
+                     const std::string& value_name) {
+        return reshape::melt(table, id_vars, value_vars, var_name, value_name);
+    }, py::arg("table"), py::arg("id_vars"), py::arg("value_vars") = std::vector<std::string>{},
+       py::arg("var_name") = "variable", py::arg("value_name") = "value");
+
+    m.def("pivot_table", [](const Table& table, const std::string& index_col,
+                            const std::string& columns_col, const std::string& values_col,
+                            const std::string& agg_str, double fill_value) {
+        AggType agg = AggType::Mean;
+        if (agg_str == "sum") agg = AggType::Sum;
+        else if (agg_str == "count") agg = AggType::Count;
+        else if (agg_str == "min") agg = AggType::Min;
+        else if (agg_str == "max") agg = AggType::Max;
+        return reshape::pivot_table(table, index_col, columns_col, values_col, agg, fill_value);
+    }, py::arg("table"), py::arg("index_col"), py::arg("columns_col"), py::arg("values_col"),
+       py::arg("agg") = "mean", py::arg("fill_value") = 0.0);
+
+    m.def("crosstab", &reshape::crosstab,
+          py::arg("table"), py::arg("index_col"), py::arg("columns_col"),
+          py::arg("margins") = false, py::arg("margins_name") = "All");
+
+    m.def("explode", [](const Table& table, const std::string& column_name, const std::string& sep) {
+        char delimiter = sep.empty() ? ',' : sep[0];
+        return reshape::explode(table, column_name, delimiter);
+    }, py::arg("table"), py::arg("column_name"), py::arg("delimiter") = ",");
 }
+
 
 
 
