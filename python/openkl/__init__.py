@@ -547,6 +547,15 @@ from .multiindex import (
     stack,
 )
 from . import multiindex
+from .c_data import (
+    to_c_array,
+    from_c_array,
+    to_c_stream,
+    from_c_stream,
+    from_arrow,
+    to_arrow,
+)
+from . import c_data
 
 __version__ = "0.1.0"
 
@@ -939,6 +948,14 @@ __all__ = [
     "unstack",
     "stack",
     "multiindex",
+    # Zero-Copy Arrow C Data Interface & PyCapsule Bridge (Phase 59)
+    "to_c_array",
+    "from_c_array",
+    "to_c_stream",
+    "from_c_stream",
+    "from_arrow",
+    "to_arrow",
+    "c_data",
 ]
 
 

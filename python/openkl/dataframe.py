@@ -1210,6 +1210,30 @@ class DataFrame:
         """Standard Python Array API DLPack export protocol."""
         return self.to_dlpack()
 
+    def __arrow_c_array__(self, requested_schema=None):
+        """Standard Apache Arrow C Data Interface PyCapsule export protocol (Struct Array / RecordBatch)."""
+        return _openkl.export_table_to_c_array_capsule(self._tbl)
+
+    def __arrow_c_stream__(self, requested_schema=None):
+        """Standard Apache Arrow C Stream Interface PyCapsule export protocol."""
+        return _openkl.export_table_to_c_stream_capsule(self._tbl)
+
+    def to_arrow(self):
+        """Export DataFrame to PyArrow Table via zero-copy PyCapsules."""
+        from .c_data import to_arrow
+        return to_arrow(self)
+
+    @classmethod
+    def from_arrow(cls, arrow_obj, device: str = "cpu") -> "DataFrame":
+        """Import DataFrame from PyArrow Table/RecordBatch or any object implementing Arrow PyCapsule protocols."""
+        from .c_data import from_arrow
+        res = from_arrow(arrow_obj, device=device)
+        if isinstance(res, DataFrame):
+            return res
+        elif hasattr(res, "to_frame"):
+            return res.to_frame()
+        raise TypeError(f"Cannot convert {type(arrow_obj)} to DataFrame")
+
     @property
     def graph(self):
         """Columnar graph analytics accessor."""

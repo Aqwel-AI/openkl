@@ -598,13 +598,14 @@ flowchart TD
 
 ---
 
-### 📂 Phase 59: Zero-Copy Arrow C Data Interface & PyCapsule Bridge (`openkl.c_data`)
+### ✅ Phase 59: Zero-Copy Arrow C Data Interface & PyCapsule Bridge (`openkl.c_data`)
 * **Why It Replaces Pandas & Polars**:
   The modern Python ecosystem (Polars, DuckDB, PyTorch, Ray) standardizes on the Arrow C Data Interface (`__arrow_c_array__`, `__arrow_c_stream__`). OpenKL implements full PyCapsule C Data Interface compliance, enabling nanosecond zero-copy pointer exchanges across arbitrary C/C++/Rust libraries.
 * **Key Deliverables**:
   - `__arrow_c_array__` on `Series` and `Column`.
-  - `__arrow_c_stream__` on `DataFrame` and `Table`.
-  - Instant zero-copy query execution directly from DuckDB and Polars without converting through Python objects.
+  - `__arrow_c_stream__` and `__arrow_c_array__` on `DataFrame` and `Table`.
+  - Native zero-copy PyCapsule export and import with PyArrow, Polars (including StringView support), and DuckDB.
+  - Zero-allocation memory reference ownership via `private_data` and clean release hooks.
 
 ---
 

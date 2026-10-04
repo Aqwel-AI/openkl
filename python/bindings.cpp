@@ -1637,6 +1637,141 @@ PYBIND11_MODULE(_openkl, m) {
         auto res = multiindex::stack(table, index, columns_to_stack);
         return py::make_tuple(res.table, res.index);
     }, py::arg("table"), py::arg("index"), py::arg("columns_to_stack"));
+
+    // Zero-Copy Arrow C Data Interface & PyCapsule Bridge (Phase 59)
+    m.def("export_column_to_c_capsule", [](const Column& col) {
+        auto* schema = new c_data::ArrowSchema();
+        std::memset(schema, 0, sizeof(c_data::ArrowSchema));
+        auto* array = new c_data::ArrowArray();
+        std::memset(array, 0, sizeof(c_data::ArrowArray));
+
+        c_data::export_column_to_c(col, schema, array);
+
+        py::capsule s_cap(schema, "arrow_schema", [](PyObject* cap) {
+            const char* name = PyCapsule_GetName(cap);
+            void* ptr = PyCapsule_GetPointer(cap, name);
+            PyErr_Clear();
+            if (ptr) {
+                auto* s = static_cast<c_data::ArrowSchema*>(ptr);
+                if (s->release) s->release(s);
+                delete s;
+            }
+        });
+
+        py::capsule a_cap(array, "arrow_array", [](PyObject* cap) {
+            const char* name = PyCapsule_GetName(cap);
+            void* ptr = PyCapsule_GetPointer(cap, name);
+            PyErr_Clear();
+            if (ptr) {
+                auto* a = static_cast<c_data::ArrowArray*>(ptr);
+                if (a->release) a->release(a);
+                delete a;
+            }
+        });
+
+        return py::make_tuple(s_cap, a_cap);
+    }, py::arg("col"));
+
+    m.def("import_column_from_c_capsule", [](py::capsule schema_cap, py::capsule array_cap, DeviceType device) {
+        const char* s_name = PyCapsule_GetName(schema_cap.ptr());
+        const char* a_name = PyCapsule_GetName(array_cap.ptr());
+        void* s_ptr = PyCapsule_GetPointer(schema_cap.ptr(), s_name);
+        void* a_ptr = PyCapsule_GetPointer(array_cap.ptr(), a_name);
+        if (!s_ptr || !a_ptr) {
+            throw std::runtime_error("Invalid Arrow C Data capsules for column import");
+        }
+        auto* schema = static_cast<c_data::ArrowSchema*>(s_ptr);
+        auto* array = static_cast<c_data::ArrowArray*>(a_ptr);
+
+        auto col = c_data::import_column_from_c(schema, array, device);
+        return col;
+    }, py::arg("schema_capsule"), py::arg("array_capsule"), py::arg("device") = DeviceType::CPU);
+
+    m.def("export_table_to_c_array_capsule", [](const Table& tbl) {
+        auto* schema = new c_data::ArrowSchema();
+        std::memset(schema, 0, sizeof(c_data::ArrowSchema));
+        auto* array = new c_data::ArrowArray();
+        std::memset(array, 0, sizeof(c_data::ArrowArray));
+
+        c_data::export_table_to_c_array(tbl, schema, array);
+
+        py::capsule s_cap(schema, "arrow_schema", [](PyObject* cap) {
+            const char* name = PyCapsule_GetName(cap);
+            void* ptr = PyCapsule_GetPointer(cap, name);
+            PyErr_Clear();
+            if (ptr) {
+                auto* s = static_cast<c_data::ArrowSchema*>(ptr);
+                if (s->release) s->release(s);
+                delete s;
+            }
+        });
+
+        py::capsule a_cap(array, "arrow_array", [](PyObject* cap) {
+            const char* name = PyCapsule_GetName(cap);
+            void* ptr = PyCapsule_GetPointer(cap, name);
+            PyErr_Clear();
+            if (ptr) {
+                auto* a = static_cast<c_data::ArrowArray*>(ptr);
+                if (a->release) a->release(a);
+                delete a;
+            }
+        });
+
+        return py::make_tuple(s_cap, a_cap);
+    }, py::arg("table"));
+
+    m.def("import_table_from_c_array_capsule", [](py::capsule schema_cap, py::capsule array_cap, DeviceType device) {
+        const char* s_name = PyCapsule_GetName(schema_cap.ptr());
+        const char* a_name = PyCapsule_GetName(array_cap.ptr());
+        void* s_ptr = PyCapsule_GetPointer(schema_cap.ptr(), s_name);
+        void* a_ptr = PyCapsule_GetPointer(array_cap.ptr(), a_name);
+        if (!s_ptr || !a_ptr) {
+            throw std::runtime_error("Invalid Arrow C Data capsules for table import");
+        }
+        auto* schema = static_cast<c_data::ArrowSchema*>(s_ptr);
+        auto* array = static_cast<c_data::ArrowArray*>(a_ptr);
+
+        auto tbl = c_data::import_table_from_c_array(schema, array, device);
+        return tbl;
+    }, py::arg("schema_capsule"), py::arg("array_capsule"), py::arg("device") = DeviceType::CPU);
+
+    m.def("export_table_to_c_stream_capsule", [](const Table& tbl) {
+        auto* stream = new c_data::ArrowArrayStream();
+        std::memset(stream, 0, sizeof(c_data::ArrowArrayStream));
+
+        c_data::export_table_to_c_stream(tbl, stream);
+
+        return py::capsule(stream, "arrow_array_stream", [](PyObject* cap) {
+            const char* name = PyCapsule_GetName(cap);
+            void* ptr = PyCapsule_GetPointer(cap, name);
+            PyErr_Clear();
+            if (ptr) {
+                auto* st = static_cast<c_data::ArrowArrayStream*>(ptr);
+                if (st->release) st->release(st);
+                delete st;
+            }
+        });
+    }, py::arg("table"));
+
+    m.def("import_table_from_c_stream_capsule", [](py::capsule stream_cap, DeviceType device) {
+        const char* st_name = PyCapsule_GetName(stream_cap.ptr());
+        void* st_ptr = PyCapsule_GetPointer(stream_cap.ptr(), st_name);
+        if (!st_ptr) {
+            throw std::runtime_error("Invalid ArrowArrayStream capsule for stream import");
+        }
+        auto* stream = static_cast<c_data::ArrowArrayStream*>(st_ptr);
+
+        auto tbl = c_data::import_table_from_c_stream(stream, device);
+        return tbl;
+    }, py::arg("stream_capsule"), py::arg("device") = DeviceType::CPU);
+
+    m.def("is_arrow_schema_struct", [](py::capsule schema_cap) {
+        const char* s_name = PyCapsule_GetName(schema_cap.ptr());
+        void* s_ptr = PyCapsule_GetPointer(schema_cap.ptr(), s_name);
+        if (!s_ptr) return false;
+        auto* schema = static_cast<c_data::ArrowSchema*>(s_ptr);
+        return schema->format && std::strncmp(schema->format, "+s", 2) == 0;
+    }, py::arg("schema_capsule"));
 }
 
 

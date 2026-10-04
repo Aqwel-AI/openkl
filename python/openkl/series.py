@@ -190,6 +190,26 @@ class Series:
         """Standard Python Array API DLPack export protocol."""
         return self.to_dlpack()
 
+    def __arrow_c_array__(self, requested_schema=None):
+        """Standard Apache Arrow C Data Interface PyCapsule export protocol."""
+        return _openkl.export_column_to_c_capsule(self._col)
+
+    def to_arrow(self):
+        """Export Series to PyArrow Array via zero-copy PyCapsules."""
+        from .c_data import to_arrow
+        return to_arrow(self)
+
+    @classmethod
+    def from_arrow(cls, arrow_array, device: str = "cpu") -> "Series":
+        """Import Series from PyArrow Array or any object implementing __arrow_c_array__."""
+        from .c_data import from_arrow
+        res = from_arrow(arrow_array, device=device)
+        if isinstance(res, Series):
+            return res
+        elif hasattr(res, "columns") and len(res.columns) == 1:
+            return res[res.columns[0]]
+        raise TypeError(f"Cannot convert {type(arrow_array)} to Series")
+
     @property
     def name(self):
         return self._col.name()

@@ -4433,6 +4433,96 @@ int main() {
         std::cout << "[PASS] 64. Hierarchical Indexing, Multi-Level Slicing & Pivot Stacking (Phase 58 Parity)" << std::endl;
     }
 
+    // =========================================================================
+    // 65. Zero-Copy Arrow C Data Interface & PyCapsule Stream Bridge (Phase 59 Parity)
+    // =========================================================================
+    {
+        // 65.1 Column Export & Import via Arrow C Data Interface
+        std::vector<double> vals = {1.5, 2.5, 3.5, 4.5, 5.5};
+        auto col = openkl::Column::from_vector<double>(vals, openkl::DeviceType::CPU, "prices");
+
+        openkl::c_data::ArrowSchema schema;
+        openkl::c_data::ArrowArray array;
+        openkl::c_data::export_column_to_c(*col, &schema, &array);
+
+        ASSERT_TRUE(std::strcmp(schema.format, "g") == 0, "Schema format must be 'g' for float64");
+        ASSERT_TRUE(std::strcmp(schema.name, "prices") == 0, "Schema name must be 'prices'");
+        ASSERT_TRUE(array.length == 5, "Array length mismatch");
+        ASSERT_TRUE(array.n_buffers == 2, "Array n_buffers mismatch");
+        ASSERT_TRUE(array.buffers[1] != nullptr, "Array data buffer must not be null");
+
+        // Verify zero-copy pointer match
+        const double* exported_data = static_cast<const double*>(array.buffers[1]);
+        ASSERT_FLOAT_NEAR(exported_data[0], 1.5, 1e-6, "Exported data index 0 mismatch");
+        ASSERT_FLOAT_NEAR(exported_data[4], 5.5, 1e-6, "Exported data index 4 mismatch");
+
+        // Import back from C Data structs
+        auto imported_col = openkl::c_data::import_column_from_c(&schema, &array);
+        ASSERT_TRUE(imported_col != nullptr, "Imported column must not be null");
+        ASSERT_TRUE(imported_col->size() == 5, "Imported column size mismatch");
+        ASSERT_TRUE(imported_col->type() == openkl::DataType::Float64, "Imported column type mismatch");
+        ASSERT_TRUE(imported_col->name() == "prices", "Imported column name mismatch");
+        const double* imported_data = imported_col->data<double>();
+        for (size_t i = 0; i < 5; ++i) {
+            ASSERT_FLOAT_NEAR(imported_data[i], vals[i], 1e-6, "Imported data parity mismatch");
+        }
+        ASSERT_TRUE(schema.release == nullptr, "Schema release pointer must be null after import");
+        ASSERT_TRUE(array.release == nullptr, "Array release pointer must be null after import");
+
+        // 65.2 String Column Export & Import (3 Buffers)
+        std::vector<std::string> str_vals = {"apple", "banana", "cherry"};
+        auto str_col = openkl::Column::from_strings(str_vals, openkl::DeviceType::CPU, "fruits");
+
+        openkl::c_data::ArrowSchema str_schema;
+        openkl::c_data::ArrowArray str_array;
+        openkl::c_data::export_column_to_c(*str_col, &str_schema, &str_array);
+
+        ASSERT_TRUE(std::strcmp(str_schema.format, "u") == 0, "String format must be 'u'");
+        ASSERT_TRUE(str_array.length == 3, "String array length mismatch");
+        ASSERT_TRUE(str_array.n_buffers == 3, "String array n_buffers must be 3 (nulls, offsets, bytes)");
+
+        auto imported_str_col = openkl::c_data::import_column_from_c(&str_schema, &str_array);
+        ASSERT_TRUE(imported_str_col->size() == 3, "Imported string column size mismatch");
+        ASSERT_TRUE(imported_str_col->get_string(0) == "apple", "Imported string 0 mismatch");
+        ASSERT_TRUE(imported_str_col->get_string(1) == "banana", "Imported string 1 mismatch");
+        ASSERT_TRUE(imported_str_col->get_string(2) == "cherry", "Imported string 2 mismatch");
+
+        // 65.3 Table Export & Import via Arrow C Struct Array (RecordBatch)
+        openkl::Table tbl;
+        tbl.add_column(col);
+        tbl.add_column(openkl::Column::from_vector<int64_t>({10, 20, 30, 40, 50}, openkl::DeviceType::CPU, "qty"));
+
+        openkl::c_data::ArrowSchema tbl_schema;
+        openkl::c_data::ArrowArray tbl_array;
+        openkl::c_data::export_table_to_c_array(tbl, &tbl_schema, &tbl_array);
+
+        ASSERT_TRUE(std::strcmp(tbl_schema.format, "+s") == 0, "Table schema must be struct '+s'");
+        ASSERT_TRUE(tbl_schema.n_children == 2, "Table schema n_children mismatch");
+        ASSERT_TRUE(tbl_array.length == 5, "Table array length mismatch");
+        ASSERT_TRUE(tbl_array.n_children == 2, "Table array n_children mismatch");
+
+        auto imported_tbl = openkl::c_data::import_table_from_c_array(&tbl_schema, &tbl_array);
+        ASSERT_TRUE(imported_tbl->num_rows() == 5, "Imported table row count mismatch");
+        ASSERT_TRUE(imported_tbl->num_columns() == 2, "Imported table column count mismatch");
+        ASSERT_TRUE(imported_tbl->has_column("prices"), "Imported table missing 'prices'");
+        ASSERT_TRUE(imported_tbl->has_column("qty"), "Imported table missing 'qty'");
+
+        // 65.4 Table Export & Import via ArrowArrayStream
+        openkl::c_data::ArrowArrayStream stream;
+        openkl::c_data::export_table_to_c_stream(tbl, &stream);
+
+        ASSERT_TRUE(stream.get_schema != nullptr, "Stream get_schema must be valid");
+        ASSERT_TRUE(stream.get_next != nullptr, "Stream get_next must be valid");
+
+        auto streamed_tbl = openkl::c_data::import_table_from_c_stream(&stream);
+        ASSERT_TRUE(streamed_tbl->num_rows() == 5, "Streamed table row count mismatch");
+        ASSERT_TRUE(streamed_tbl->num_columns() == 2, "Streamed table column count mismatch");
+        const int64_t* q_data = streamed_tbl->get_column("qty")->data<int64_t>();
+        ASSERT_TRUE(q_data[0] == 10 && q_data[4] == 50, "Streamed table data parity mismatch");
+
+        std::cout << "[PASS] 65. Zero-Copy Arrow C Data Interface & PyCapsule Stream Bridge (Phase 59 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

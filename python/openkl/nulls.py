@@ -132,3 +132,22 @@ def drop_nulls(obj: Any, subset: Optional[Union[str, List[str]]] = None) -> Any:
         res_tbl = _openkl.drop_nulls_table(obj._tbl, subset)
         return DataFrame(res_tbl, device=obj.device)
     raise TypeError(f"Expected Series or DataFrame, got {type(obj)}")
+
+
+def set_null_mask(s: Any, mask: Any) -> Any:
+    """
+    Set null bitmap mask on a Series.
+    mask: list of booleans or Series (True = null, False = valid).
+    """
+    from .series import Series
+    if not isinstance(s, Series):
+        raise TypeError(f"Expected Series, got {type(s)}")
+    if isinstance(mask, list):
+        mask_s = Series([1 if m else 0 for m in mask], dtype=_openkl.DataType.UInt8)
+    elif isinstance(mask, Series):
+        mask_s = mask
+    else:
+        mask_s = Series(list(mask), dtype=_openkl.DataType.UInt8)
+    res_col = _openkl.set_null_mask(s._col, mask_s._col)
+    return Series(res_col, name=s.name, device=s.device)
+
