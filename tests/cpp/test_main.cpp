@@ -3831,6 +3831,101 @@ int main() {
         std::cout << "[PASS] 56. Concurrent Multi-File Parquet Scanner & Hive Directory Pruning (Phase 50 Parity)" << std::endl;
     }
 
+    // --------------------------------------------------------------------------
+    // 57. Phase 51: Vectorized String & Regular Expression Processing Engine
+    // --------------------------------------------------------------------------
+    {
+        using namespace openkl;
+        using namespace openkl::strings;
+
+        std::vector<std::string> raw_strings = {
+            "order_id: 1045, amount: $450.50",
+            "order_id: 2099, amount: $120.00",
+            "order_id: 3301, amount: $89.99",
+            "invalid_record_here",
+            "order_id: 4500, amount: $999.00"
+        };
+        auto col_str = Column::from_strings(raw_strings, DeviceType::CPU, "raw_data");
+
+        // 57.1 Regex Extraction (Group 1: order number)
+        std::string pat_order = "order_id: ([0-9]+)";
+        auto extracted_order = strings::str_extract(*col_str, pat_order, 1);
+        ASSERT_TRUE(extracted_order != nullptr, "str_extract returned null");
+        ASSERT_TRUE(extracted_order->get_string(0) == "1045", "Row 0 order id mismatch");
+        ASSERT_TRUE(extracted_order->get_string(1) == "2099", "Row 1 order id mismatch");
+        ASSERT_TRUE(extracted_order->get_string(2) == "3301", "Row 2 order id mismatch");
+        ASSERT_TRUE(extracted_order->get_string(3) == "", "Row 3 invalid record must be empty");
+        ASSERT_TRUE(extracted_order->get_string(4) == "4500", "Row 4 order id mismatch");
+
+        // 57.2 Multiple Named Groups Extraction into Table
+        std::string pat_groups = "order_id: ([0-9]+), amount: \\$([0-9]+\\.[0-9]+)";
+        auto extracted_tbl = strings::str_extract_groups(*col_str, pat_groups, {"order_id", "amount"});
+        ASSERT_TRUE(extracted_tbl != nullptr, "str_extract_groups returned null");
+        ASSERT_TRUE(extracted_tbl->num_columns() == 2, "Extracted table column count mismatch");
+        ASSERT_TRUE(extracted_tbl->num_rows() == 5, "Extracted table row count mismatch");
+        ASSERT_TRUE(extracted_tbl->get_column("order_id")->get_string(0) == "1045", "order_id group mismatch");
+        ASSERT_TRUE(extracted_tbl->get_column("amount")->get_string(0) == "450.50", "amount group mismatch");
+        ASSERT_TRUE(extracted_tbl->get_column("order_id")->get_string(3) == "", "Unmatched row must be empty string");
+
+        // 57.3 Extract All Matches into ListColumn
+        std::vector<std::string> codes = {"ERR404 and ERR500", "no errors", "ERR200, ERR301, ERR503"};
+        auto col_codes = Column::from_strings(codes, DeviceType::CPU, "logs");
+        auto list_matches = strings::str_extract_all(*col_codes, "ERR[0-9]+");
+        ASSERT_TRUE(list_matches != nullptr, "str_extract_all returned null");
+        ASSERT_TRUE(list_matches->size() == 3, "ListColumn size mismatch");
+        ASSERT_TRUE(list_matches->get_as_strings(0).size() == 2, "Row 0 match count mismatch (2)");
+        ASSERT_TRUE(list_matches->get_as_strings(0)[0] == "ERR404", "Row 0 first match mismatch");
+        ASSERT_TRUE(list_matches->get_as_strings(0)[1] == "ERR500", "Row 0 second match mismatch");
+        ASSERT_TRUE(list_matches->get_as_strings(1).empty(), "Row 1 must have 0 matches");
+        ASSERT_TRUE(list_matches->get_as_strings(2).size() == 3, "Row 2 match count mismatch (3)");
+
+        // 57.4 Regex Replace All
+        auto replaced = strings::str_replace_all_regex(*col_codes, "ERR([0-9]+)", "CODE_$1");
+        ASSERT_TRUE(replaced->get_string(0) == "CODE_404 and CODE_500", "Replace all regex mismatch");
+        ASSERT_TRUE(replaced->get_string(1) == "no errors", "Replace all non-matching string mismatch");
+
+        // 57.5 Split and Split Expand
+        std::vector<std::string> csv_items = {"apple,banana,cherry", "dog,cat", "one"};
+        auto col_csv = Column::from_strings(csv_items, DeviceType::CPU, "csv");
+        auto split_list = strings::str_split(*col_csv, ",");
+        ASSERT_TRUE(split_list->get_as_strings(0).size() == 3, "Row 0 split tokens count mismatch");
+        ASSERT_TRUE(split_list->get_as_strings(0)[1] == "banana", "Row 0 token 1 mismatch");
+        ASSERT_TRUE(split_list->get_as_strings(1).size() == 2, "Row 1 split tokens count mismatch");
+
+        auto split_tbl = strings::str_split_expand(*col_csv, ",");
+        ASSERT_TRUE(split_tbl->num_columns() == 3, "Expanded table column count mismatch");
+        ASSERT_TRUE(split_tbl->get_column(0)->get_string(0) == "apple", "Expanded col 0 row 0 mismatch");
+        ASSERT_TRUE(split_tbl->get_column(1)->get_string(0) == "banana", "Expanded col 1 row 0 mismatch");
+        ASSERT_TRUE(split_tbl->get_column(2)->get_string(0) == "cherry", "Expanded col 2 row 0 mismatch");
+        ASSERT_TRUE(split_tbl->get_column(2)->get_string(1) == "", "Padded row should be empty string");
+
+        // 57.6 Slicing, Stripping, Padding & zfill
+        std::vector<std::string> messy = {"  hello world  ", "apple", "-42", "+7"};
+        auto col_messy = Column::from_strings(messy, DeviceType::CPU, "messy");
+
+        auto sliced = strings::str_slice(*col_messy, 2, 5);
+        ASSERT_TRUE(sliced->get_string(0) == "hello", "Slice mismatch");
+
+        auto stripped = strings::str_strip(*col_messy);
+        ASSERT_TRUE(stripped->get_string(0) == "hello world", "Strip whitespace mismatch");
+
+        auto padded = strings::str_pad_start(*stripped, 15, '*');
+        ASSERT_TRUE(padded->get_string(0) == "****hello world", "Pad start mismatch");
+
+        auto zfilled_neg = strings::str_zfill(*col_messy, 6);
+        ASSERT_TRUE(zfilled_neg->get_string(2) == "-00042", "zfill negative sign mismatch");
+        ASSERT_TRUE(zfilled_neg->get_string(3) == "+00007", "zfill positive sign mismatch");
+
+        // 57.7 Count Matches
+        auto counts = strings::str_count_matches(*col_messy, "l", false);
+        const int32_t* c_data = counts->data<int32_t>();
+        ASSERT_TRUE(c_data[0] == 3, "Count occurrences of 'l' in 'hello world' must be 3");
+        ASSERT_TRUE(c_data[1] == 1, "Count occurrences of 'l' in 'apple' must be 1");
+        ASSERT_TRUE(c_data[2] == 0, "Count occurrences of 'l' in '-42' must be 0");
+
+        std::cout << "[PASS] 57. Vectorized String & Regular Expression Processing Engine (Phase 51 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

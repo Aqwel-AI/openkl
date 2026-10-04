@@ -26,12 +26,27 @@ class Series:
     def __init__(self, data, name=None, dtype=None, device="auto", index=None):
         self._name = name or ""
         self._index = [str(x) for x in index] if index is not None else None
+        self._list_col = None
+        self._struct_col = None
+        self._size_override = None
         dev = _parse_device(device)
 
         if isinstance(data, _openkl.Column):
             self._col = data
             if name:
                 self._col.set_name(str(name))
+        elif isinstance(data, _openkl.ListColumn):
+            self._list_col = data
+            self._col = data.values
+            self._size_override = len(data)
+            if name:
+                self._list_col.name = str(name)
+        elif isinstance(data, _openkl.StructColumn):
+            self._struct_col = data
+            self._col = data.field(0) if data.num_fields > 0 else None
+            self._size_override = len(data)
+            if name:
+                self._struct_col.name = str(name)
         elif dtype in ("category", "categorical"):
             str_list = [str(x) for x in data]
             self._col = _openkl.Column.from_categorical(str_list, dev, str(self._name))
@@ -181,7 +196,9 @@ class Series:
         return str(self._col.device()).replace("DeviceType.", "")
 
     def __len__(self):
-        return self._col.size()
+        if hasattr(self, "_size_override") and self._size_override is not None:
+            return self._size_override
+        return self._col.size() if self._col is not None else 0
 
     # =========================================================================
     # Reductions & Statistics
@@ -672,6 +689,8 @@ class Series:
         return self.copy()
 
     def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(f"'Series' object has no attribute '{name}'")
         from .pandas_compat import is_pandas_compat_enabled, execute_pandas_fallback
         if is_pandas_compat_enabled():
             return lambda *args, **kwargs: execute_pandas_fallback(self, name, *args, **kwargs)
@@ -739,17 +758,23 @@ class Series:
 
     def to_numpy(self):
         """Return as a NumPy array."""
+        if hasattr(self, "_list_col") and self._list_col is not None:
+            return np.array(self.to_list(), dtype=object)
         return self._col.to_numpy()
 
     def to_list(self):
         """Return as a standard Python list."""
+        if hasattr(self, "_list_col") and self._list_col is not None:
+            return [self._list_col.get_as_strings(i) for i in range(len(self._list_col))]
         return self._col.to_list()
 
     def __repr__(self):
+        if hasattr(self, "_list_col") and self._list_col is not None:
+            return repr(self._list_col)
         return self._col.to_string(10)
 
 class StringAccessor:
-    """Vectorized string methods for OpenKL Series."""
+    """Vectorized string methods for OpenKL Series (Pandas & Polars parity)."""
     def __init__(self, series):
         self._s = series
 
@@ -757,29 +782,159 @@ class StringAccessor:
         """Compute the length of each string."""
         return Series(_openkl.str_len(self._s._col), name=f"{self._s.name}_len", device=self._s.device)
 
-    def contains(self, pat):
-        """Check whether each string contains pattern."""
-        return Series(_openkl.str_contains(self._s._col, str(pat)), name=f"{self._s.name}_contains", device=self._s.device)
+    def lengths(self):
+        """Alias for len() matching Polars API."""
+        return self.len()
+
+    def contains(self, pat, regex=False):
+        """Check whether each string contains pattern (substring or regex)."""
+        return Series(_openkl.str_contains(self._s._col, str(pat), bool(regex)), name=f"{self._s.name}_contains", device=self._s.device)
 
     def startswith(self, prefix):
         """Check whether each string starts with prefix."""
         return Series(_openkl.str_startswith(self._s._col, str(prefix)), name=f"{self._s.name}_startswith", device=self._s.device)
 
+    def starts_with(self, prefix):
+        """Polars alias for startswith."""
+        return self.startswith(prefix)
+
     def endswith(self, suffix):
         """Check whether each string ends with suffix."""
         return Series(_openkl.str_endswith(self._s._col, str(suffix)), name=f"{self._s.name}_endswith", device=self._s.device)
+
+    def ends_with(self, suffix):
+        """Polars alias for endswith."""
+        return self.endswith(suffix)
 
     def lower(self):
         """Convert each string to lowercase."""
         return Series(_openkl.str_lower(self._s._col), name=self._s.name, device=self._s.device)
 
+    def to_lowercase(self):
+        """Polars alias for lower()."""
+        return self.lower()
+
     def upper(self):
         """Convert each string to uppercase."""
         return Series(_openkl.str_upper(self._s._col), name=self._s.name, device=self._s.device)
 
+    def to_uppercase(self):
+        """Polars alias for upper()."""
+        return self.upper()
+
     def replace(self, from_str, to_str):
         """Replace occurrences of substring with target string."""
         return Series(_openkl.str_replace(self._s._col, str(from_str), str(to_str)), name=self._s.name, device=self._s.device)
+
+    def replace_all(self, pattern, replacement):
+        """Replace all regular expression matches with replacement string."""
+        import re
+        cleaned_pat = re.sub(r"\(\?P<[a-zA-Z_][a-zA-Z0-9_]*>", "(", str(pattern))
+        return Series(_openkl.str_replace_all_regex(self._s._col, cleaned_pat, str(replacement)), name=self._s.name, device=self._s.device)
+
+    def extract(self, pat, group_index=1, expand=False):
+        """
+        Extract regular expression capture groups.
+        If expand=True, returns a DataFrame with extracted capture group columns.
+        If expand=False, returns a Series for the specified group_index.
+        """
+        import re
+        cleaned_pat = re.sub(r"\(\?P<[a-zA-Z_][a-zA-Z0-9_]*>", "(", str(pat))
+        if expand:
+            from .dataframe import DataFrame
+            try:
+                rx = re.compile(pat)
+                if rx.groupindex:
+                    group_names = list(rx.groupindex.keys())
+                elif rx.groups > 1:
+                    group_names = [str(i) for i in range(rx.groups)]
+                else:
+                    group_names = [self._s.name or "0"]
+            except Exception:
+                group_names = [self._s.name or "0"]
+
+            tbl = _openkl.str_extract_groups(self._s._col, cleaned_pat, group_names)
+            return DataFrame(tbl)
+        else:
+            return Series(_openkl.str_extract(self._s._col, cleaned_pat, int(group_index)), name=self._s.name, device=self._s.device)
+
+    def extract_all(self, pat):
+        """Extract all regex matches into a ListColumn Series."""
+        import re
+        cleaned_pat = re.sub(r"\(\?P<[a-zA-Z_][a-zA-Z0-9_]*>", "(", str(pat))
+        return Series(_openkl.str_extract_all(self._s._col, cleaned_pat), name=f"{self._s.name}_extracted", device=self._s.device)
+
+    def split(self, by=" ", expand=False, n=-1):
+        """
+        Split strings by delimiter.
+        If expand=True, returns a DataFrame of split columns.
+        If expand=False, returns a Series of lists.
+        """
+        if expand:
+            from .dataframe import DataFrame
+            tbl = _openkl.str_split_expand(self._s._col, str(by), int(n))
+            return DataFrame(tbl)
+        else:
+            return Series(_openkl.str_split(self._s._col, str(by)), name=f"{self._s.name}_split", device=self._s.device)
+
+    def slice(self, offset, length=None):
+        """Substring slice supporting positive and negative offsets."""
+        length_val = 999999999 if length is None else int(length)
+        return Series(_openkl.str_slice(self._s._col, int(offset), length_val), name=self._s.name, device=self._s.device)
+
+    def strip(self, chars=" \t\r\n"):
+        """Strip leading and trailing characters."""
+        return Series(_openkl.str_strip(self._s._col, str(chars)), name=self._s.name, device=self._s.device)
+
+    def strip_chars(self, chars=" \t\r\n"):
+        """Polars alias for strip()."""
+        return self.strip(chars)
+
+    def lstrip(self, chars=" \t\r\n"):
+        """Strip leading characters."""
+        return Series(_openkl.str_lstrip(self._s._col, str(chars)), name=self._s.name, device=self._s.device)
+
+    def strip_chars_start(self, chars=" \t\r\n"):
+        """Polars alias for lstrip()."""
+        return self.lstrip(chars)
+
+    def rstrip(self, chars=" \t\r\n"):
+        """Strip trailing characters."""
+        return Series(_openkl.str_rstrip(self._s._col, str(chars)), name=self._s.name, device=self._s.device)
+
+    def strip_chars_end(self, chars=" \t\r\n"):
+        """Polars alias for rstrip()."""
+        return self.rstrip(chars)
+
+    def pad_start(self, target_len, fill_char=" "):
+        """Left-pad string to target_len."""
+        fc = str(fill_char)[0] if fill_char else " "
+        return Series(_openkl.str_pad_start(self._s._col, int(target_len), fc), name=self._s.name, device=self._s.device)
+
+    def rjust(self, width, fillchar=" "):
+        """Pandas alias for pad_start."""
+        return self.pad_start(width, fillchar)
+
+    def pad_end(self, target_len, fill_char=" "):
+        """Right-pad string to target_len."""
+        fc = str(fill_char)[0] if fill_char else " "
+        return Series(_openkl.str_pad_end(self._s._col, int(target_len), fc), name=self._s.name, device=self._s.device)
+
+    def ljust(self, width, fillchar=" "):
+        """Pandas alias for pad_end."""
+        return self.pad_end(width, fillchar)
+
+    def zfill(self, width):
+        """Pad string on the left with zeros, handling signs."""
+        return Series(_openkl.str_zfill(self._s._col, int(width)), name=self._s.name, device=self._s.device)
+
+    def count_matches(self, pat, regex=False):
+        """Count occurrences of pattern in each string."""
+        return Series(_openkl.str_count_matches(self._s._col, str(pat), bool(regex)), name=f"{self._s.name}_count", device=self._s.device)
+
+    def count(self, pat):
+        """Pandas/Polars alias for count_matches."""
+        return self.count_matches(pat)
 
 class Rolling:
     """Sliding window calculation over Series."""

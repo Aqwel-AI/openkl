@@ -323,6 +323,8 @@ class DataFrame:
         return rec
 
     def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(f"'DataFrame' object has no attribute '{name}'")
         from .pandas_compat import is_pandas_compat_enabled, execute_pandas_fallback
         if is_pandas_compat_enabled():
             return lambda *args, **kwargs: execute_pandas_fallback(self, name, *args, **kwargs)

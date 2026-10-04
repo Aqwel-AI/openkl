@@ -21,6 +21,8 @@ class _ILocIndexer:
                     idx += n
                 if idx < 0 or idx >= n:
                     raise IndexError(f"index {key} is out of bounds for Series with size {n}")
+                if hasattr(self._obj, "_list_col") and self._obj._list_col is not None:
+                    return self._obj._list_col.get_as_strings(idx)
                 arr = self._obj.to_numpy()
                 return arr[idx]
             elif isinstance(key, slice):

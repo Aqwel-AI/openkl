@@ -424,14 +424,28 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("left"), py::arg("right"), py::arg("on"),
           py::arg("type") = JoinType::Inner, py::arg("suffix_left") = "_x", py::arg("suffix_right") = "_y");
 
-    // Vectorized String Kernels
+    // Vectorized String Kernels (Phase 5 & Phase 51)
     m.def("str_len", &strings::str_len, py::arg("column"));
-    m.def("str_contains", &strings::str_contains, py::arg("column"), py::arg("pattern"));
+    m.def("str_contains", &strings::str_contains, py::arg("column"), py::arg("pattern"), py::arg("is_regex") = false);
     m.def("str_startswith", &strings::str_startswith, py::arg("column"), py::arg("prefix"));
     m.def("str_endswith", &strings::str_endswith, py::arg("column"), py::arg("suffix"));
     m.def("str_lower", &strings::str_lower, py::arg("column"));
     m.def("str_upper", &strings::str_upper, py::arg("column"));
     m.def("str_replace", &strings::str_replace, py::arg("column"), py::arg("from"), py::arg("to"));
+    m.def("str_extract", &strings::str_extract, py::arg("column"), py::arg("regex_pat"), py::arg("group_index") = 1);
+    m.def("str_extract_all", &strings::str_extract_all, py::arg("column"), py::arg("regex_pat"));
+    m.def("str_extract_groups", &strings::str_extract_groups, py::arg("column"), py::arg("regex_pat"), py::arg("group_names"));
+    m.def("str_replace_all_regex", &strings::str_replace_all_regex, py::arg("column"), py::arg("regex_pat"), py::arg("replacement"));
+    m.def("str_split", &strings::str_split, py::arg("column"), py::arg("delimiter"));
+    m.def("str_split_expand", &strings::str_split_expand, py::arg("column"), py::arg("delimiter"), py::arg("max_splits") = -1);
+    m.def("str_slice", &strings::str_slice, py::arg("column"), py::arg("offset"), py::arg("length"));
+    m.def("str_strip", &strings::str_strip, py::arg("column"), py::arg("chars") = " \t\r\n");
+    m.def("str_lstrip", &strings::str_lstrip, py::arg("column"), py::arg("chars") = " \t\r\n");
+    m.def("str_rstrip", &strings::str_rstrip, py::arg("column"), py::arg("chars") = " \t\r\n");
+    m.def("str_pad_start", &strings::str_pad_start, py::arg("column"), py::arg("target_len"), py::arg("fill_char") = ' ');
+    m.def("str_pad_end", &strings::str_pad_end, py::arg("column"), py::arg("target_len"), py::arg("fill_char") = ' ');
+    m.def("str_zfill", &strings::str_zfill, py::arg("column"), py::arg("width"));
+    m.def("str_count_matches", &strings::str_count_matches, py::arg("column"), py::arg("pattern"), py::arg("is_regex") = false);
 
     // Window Functions & Analytical Rollups
     py::enum_<window::RankMethod>(m, "RankMethod")

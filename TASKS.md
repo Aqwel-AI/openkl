@@ -4,7 +4,7 @@ This document serves as the master tracking board for **OpenKL** development, sh
 
 ---
 
-## 🏆 Current Status: 50 Completed Phases (100% Production Verified)
+## 🏆 Current Status: 51 Completed Phases (100% Production Verified)
 
 | Phase | Milestone | Focus Area | Status | Key Throughput / Verification |
 | :---: | :--- | :--- | :---: | :--- |
@@ -58,6 +58,11 @@ This document serves as the master tracking board for **OpenKL** development, sh
 | **48**| **Polars-Parity Vectorized Expression Engine** | Expressions, Multi-Output Aggs & when/then | ✅ | `col`, `lit`, `when/then/otherwise`, `df.select`, `df.with_columns`, `df.group_by().agg()`, `.over()`. |
 | **49**| **Advanced Time-Series Resampling & Imputation** | OHLC, Resampling, ffill, bfill, interpolate & Time Rolling | ✅ | High-speed nanosecond binning, OHLC financial bars, C++ single-pass `ffill`/`bfill`/`interpolate`, `df.rolling("30s")`. |
 | **50**| **Concurrent Multi-File Parquet Scanner & Hive Pruning** | Hive Partitions, Multi-File Glob, Row Group & Pushdown | ✅ | Wildcard glob scanning, automatic Hive partition inference, asynchronous metadata prefetching, partition & row-group pruning. |
+| **51**| **Vectorized String & Regex Processing Engine** | Regex Extract, Pattern Replace, Split & Slicing | ✅ | C++ regex capture groups, `.str.extract()`, `.str.split()`, `.str.replace_all()`, `.str.pad()`. |
+| **52**| **Categorical & Dictionary-Encoded Columnar Engine** | Global Dictionary, Enum Codes & Fast GroupBy | 📋 | Bit-packed integer codes, zero-copy categories, hash-free code aggregation, `CategoricalDtype`. |
+| **53**| **Advanced As-Of Tolerance & Relational Join Engine** | Continuous Tolerance AsOf, Cross, Semi & Anti Joins | 📋 | `join_asof(tolerance="50ms")`, `direction="backward"|"forward"|"nearest"`, cross joins, semi/anti joins. |
+| **54**| **Vectorized Cumulative, Exponential (EWM) & Quantile Kernels** | Exponential Smoothing, Rolling Quantiles & CumMin/Max | 📋 | Exponential weighted moving average (`ewm`), sliding quantiles, `cummin`, `cummax`, `cumprod`. |
+| **55**| **High-Performance Multi-Format Interop Engine** | Zero-Copy Polars, Pandas & Feather/Arrow IPC | 📋 | Bi-directional zero-copy `to_polars()` / `to_pandas()` / `to_arrow()`, Feather IPC stream/file readers. |
 
 
 
@@ -497,7 +502,62 @@ flowchart TD
 
 
 
+
 ---
+
+### ✅ Phase 51: Vectorized String & Regular Expression Processing Engine (`openkl.str`)
+* **Why It Replaces Pandas & Polars**:
+  String processing is one of the biggest bottlenecks in data science and ETL pipelines. Pandas string operations fall back to Python object loops and the GIL, causing 10x-100x slowdowns. Polars provides a fast expression-based string engine. OpenKL introduces a high-performance C++ vectorized string and regex engine operating directly on Arrow contiguous byte buffers, supporting regex extraction with named groups into Structs/DataFrames, split-and-expand, regex replacements, slicing, and string formatting without GIL locks.
+* **Key Deliverables**:
+  - Regular expression extraction: `s.str.extract(pattern, group_index=1)` and regex capture groups into Struct/DataFrame.
+  - Multi-match extraction: `s.str.extract_all(pattern)` returning `List[String]`.
+  - Vectorized regex replacement: `s.str.replace_all(pattern, replacement)` and `s.str.replace(from, to)`.
+  - String splitting with expansion: `s.str.split(by, expand=True)` and `s.str.split(by)`.
+  - Zero-allocation string slicing (`slice(start, length)`), trimming (`strip`, `lstrip`, `rstrip`), padding (`pad_start`, `pad_end`, `zfill`), and character counts.
+  - Polars-style expression DSL integration: `col("name").str.to_uppercase()`, `col("msg").str.contains(r"\d+")`.
+
+---
+
+### 📂 Phase 52: Categorical & Dictionary-Encoded Columnar Engine (`openkl.categorical`)
+* **Why It Replaces Pandas & Polars**:
+  Low-cardinality string columns (like status codes, states, currencies) consume gigabytes of memory and slow down joins and group-bys. Both Pandas `CategoricalDtype` and Polars `Enum` / `Categorical` convert strings into small integer codes (`uint8`/`uint16`/`uint32`) mapped to a unique category dictionary. OpenKL implements a zero-allocation categorical engine with global string caching, order preservation, fast hash-free GroupBy on small codes, and direct memory reduction of up to 90%.
+* **Key Deliverables**:
+  - `CategoricalColumn` with dictionary array and integer codes (`uint8`, `uint16`, `uint32`).
+  - Categorical construction: `okl.Categorical(values, categories=None, ordered=False)`.
+  - Series `.cat` accessor: `s.cat.categories`, `s.cat.codes`, `s.cat.reorder_categories()`, `s.cat.set_categories()`.
+  - Vectorized code-based comparisons and aggregation bypassing string hashing.
+
+---
+
+### 📂 Phase 53: Advanced As-Of Tolerance & Relational Join Engine (`openkl.join`)
+* **Why It Replaces Pandas & Polars**:
+  In quantitative finance, trade quotes and order book executions do not align at identical millisecond timestamps. Pandas `merge_asof` and Polars `join_asof` provide tolerance-bounded nearest-match joins. OpenKL introduces continuous time and numeric tolerance matching (`tolerance="50ms"`, `tolerance=1.5`), multi-directional matching (`backward`, `forward`, `nearest`), exact match toggling, and fast relational cross/semi/anti joins.
+* **Key Deliverables**:
+  - As-of joins with time/numeric tolerance: `df.join_asof(other, on="timestamp", tolerance="100ms", direction="backward")`.
+  - Multi-column `by` partition matching: `by=["symbol"]`.
+  - Relational cross joins (`how="cross"`), semi joins (`how="semi"`), and anti joins (`how="anti"`).
+  - Parallel sorted merge join for zero-memory hash table overhead on pre-sorted data.
+
+---
+
+### 📂 Phase 54: Vectorized Cumulative, Exponential (EWM) & Quantile Analytics (`openkl.window`)
+* **Why It Replaces Pandas & Polars**:
+  Financial trading, algorithmic pricing, and anomaly detection rely heavily on Exponentially Weighted Moving (EWM) averages and rolling percentiles. Pandas `.ewm()` and `.rolling().quantile()` are ubiquitous but computationally expensive. OpenKL implements hardware-accelerated EWM smoothing and sliding/approximate quantile estimation.
+* **Key Deliverables**:
+  - Exponential weighted functions: `s.ewm(span=..., alpha=..., halflife=...).mean()`, `.var()`, `.std()`.
+  - Cumulative extremum kernels: `s.cummin()`, `s.cummax()`, `s.cumprod()`.
+  - Exact and streaming quantiles: `s.quantile(q=0.5, interpolation="linear")` and `s.rolling(window=20).quantile(q=0.95)`.
+
+---
+
+### 📂 Phase 55: High-Performance Multi-Format Serialization & Zero-Copy Interop Engine (`openkl.interop`)
+* **Why It Replaces Pandas & Polars**:
+  A modern dataframe library must seamlessly exchange memory with the existing PyData ecosystem without serialization copies. OpenKL provides direct zero-copy roundtripping to/from Polars, Pandas, and Apache Arrow RecordBatches, as well as native high-speed Feather/Arrow IPC stream reading and writing.
+* **Key Deliverables**:
+  - Polars zero-copy bridge: `df.to_polars()` and `okl.from_polars(pl_df)`.
+  - Pandas zero-copy bridge: `df.to_pandas()` and `okl.from_pandas(pd_df)`.
+  - Apache Arrow RecordBatch IPC reading and writing (`okl.read_ipc`, `df.to_ipc`).
+  - High-throughput Feather format I/O (`okl.read_feather`, `df.to_feather`).
 
 ## 📖 Related Documentation
 - Comprehensive Phase Details: [docs/FUTURE_TASKS.md](docs/FUTURE_TASKS.md)

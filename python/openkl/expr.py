@@ -42,7 +42,7 @@ class Expr:
         elif self.node_type in ("binary_op", "comparison"):
             cols.update(self.attrs["left"].get_referenced_columns())
             cols.update(self.attrs["right"].get_referenced_columns())
-        elif self.node_type in ("unary_op", "window_op"):
+        elif self.node_type in ("unary_op", "window_op", "str_op"):
             cols.update(self.attrs["operand"].get_referenced_columns())
         return cols
 
@@ -234,6 +234,11 @@ class Expr:
         p_cols = [partition_by] if isinstance(partition_by, str) else list(partition_by)
         return Expr("over", operand=self, partition_by=p_cols)
 
+    @property
+    def str(self):
+        """Polars-parity String Expression Namespace (`col('name').str`)."""
+        return ExprString(self)
+
     def to_cpp_expr(self):
         """Convert this symbolic Python Expr into a native C++ ExprNode."""
         from . import _openkl
@@ -372,6 +377,26 @@ class Expr:
                 return operand.cummax()
             else:
                 raise ValueError(f"Unknown window op: {op}")
+        elif self.node_type == "str_op":
+            operand = self.attrs["operand"]._evaluate_fused(df)
+            op = self.attrs["op"]
+            if op == "upper": return operand.str.upper()
+            elif op == "lower": return operand.str.lower()
+            elif op == "len": return operand.str.len()
+            elif op == "contains": return operand.str.contains(self.attrs["pattern"], regex=self.attrs.get("is_regex", False))
+            elif op == "startswith": return operand.str.startswith(self.attrs["prefix"])
+            elif op == "endswith": return operand.str.endswith(self.attrs["suffix"])
+            elif op == "replace": return operand.str.replace(self.attrs["from_str"], self.attrs["to_str"])
+            elif op == "replace_all": return operand.str.replace_all(self.attrs["pattern"], self.attrs["replacement"])
+            elif op == "extract": return operand.str.extract(self.attrs["pattern"], group_index=self.attrs.get("group_index", 1))
+            elif op == "slice": return operand.str.slice(self.attrs["offset"], self.attrs.get("length", None))
+            elif op == "strip": return operand.str.strip(self.attrs.get("chars", " \t\r\n"))
+            elif op == "pad_start": return operand.str.pad_start(self.attrs["target_len"], self.attrs.get("fill_char", " "))
+            elif op == "pad_end": return operand.str.pad_end(self.attrs["target_len"], self.attrs.get("fill_char", " "))
+            elif op == "zfill": return operand.str.zfill(self.attrs["width"])
+            elif op == "count_matches": return operand.str.count_matches(self.attrs["pattern"], regex=self.attrs.get("is_regex", False))
+            else:
+                raise ValueError(f"Unknown str op: {op}")
         else:
             raise ValueError(f"Unknown node type: {self.node_type}")
 
@@ -435,6 +460,60 @@ def when(condition):
     return WhenThen(condition)
 
 
+class ExprString:
+    """Polars-parity String Expression Namespace (`col('name').str`)."""
+    def __init__(self, expr):
+        self._expr = expr
+
+    def to_uppercase(self):
+        return Expr("str_op", op="upper", operand=self._expr)
+
+    def to_lowercase(self):
+        return Expr("str_op", op="lower", operand=self._expr)
+
+    def lengths(self):
+        return Expr("str_op", op="len", operand=self._expr)
+
+    def len(self):
+        return self.lengths()
+
+    def contains(self, pattern, is_regex=False):
+        return Expr("str_op", op="contains", operand=self._expr, pattern=pattern, is_regex=is_regex)
+
+    def starts_with(self, prefix):
+        return Expr("str_op", op="startswith", operand=self._expr, prefix=prefix)
+
+    def ends_with(self, suffix):
+        return Expr("str_op", op="endswith", operand=self._expr, suffix=suffix)
+
+    def replace(self, from_str, to_str):
+        return Expr("str_op", op="replace", operand=self._expr, from_str=from_str, to_str=to_str)
+
+    def replace_all(self, pattern, replacement):
+        return Expr("str_op", op="replace_all", operand=self._expr, pattern=pattern, replacement=replacement)
+
+    def extract(self, pattern, group_index=1):
+        return Expr("str_op", op="extract", operand=self._expr, pattern=pattern, group_index=group_index)
+
+    def slice(self, offset, length=None):
+        return Expr("str_op", op="slice", operand=self._expr, offset=offset, length=length)
+
+    def strip_chars(self, chars=" \t\r\n"):
+        return Expr("str_op", op="strip", operand=self._expr, chars=chars)
+
+    def pad_start(self, target_len, fill_char=" "):
+        return Expr("str_op", op="pad_start", operand=self._expr, target_len=target_len, fill_char=fill_char)
+
+    def pad_end(self, target_len, fill_char=" "):
+        return Expr("str_op", op="pad_end", operand=self._expr, target_len=target_len, fill_char=fill_char)
+
+    def zfill(self, width):
+        return Expr("str_op", op="zfill", operand=self._expr, width=width)
+
+    def count_matches(self, pattern, is_regex=False):
+        return Expr("str_op", op="count_matches", operand=self._expr, pattern=pattern, is_regex=is_regex)
+
+
 def select(df, *exprs):
     """Evaluate one or more expressions against a DataFrame, returning a new DataFrame."""
     from . import _openkl
@@ -448,9 +527,19 @@ def select(df, *exprs):
         else:
             expr_list.append(e)
 
-    cpp_exprs = [e.to_cpp_expr() if hasattr(e, "to_cpp_expr") else col(e).to_cpp_expr() for e in expr_list]
-    res_tbl = _openkl.table_select(df._tbl, cpp_exprs)
-    return DataFrame(res_tbl)
+    try:
+        cpp_exprs = [e.to_cpp_expr() if hasattr(e, "to_cpp_expr") else col(e).to_cpp_expr() for e in expr_list]
+        res_tbl = _openkl.table_select(df._tbl, cpp_exprs)
+        return DataFrame(res_tbl)
+    except Exception:
+        # Fall back to fused Python Series expression evaluator
+        res_cols = {}
+        for e in expr_list:
+            expr_obj = e if isinstance(e, Expr) else col(e)
+            res = expr_obj.evaluate(df)
+            out_name = expr_obj.name
+            res_cols[out_name] = res
+        return DataFrame(res_cols)
 
 
 def with_columns(df, *exprs):
@@ -465,7 +554,17 @@ def with_columns(df, *exprs):
         else:
             expr_list.append(e)
 
-    cpp_exprs = [e.to_cpp_expr() if hasattr(e, "to_cpp_expr") else col(e).to_cpp_expr() for e in expr_list]
-    res_tbl = _openkl.table_with_columns(df._tbl, cpp_exprs)
-    return DataFrame(res_tbl)
+    try:
+        cpp_exprs = [e.to_cpp_expr() if hasattr(e, "to_cpp_expr") else col(e).to_cpp_expr() for e in expr_list]
+        res_tbl = _openkl.table_with_columns(df._tbl, cpp_exprs)
+        return DataFrame(res_tbl)
+    except Exception:
+        # Fall back to fused Python Series expression evaluator
+        new_df = df.copy()
+        for e in expr_list:
+            expr_obj = e if isinstance(e, Expr) else col(e)
+            res = expr_obj.evaluate(df)
+            out_name = expr_obj.name
+            new_df[out_name] = res
+        return new_df
 
