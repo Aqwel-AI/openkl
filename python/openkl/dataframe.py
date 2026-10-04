@@ -665,6 +665,11 @@ class DataFrame:
 
     dropna = drop_nulls
 
+    def groupby_spill(self, by, agg, max_in_memory_keys=10000, num_radix_bits=8, spill_dir="", cleanup_temp=True):
+        """Out-of-core spillable GroupBy aggregation with radix partitioning."""
+        from .groupby_spill import groupby_spill
+        return groupby_spill(self, by, agg, max_in_memory_keys=max_in_memory_keys, num_radix_bits=num_radix_bits, spill_dir=spill_dir, cleanup_temp=cleanup_temp)
+
     def to_sql(self, name, con, if_exists="fail", index=False):
         """Write records stored in a DataFrame to a SQL database."""
         from .sql import to_sql

@@ -536,6 +536,10 @@ from .nulls import (
     drop_nulls,
 )
 from . import nulls
+from .groupby_spill import (
+    groupby_spill,
+)
+from . import groupby_spill as groupby_spill_module
 
 __version__ = "0.1.0"
 
@@ -920,6 +924,8 @@ __all__ = [
     "fill_null",
     "drop_nulls",
     "nulls",
+    # Out-of-Core Spillable GroupBy & Radix Aggregator (Phase 57)
+    "groupby_spill",
 ]
 
 

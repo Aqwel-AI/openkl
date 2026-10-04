@@ -1582,6 +1582,31 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("drop_nulls_table", py::overload_cast<const Table&, const std::vector<std::string>&>(&nulls::drop_nulls),
           py::arg("tbl"), py::arg("subset") = std::vector<std::string>());
     m.def("set_null_mask", &nulls::set_null_mask, py::arg("col"), py::arg("mask"));
+
+    // Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator (Phase 57)
+    m.def("spillable_groupby_agg", [](const Table& table,
+                                      const std::vector<std::string>& group_keys,
+                                      const std::vector<std::tuple<std::string, std::string, std::string>>& aggs,
+                                      size_t max_in_memory_keys,
+                                      size_t num_radix_bits,
+                                      const std::string& spill_dir,
+                                      bool cleanup_temp) {
+        std::vector<groupby_spill::AggregationSpec> specs;
+        specs.reserve(aggs.size());
+        for (const auto& a : aggs) {
+            specs.push_back({std::get<0>(a), std::get<1>(a), std::get<2>(a)});
+        }
+        groupby_spill::SpillableGroupByOptions opt;
+        opt.max_in_memory_keys = max_in_memory_keys;
+        opt.num_radix_bits = num_radix_bits;
+        opt.spill_dir = spill_dir;
+        opt.cleanup_temp = cleanup_temp;
+        return groupby_spill::SpillableGroupByEngine::aggregate(table, group_keys, specs, opt);
+    }, py::arg("table"), py::arg("group_keys"), py::arg("aggs"),
+       py::arg("max_in_memory_keys") = 10000,
+       py::arg("num_radix_bits") = 8,
+       py::arg("spill_dir") = "",
+       py::arg("cleanup_temp") = true);
 }
 
 

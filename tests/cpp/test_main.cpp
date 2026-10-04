@@ -4325,6 +4325,61 @@ int main() {
         std::cout << "[PASS] 62. Vectorized Missing Data Imputation, Null Propagation & Masking Engine (Phase 56 Parity)" << std::endl;
     }
 
+    // 63. Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator (Phase 57 Parity)
+    {
+        const size_t NUM_ROWS = 5000;
+        std::vector<std::string> keys;
+        std::vector<double> vals;
+        keys.reserve(NUM_ROWS);
+        vals.reserve(NUM_ROWS);
+
+        // 50 unique keys, 100 entries each
+        for (size_t i = 0; i < NUM_ROWS; ++i) {
+            keys.push_back("grp_" + std::to_string(i % 50));
+            vals.push_back(1.0 + (i % 5));
+        }
+
+        auto k_col = openkl::Column::from_strings(keys, openkl::DeviceType::CPU, "key");
+        auto v_col = openkl::Column::from_vector<double>(vals, openkl::DeviceType::CPU, "val");
+
+        openkl::Table tbl;
+        tbl.add_column(k_col);
+        tbl.add_column(v_col);
+
+        // Force low in-memory key threshold to trigger NVMe disk spilling
+        openkl::groupby_spill::SpillableGroupByOptions opt;
+        opt.max_in_memory_keys = 15; // Low limit triggers partition spill
+        opt.num_radix_bits = 4;      // 16 radix buckets
+        opt.cleanup_temp = true;
+
+        std::vector<openkl::groupby_spill::AggregationSpec> aggs = {
+            {"val", "sum", "val_sum"},
+            {"val", "count", "val_count"},
+            {"val", "mean", "val_mean"}
+        };
+
+        auto res = openkl::groupby_spill::SpillableGroupByEngine::aggregate(tbl, {"key"}, aggs, opt);
+        ASSERT_TRUE(res != nullptr, "SpillableGroupByEngine returned null");
+        ASSERT_TRUE(res->num_rows() == 50, "Aggregated row count must be 50");
+        ASSERT_TRUE(res->num_columns() == 4, "Must have 4 columns (key, val_sum, val_count, val_mean)");
+
+        auto res_count_col = res->get_column("val_count");
+        auto res_sum_col = res->get_column("val_sum");
+        auto res_mean_col = res->get_column("val_mean");
+        ASSERT_TRUE(res_count_col != nullptr && res_sum_col != nullptr && res_mean_col != nullptr, "Missing agg columns");
+
+        const int64_t* counts = res_count_col->data<int64_t>();
+        const double* sums = res_sum_col->data<double>();
+        const double* means = res_mean_col->data<double>();
+
+        for (size_t r = 0; r < 50; ++r) {
+            ASSERT_TRUE(counts[r] == 100, "Each group must have 100 rows");
+            ASSERT_FLOAT_NEAR(means[r], sums[r] / 100.0, 1e-5, "Mean must equal sum / count");
+        }
+
+        std::cout << "[PASS] 63. Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator (Phase 57 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;
