@@ -51,3 +51,4 @@
 #include "interop.hpp"
 #include "nulls.hpp"
 #include "groupby_spill.hpp"
+#include "multiindex.hpp"

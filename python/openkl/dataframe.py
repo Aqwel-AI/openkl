@@ -15,6 +15,8 @@ class DataFrame:
         self._device = _parse_device(device)
         self._struct_cols = {}
         self._list_cols = {}
+        self._multiindex = None
+        self._index = None
 
         if isinstance(data, _openkl.Table):
             self._tbl = data
@@ -669,6 +671,70 @@ class DataFrame:
         """Out-of-core spillable GroupBy aggregation with radix partitioning."""
         from .groupby_spill import groupby_spill
         return groupby_spill(self, by, agg, max_in_memory_keys=max_in_memory_keys, num_radix_bits=num_radix_bits, spill_dir=spill_dir, cleanup_temp=cleanup_temp)
+
+    @property
+    def index(self):
+        """Return the index (MultiIndex or list of row labels) of this DataFrame."""
+        if hasattr(self, "_multiindex") and self._multiindex is not None:
+            return self._multiindex
+        if hasattr(self, "_index") and self._index is not None:
+            return self._index
+        return list(range(len(self)))
+
+    @index.setter
+    def index(self, value):
+        from .multiindex import MultiIndex
+        if isinstance(value, MultiIndex):
+            self._multiindex = value
+        elif isinstance(value, _openkl.NativeMultiIndex):
+            self._multiindex = MultiIndex(value)
+        else:
+            self._index = value
+            self._multiindex = None
+
+    def set_index(self, keys, drop=True):
+        """Set the DataFrame index (labels or MultiIndex) using existing columns."""
+        from .multiindex import MultiIndex
+        key_cols = [keys] if isinstance(keys, str) else list(keys)
+        arrays = [self[k].to_list() for k in key_cols]
+        mi = MultiIndex.from_arrays(arrays, names=key_cols)
+
+        data = {c: self[c] for c in self.columns if not drop or c not in key_cols}
+        from .dataframe import DataFrame
+        new_df = DataFrame(data, device=self._device)
+        new_df._multiindex = mi
+        return new_df
+
+    def reset_index(self, drop=False):
+        """Reset the index of the DataFrame."""
+        from .dataframe import DataFrame
+        if not hasattr(self, "_multiindex") or self._multiindex is None:
+            return self
+        mi = self._multiindex
+        data = {}
+        if not drop:
+            for l_idx, name in enumerate(mi.names):
+                data[name] = mi.get_level_values(l_idx)
+        for c in self.columns:
+            data[c] = self[c]
+        new_df = DataFrame(data, device=self._device)
+        new_df._multiindex = None
+        return new_df
+
+    def xs(self, key, level=0):
+        """Extract cross-section from DataFrame with a MultiIndex."""
+        from .multiindex import xs
+        return xs(self, key, level=level)
+
+    def unstack(self, level=-1):
+        """Pivot a level of the MultiIndex into columns."""
+        from .multiindex import unstack
+        return unstack(self, level=level)
+
+    def stack(self, columns=None):
+        """Pivot specified columns into innermost level of MultiIndex."""
+        from .multiindex import stack
+        return stack(self, columns=columns)
 
     def to_sql(self, name, con, if_exists="fail", index=False):
         """Write records stored in a DataFrame to a SQL database."""

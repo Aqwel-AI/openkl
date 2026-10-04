@@ -4380,6 +4380,59 @@ int main() {
         std::cout << "[PASS] 63. Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator (Phase 57 Parity)" << std::endl;
     }
 
+    // 64. Hierarchical Indexing, Multi-Level Slicing & Pivot Stacking (Phase 58 Parity)
+    {
+        // 64.1 MultiIndex Construction from Tuples and Arrays
+        std::vector<std::vector<std::string>> tuples = {
+            {"NY", "2020"},
+            {"NY", "2021"},
+            {"CA", "2020"},
+            {"CA", "2021"}
+        };
+        auto mi = openkl::multiindex::MultiIndex::from_tuples(tuples, {"state", "year"});
+        ASSERT_TRUE(mi->length() == 4, "MultiIndex length mismatch");
+        ASSERT_TRUE(mi->nlevels() == 2, "MultiIndex nlevels mismatch");
+        ASSERT_TRUE(mi->names()[0] == "state" && mi->names()[1] == "year", "MultiIndex names mismatch");
+
+        auto t0 = mi->get_tuple(0);
+        ASSERT_TRUE(t0[0] == "NY" && t0[1] == "2020", "Tuple 0 mismatch");
+
+        // 64.2 Fast Lookup
+        auto ny_matches = mi->find_matches("NY", 0);
+        ASSERT_TRUE(ny_matches.size() == 2, "NY matches size mismatch");
+        ASSERT_TRUE(ny_matches[0] == 0 && ny_matches[1] == 1, "NY matches rows mismatch");
+
+        // 64.3 Cross-Section (xs) Extraction
+        std::vector<double> pop_vals = {19.4, 19.8, 39.5, 39.2};
+        auto pop_col = openkl::Column::from_vector<double>(pop_vals, openkl::DeviceType::CPU, "population");
+        openkl::Table tbl;
+        tbl.add_column(pop_col);
+
+        auto xs_res = openkl::multiindex::xs(tbl, *mi, "NY", 0);
+        ASSERT_TRUE(xs_res.table->num_rows() == 2, "xs NY table rows mismatch");
+        ASSERT_TRUE(xs_res.index->length() == 2, "xs NY index length mismatch");
+        ASSERT_TRUE(xs_res.index->nlevels() == 1, "xs dropped level mismatch");
+        ASSERT_TRUE(xs_res.index->names()[0] == "year", "xs remaining level name mismatch");
+        const double* xs_data = xs_res.table->get_column("population")->data<double>();
+        ASSERT_FLOAT_NEAR(xs_data[0], 19.4, 1e-5, "xs NY 2020 pop mismatch");
+        ASSERT_FLOAT_NEAR(xs_data[1], 19.8, 1e-5, "xs NY 2021 pop mismatch");
+
+        // 64.4 Dimensional Unstacking
+        auto unstack_res = openkl::multiindex::unstack(tbl, *mi, 1);
+        ASSERT_TRUE(unstack_res.table->num_rows() == 2, "unstack table rows mismatch (NY, CA)");
+        ASSERT_TRUE(unstack_res.table->num_columns() == 2, "unstack cols mismatch (pop_2020, pop_2021)");
+        ASSERT_TRUE(unstack_res.table->has_column("population_2020"), "Must have population_2020");
+        ASSERT_TRUE(unstack_res.table->has_column("population_2021"), "Must have population_2021");
+
+        // 64.5 Dimensional Stacking
+        auto stack_res = openkl::multiindex::stack(*unstack_res.table, *unstack_res.index, {"population_2020", "population_2021"});
+        ASSERT_TRUE(stack_res.table->num_rows() == 4, "stack table rows mismatch");
+        ASSERT_TRUE(stack_res.index->length() == 4, "stack index length mismatch");
+        ASSERT_TRUE(stack_res.index->nlevels() == 2, "stack index levels mismatch");
+
+        std::cout << "[PASS] 64. Hierarchical Indexing, Multi-Level Slicing & Pivot Stacking (Phase 58 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

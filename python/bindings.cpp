@@ -1607,6 +1607,36 @@ PYBIND11_MODULE(_openkl, m) {
        py::arg("num_radix_bits") = 8,
        py::arg("spill_dir") = "",
        py::arg("cleanup_temp") = true);
+
+    // Hierarchical Indexing & Multi-Level Slicing Engine (Phase 58)
+    py::class_<multiindex::MultiIndex, std::shared_ptr<multiindex::MultiIndex>>(m, "NativeMultiIndex")
+        .def(py::init<>())
+        .def("length", &multiindex::MultiIndex::length)
+        .def("nlevels", &multiindex::MultiIndex::nlevels)
+        .def("names", &multiindex::MultiIndex::names)
+        .def("get_tuple", &multiindex::MultiIndex::get_tuple, py::arg("row_idx"))
+        .def("get_value", &multiindex::MultiIndex::get_value, py::arg("row_idx"), py::arg("level_idx"))
+        .def("get_level", &multiindex::MultiIndex::get_level, py::arg("level_idx"))
+        .def("find_matches", &multiindex::MultiIndex::find_matches, py::arg("key"), py::arg("level_idx"))
+        .def("slice", &multiindex::MultiIndex::slice, py::arg("indices"))
+        .def("drop_level", &multiindex::MultiIndex::drop_level, py::arg("level_idx"))
+        .def_static("from_tuples", &multiindex::MultiIndex::from_tuples, py::arg("tuples"), py::arg("names") = std::vector<std::string>())
+        .def_static("from_arrays", &multiindex::MultiIndex::from_arrays, py::arg("arrays"), py::arg("names") = std::vector<std::string>());
+
+    m.def("multiindex_xs", [](const Table& table, const multiindex::MultiIndex& index, const std::string& key, size_t level_idx) {
+        auto res = multiindex::xs(table, index, key, level_idx);
+        return py::make_tuple(res.table, res.index);
+    }, py::arg("table"), py::arg("index"), py::arg("key"), py::arg("level_idx") = 0);
+
+    m.def("multiindex_unstack", [](const Table& table, const multiindex::MultiIndex& index, size_t level_idx) {
+        auto res = multiindex::unstack(table, index, level_idx);
+        return py::make_tuple(res.table, res.index);
+    }, py::arg("table"), py::arg("index"), py::arg("level_idx") = 1);
+
+    m.def("multiindex_stack", [](const Table& table, const multiindex::MultiIndex& index, const std::vector<std::string>& columns_to_stack) {
+        auto res = multiindex::stack(table, index, columns_to_stack);
+        return py::make_tuple(res.table, res.index);
+    }, py::arg("table"), py::arg("index"), py::arg("columns_to_stack"));
 }
 
 

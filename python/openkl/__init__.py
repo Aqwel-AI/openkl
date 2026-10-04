@@ -540,6 +540,13 @@ from .groupby_spill import (
     groupby_spill,
 )
 from . import groupby_spill as groupby_spill_module
+from .multiindex import (
+    MultiIndex,
+    xs,
+    unstack,
+    stack,
+)
+from . import multiindex
 
 __version__ = "0.1.0"
 
@@ -926,6 +933,12 @@ __all__ = [
     "nulls",
     # Out-of-Core Spillable GroupBy & Radix Aggregator (Phase 57)
     "groupby_spill",
+    # Hierarchical Indexing & Multi-Level Slicing Engine (Phase 58)
+    "MultiIndex",
+    "xs",
+    "unstack",
+    "stack",
+    "multiindex",
 ]
 
 
