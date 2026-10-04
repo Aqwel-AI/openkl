@@ -1536,6 +1536,39 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("left_on"), py::arg("right_on"),
           py::arg("type") = JoinType::Inner,
           py::arg("suffix_left") = "_x", py::arg("suffix_right") = "_y");
+
+    // Multi-Format Serialization & Zero-Copy Interop Engine (Phase 55)
+    m.def("serialize_table_ipc", [](const Table& table) {
+        auto bytes = interop::serialize_table_ipc(table);
+        return py::bytes(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    }, py::arg("table"));
+
+    m.def("deserialize_table_ipc", [](py::bytes data, DeviceType device) {
+        std::string s = data;
+        return interop::deserialize_table_ipc(reinterpret_cast<const uint8_t*>(s.data()), s.size(), device);
+    }, py::arg("data"), py::arg("device") = DeviceType::CPU);
+
+    m.def("write_table_ipc_file", &interop::write_table_ipc_file,
+          py::arg("table"), py::arg("filepath"));
+
+    m.def("read_table_ipc_file", &interop::read_table_ipc_file,
+          py::arg("filepath"), py::arg("device") = DeviceType::CPU);
+
+    m.def("export_table_buffers", [](const Table& table) {
+        auto descs = interop::export_table_buffers(table);
+        py::list result;
+        for (const auto& d : descs) {
+            py::dict item;
+            item["column_name"] = d.column_name;
+            item["type"] = d.type;
+            item["num_elements"] = d.num_elements;
+            item["element_size_bytes"] = d.element_size_bytes;
+            item["total_bytes"] = d.total_bytes;
+            item["data_ptr"] = reinterpret_cast<uintptr_t>(d.data_ptr);
+            result.append(item);
+        }
+        return result;
+    }, py::arg("table"));
 }
 
 

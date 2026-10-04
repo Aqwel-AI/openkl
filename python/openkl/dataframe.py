@@ -610,6 +610,26 @@ class DataFrame:
         from .io import to_arrow
         return to_arrow(self)
 
+    def to_polars(self):
+        """Zero-copy convert OpenKL DataFrame to Polars DataFrame."""
+        from .interop import to_polars
+        return to_polars(self)
+
+    def to_pandas(self):
+        """Zero-copy convert OpenKL DataFrame to Pandas DataFrame."""
+        from .interop import to_pandas
+        return to_pandas(self)
+
+    def to_ipc(self, sink=None, compression=None, format="file"):
+        """Serialize OpenKL DataFrame to Apache Arrow / OpenKL IPC format."""
+        from .interop import to_ipc
+        return to_ipc(self, sink=sink, compression=compression, format=format)
+
+    def to_feather(self, filepath, compression="lz4"):
+        """Write OpenKL DataFrame directly to Feather format."""
+        from .interop import to_feather
+        return to_feather(self, filepath, compression=compression)
+
     def to_sql(self, name, con, if_exists="fail", index=False):
         """Write records stored in a DataFrame to a SQL database."""
         from .sql import to_sql

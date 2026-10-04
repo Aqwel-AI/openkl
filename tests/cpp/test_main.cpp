@@ -4171,6 +4171,75 @@ int main() {
         std::cout << "[PASS] 60. Vectorized Cumulative, Exponential (EWM) & Quantile Analytics (Phase 54 Parity)" << std::endl;
     }
 
+    // 61. Multi-Format Serialization & Zero-Copy Interop Engine (Phase 55 Parity)
+    {
+        std::vector<int32_t> i_vals = {10, 20, 30, 40, 50};
+        std::vector<double> d_vals = {1.5, 2.5, 3.5, 4.5, 5.5};
+        std::vector<std::string> s_vals = {"alpha", "beta", "gamma", "delta", "epsilon"};
+
+        auto i_col = openkl::Column::from_vector<int32_t>(i_vals, openkl::DeviceType::CPU, "integers");
+        auto d_col = openkl::Column::from_vector<double>(d_vals, openkl::DeviceType::CPU, "doubles");
+        auto s_col = openkl::Column::from_strings(s_vals, openkl::DeviceType::CPU, "strings");
+
+        openkl::Table tbl;
+        tbl.add_column(i_col);
+        tbl.add_column(d_col);
+        tbl.add_column(s_col);
+
+        // 61.1 Zero-Copy Buffer Export
+        auto descriptors = openkl::interop::export_table_buffers(tbl);
+        ASSERT_TRUE(descriptors.size() == 3, "Descriptor count mismatch");
+        ASSERT_TRUE(descriptors[0].column_name == "integers", "Desc 0 name mismatch");
+        ASSERT_TRUE(descriptors[0].num_elements == 5, "Desc 0 num_elements mismatch");
+        ASSERT_TRUE(descriptors[0].total_bytes == 5 * sizeof(int32_t), "Desc 0 total_bytes mismatch");
+        ASSERT_TRUE(descriptors[0].data_ptr != nullptr, "Desc 0 data pointer null");
+
+        ASSERT_TRUE(descriptors[1].column_name == "doubles", "Desc 1 name mismatch");
+        ASSERT_TRUE(descriptors[1].num_elements == 5, "Desc 1 num_elements mismatch");
+        ASSERT_TRUE(descriptors[1].total_bytes == 5 * sizeof(double), "Desc 1 total_bytes mismatch");
+        ASSERT_TRUE(descriptors[1].data_ptr != nullptr, "Desc 1 data pointer null");
+
+        ASSERT_TRUE(descriptors[2].column_name == "strings", "Desc 2 name mismatch");
+        ASSERT_TRUE(descriptors[2].num_elements == 5, "Desc 2 num_elements mismatch");
+
+        // 61.2 In-Memory IPC Serialization & Deserialization
+        auto bytes = openkl::interop::serialize_table_ipc(tbl);
+        ASSERT_TRUE(!bytes.empty(), "Serialized IPC bytes must not be empty");
+
+        auto restored_tbl = openkl::interop::deserialize_table_ipc(bytes.data(), bytes.size());
+        ASSERT_TRUE(restored_tbl != nullptr, "Deserialized table must not be null");
+        ASSERT_TRUE(restored_tbl->num_rows() == 5, "Deserialized row count mismatch");
+        ASSERT_TRUE(restored_tbl->num_columns() == 3, "Deserialized column count mismatch");
+
+        auto r_icol = restored_tbl->get_column("integers");
+        auto r_dcol = restored_tbl->get_column("doubles");
+        auto r_scol = restored_tbl->get_column("strings");
+        ASSERT_TRUE(r_icol != nullptr && r_dcol != nullptr && r_scol != nullptr, "Columns missing in deserialized table");
+
+        const int32_t* r_idata = r_icol->data<int32_t>();
+        const double* r_ddata = r_dcol->data<double>();
+        for (size_t i = 0; i < 5; ++i) {
+            ASSERT_TRUE(r_idata[i] == i_vals[i], "Deserialized int data mismatch");
+            ASSERT_FLOAT_NEAR(r_ddata[i], d_vals[i], 1e-6, "Deserialized double data mismatch");
+            ASSERT_TRUE(r_scol->get_string(i) == s_vals[i], "Deserialized string data mismatch");
+        }
+
+        // 61.3 File-Based IPC Stream Read / Write
+        std::string test_ipc_path = "interop_test_stream.okip";
+        openkl::interop::write_table_ipc_file(tbl, test_ipc_path);
+
+        auto file_tbl = openkl::interop::read_table_ipc_file(test_ipc_path);
+        ASSERT_TRUE(file_tbl != nullptr, "read_table_ipc_file returned null");
+        ASSERT_TRUE(file_tbl->num_rows() == 5, "File table row count mismatch");
+        auto f_scol = file_tbl->get_column("strings");
+        ASSERT_TRUE(f_scol->get_string(2) == "gamma", "File table string element mismatch");
+
+        // Clean up file
+        std::remove(test_ipc_path.c_str());
+
+        std::cout << "[PASS] 61. Multi-Format Serialization & Zero-Copy Interop Engine (Phase 55 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

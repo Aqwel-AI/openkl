@@ -517,6 +517,17 @@ from .join import (
 from . import join
 from .series import ExponentialMovingWindow
 from .dataframe import DataFrameExponentialMovingWindow
+from .interop import (
+    to_polars,
+    from_polars,
+    to_pandas,
+    from_pandas,
+    read_ipc,
+    to_ipc,
+    read_feather,
+    to_feather,
+)
+from . import interop
 
 __version__ = "0.1.0"
 
@@ -884,6 +895,16 @@ __all__ = [
     # Cumulative, EWM & Quantile Analytics (Phase 54)
     "ExponentialMovingWindow",
     "DataFrameExponentialMovingWindow",
+    # Multi-Format Serialization & Zero-Copy Interop Engine (Phase 55)
+    "to_polars",
+    "from_polars",
+    "to_pandas",
+    "from_pandas",
+    "read_ipc",
+    "to_ipc",
+    "read_feather",
+    "to_feather",
+    "interop",
 ]
 
 

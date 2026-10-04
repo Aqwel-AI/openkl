@@ -805,6 +805,16 @@ class Series:
             return [self._list_col.get_as_strings(i) for i in range(len(self._list_col))]
         return self._col.to_list()
 
+    def to_pandas(self):
+        """Zero-copy convert OpenKL Series to Pandas Series."""
+        from .interop import to_pandas
+        return to_pandas(self)
+
+    def to_polars(self):
+        """Zero-copy convert OpenKL Series to Polars Series."""
+        from .interop import to_polars
+        return to_polars(self)
+
     def __repr__(self):
         if hasattr(self, "_list_col") and self._list_col is not None:
             return repr(self._list_col)
