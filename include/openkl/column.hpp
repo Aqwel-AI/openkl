@@ -36,6 +36,7 @@ public:
     std::shared_ptr<Buffer> buffer() const noexcept { return data_buffer_; }
     std::shared_ptr<Buffer> offsets_buffer() const noexcept { return offsets_buffer_; }
     std::shared_ptr<Buffer> null_bitmap() const noexcept { return null_bitmap_; }
+    void set_null_bitmap(std::shared_ptr<Buffer> bm) noexcept { null_bitmap_ = std::move(bm); }
     bool has_nulls() const noexcept { return null_bitmap_ != nullptr; }
 
     bool is_string() const noexcept { return type_ == DataType::String; }

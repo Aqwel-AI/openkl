@@ -528,6 +528,14 @@ from .interop import (
     to_feather,
 )
 from . import interop
+from .nulls import (
+    is_null,
+    is_not_null,
+    null_count,
+    fill_null,
+    drop_nulls,
+)
+from . import nulls
 
 __version__ = "0.1.0"
 
@@ -905,6 +913,13 @@ __all__ = [
     "read_feather",
     "to_feather",
     "interop",
+    # Missing Data Imputation & Null Engine (Phase 56)
+    "is_null",
+    "is_not_null",
+    "null_count",
+    "fill_null",
+    "drop_nulls",
+    "nulls",
 ]
 
 

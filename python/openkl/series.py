@@ -815,6 +815,41 @@ class Series:
         from .interop import to_polars
         return to_polars(self)
 
+    def is_null(self):
+        """Return boolean mask Series indicating null values."""
+        from .nulls import is_null
+        return is_null(self)
+
+    isna = is_null
+    isnull = is_null
+
+    def is_not_null(self):
+        """Return boolean mask Series indicating valid (non-null) values."""
+        from .nulls import is_not_null
+        return is_not_null(self)
+
+    notna = is_not_null
+    notnull = is_not_null
+
+    def null_count(self):
+        """Return the count of null values in this Series."""
+        from .nulls import null_count
+        return null_count(self)
+
+    def fill_null(self, value=None, strategy=None, method=None):
+        """Fill null values with a scalar or strategy."""
+        from .nulls import fill_null
+        return fill_null(self, value=value, strategy=strategy, method=method)
+
+    fillna = fill_null
+
+    def drop_nulls(self):
+        """Drop null values from this Series."""
+        from .nulls import drop_nulls
+        return drop_nulls(self)
+
+    dropna = drop_nulls
+
     def __repr__(self):
         if hasattr(self, "_list_col") and self._list_col is not None:
             return repr(self._list_col)

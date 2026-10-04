@@ -88,6 +88,7 @@ set(OPENKL_CORE_SOURCES
     src/core/categorical.cpp
     src/core/join.cpp
     src/core/interop.cpp
+    src/core/nulls.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

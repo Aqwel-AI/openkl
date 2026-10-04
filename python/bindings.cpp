@@ -1569,6 +1569,19 @@ PYBIND11_MODULE(_openkl, m) {
         }
         return result;
     }, py::arg("table"));
+
+    // Vectorized Missing Data Imputation, Null Propagation & Masking Engine (Phase 56)
+    m.def("is_null", py::overload_cast<const Column&>(&nulls::is_null), py::arg("col"));
+    m.def("is_null_at", py::overload_cast<const Column&, size_t>(&nulls::is_null), py::arg("col"), py::arg("index"));
+    m.def("is_not_null", &nulls::is_not_null, py::arg("col"));
+    m.def("null_count", &nulls::null_count, py::arg("col"));
+    m.def("fill_null_scalar", &nulls::fill_null_scalar, py::arg("col"), py::arg("value"));
+    m.def("fill_null_string", &nulls::fill_null_string, py::arg("col"), py::arg("value"));
+    m.def("fill_null_strategy", &nulls::fill_null_strategy, py::arg("col"), py::arg("strategy"));
+    m.def("drop_nulls_column", py::overload_cast<const Column&>(&nulls::drop_nulls), py::arg("col"));
+    m.def("drop_nulls_table", py::overload_cast<const Table&, const std::vector<std::string>&>(&nulls::drop_nulls),
+          py::arg("tbl"), py::arg("subset") = std::vector<std::string>());
+    m.def("set_null_mask", &nulls::set_null_mask, py::arg("col"), py::arg("mask"));
 }
 
 

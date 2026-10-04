@@ -4240,6 +4240,91 @@ int main() {
         std::cout << "[PASS] 61. Multi-Format Serialization & Zero-Copy Interop Engine (Phase 55 Parity)" << std::endl;
     }
 
+    // 62. Vectorized Missing Data Imputation, Null Propagation & Masking Engine (Phase 56 Parity)
+    {
+        // 62.1 Bit-Packed Validity Bitmap
+        auto bm = openkl::nulls::create_null_bitmap(16, true, openkl::DeviceType::CPU);
+        uint8_t* bm_ptr = bm->as<uint8_t>();
+        ASSERT_TRUE(openkl::nulls::get_null_bit(bm_ptr, 0) == true, "Bit 0 should be true");
+        ASSERT_TRUE(openkl::nulls::get_null_bit(bm_ptr, 5) == true, "Bit 5 should be true");
+
+        openkl::nulls::set_null_bit(bm_ptr, 2, false); // Mark row 2 as null
+        openkl::nulls::set_null_bit(bm_ptr, 5, false); // Mark row 5 as null
+        ASSERT_TRUE(openkl::nulls::get_null_bit(bm_ptr, 2) == false, "Bit 2 should be null");
+        ASSERT_TRUE(openkl::nulls::get_null_bit(bm_ptr, 5) == false, "Bit 5 should be null");
+        ASSERT_TRUE(openkl::nulls::get_null_bit(bm_ptr, 1) == true, "Bit 1 should remain valid");
+
+        // 62.2 Column Null Bitmaps & Checks
+        std::vector<float> f_vals = {10.0f, 20.0f, 0.0f, 40.0f, 50.0f, 0.0f, 70.0f};
+        auto f_col = openkl::Column::from_vector<float>(f_vals, openkl::DeviceType::CPU, "floats");
+        auto f_bm = openkl::nulls::create_null_bitmap(7, true, openkl::DeviceType::CPU);
+        openkl::nulls::set_null_bit(f_bm->as<uint8_t>(), 2, false); // row 2 is null
+        openkl::nulls::set_null_bit(f_bm->as<uint8_t>(), 5, false); // row 5 is null
+        f_col->set_null_bitmap(f_bm);
+
+        ASSERT_TRUE(openkl::nulls::is_null(*f_col, 2) == true, "f_col[2] should be null");
+        ASSERT_TRUE(openkl::nulls::is_null(*f_col, 0) == false, "f_col[0] should not be null");
+        ASSERT_TRUE(openkl::nulls::null_count(*f_col) == 2, "null_count should be 2");
+
+        auto is_null_mask = openkl::nulls::is_null(*f_col);
+        const uint8_t* m_data = is_null_mask->data<uint8_t>();
+        ASSERT_TRUE(m_data[0] == 0 && m_data[1] == 0 && m_data[2] == 1 && m_data[5] == 1, "is_null mask mismatch");
+
+        // 62.3 Imputation Strategies (scalar, forward, backward, mean)
+        auto filled_scalar = openkl::nulls::fill_null_scalar(*f_col, 99.0);
+        const float* fs_data = filled_scalar->data<float>();
+        ASSERT_FLOAT_NEAR(fs_data[2], 99.0f, 1e-5, "fill_null_scalar row 2 mismatch");
+        ASSERT_FLOAT_NEAR(fs_data[5], 99.0f, 1e-5, "fill_null_scalar row 5 mismatch");
+        ASSERT_FLOAT_NEAR(fs_data[0], 10.0f, 1e-5, "fill_null_scalar row 0 mismatch");
+
+        auto filled_ffill = openkl::nulls::fill_null_strategy(*f_col, "forward");
+        const float* fwd_data = filled_ffill->data<float>();
+        // row 2 null -> filled with row 1 (20.0)
+        ASSERT_FLOAT_NEAR(fwd_data[2], 20.0f, 1e-5, "ffill row 2 mismatch");
+        // row 5 null -> filled with row 4 (50.0)
+        ASSERT_FLOAT_NEAR(fwd_data[5], 50.0f, 1e-5, "ffill row 5 mismatch");
+
+        auto filled_bfill = openkl::nulls::fill_null_strategy(*f_col, "backward");
+        const float* bwd_data = filled_bfill->data<float>();
+        // row 2 null -> filled with row 3 (40.0)
+        ASSERT_FLOAT_NEAR(bwd_data[2], 40.0f, 1e-5, "bfill row 2 mismatch");
+        // row 5 null -> filled with row 6 (70.0)
+        ASSERT_FLOAT_NEAR(bwd_data[5], 70.0f, 1e-5, "bfill row 5 mismatch");
+
+        // 62.4 Drop Nulls (Column & Table)
+        auto dropped_col = openkl::nulls::drop_nulls(*f_col);
+        ASSERT_TRUE(dropped_col->size() == 5, "dropped_col size mismatch (expected 7 - 2 = 5)");
+        const float* d_data = dropped_col->data<float>();
+        ASSERT_FLOAT_NEAR(d_data[0], 10.0f, 1e-5, "dropped row 0 mismatch");
+        ASSERT_FLOAT_NEAR(d_data[1], 20.0f, 1e-5, "dropped row 1 mismatch");
+        ASSERT_FLOAT_NEAR(d_data[2], 40.0f, 1e-5, "dropped row 2 mismatch");
+        ASSERT_FLOAT_NEAR(d_data[3], 50.0f, 1e-5, "dropped row 3 mismatch");
+        ASSERT_FLOAT_NEAR(d_data[4], 70.0f, 1e-5, "dropped row 4 mismatch");
+
+        // Table drop nulls
+        std::vector<int32_t> i_vals = {1, 2, 3, 4, 5, 6, 7};
+        auto i_col = openkl::Column::from_vector<int32_t>(i_vals, openkl::DeviceType::CPU, "integers");
+        openkl::Table tbl;
+        tbl.add_column(f_col);
+        tbl.add_column(i_col);
+
+        auto dropped_tbl = openkl::nulls::drop_nulls(tbl);
+        ASSERT_TRUE(dropped_tbl->num_rows() == 5, "dropped_tbl row count mismatch");
+        auto d_icol = dropped_tbl->get_column("integers");
+        const int32_t* di_data = d_icol->data<int32_t>();
+        // Rows 2 and 5 (indices 2 and 5, values 3 and 6) were dropped
+        ASSERT_TRUE(di_data[0] == 1 && di_data[1] == 2 && di_data[2] == 4 && di_data[3] == 5 && di_data[4] == 7, "Table drop_nulls int values mismatch");
+
+        // 62.5 Boolean Null Masking
+        std::vector<uint8_t> mask_vals = {0, 1, 0, 0, 0, 0, 0};
+        auto mask_col = openkl::Column::from_vector<uint8_t>(mask_vals, openkl::DeviceType::CPU, "mask");
+        auto masked_col = openkl::nulls::set_null_mask(*i_col, *mask_col);
+        ASSERT_TRUE(openkl::nulls::is_null(*masked_col, 1) == true, "masked_col row 1 must be null");
+        ASSERT_TRUE(openkl::nulls::is_null(*masked_col, 0) == false, "masked_col row 0 must not be null");
+
+        std::cout << "[PASS] 62. Vectorized Missing Data Imputation, Null Propagation & Masking Engine (Phase 56 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

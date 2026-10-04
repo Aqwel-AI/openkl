@@ -4,7 +4,7 @@ This document serves as the master tracking board for **OpenKL** development, sh
 
 ---
 
-## 🏆 Current Status: 55 Completed Phases (100% Production Verified)
+## 🏆 Current Status: 56 Completed Phases (100% Production Verified)
 
 | Phase | Milestone | Focus Area | Status | Key Throughput / Verification |
 | :---: | :--- | :--- | :---: | :--- |
@@ -63,6 +63,11 @@ This document serves as the master tracking board for **OpenKL** development, sh
 | **53**| **Advanced As-Of Tolerance & Relational Join Engine** | Continuous Tolerance AsOf, Cross, Semi & Anti Joins | ✅ | `join_asof(tolerance="50ms")`, `direction="backward"|"forward"|"nearest"`, cross joins, semi/anti joins. |
 | **54**| **Vectorized Cumulative, Exponential (EWM) & Quantile Kernels** | Exponential Smoothing, Rolling Quantiles & CumMin/Max | ✅ | Exponential weighted moving average (`ewm`), sliding quantiles, `cummin`, `cummax`, `cumprod`. |
 | **55**| **High-Performance Multi-Format Interop Engine** | Zero-Copy Polars, Pandas & Feather/Arrow IPC | ✅ | Bi-directional zero-copy `to_polars()` / `to_pandas()` / `to_arrow()`, Feather & OKIP/Arrow IPC stream/file readers. |
+| **56**| **Vectorized Missing Data Imputation & Null Engine** | Bit-Packed Nulls, is_null, fill_null & drop_nulls | ✅ | Bit-packed Arrow-compliant null masks, SIMD bitwise propagation, `fill_null` strategies, `drop_nulls`. |
+| **57**| **Out-of-Core Spillable GroupBy & Radix Aggregator** | Bounded RAM Aggregation, Radix Partitions & Spilling | 📋 | Spillable Swiss tables, partitioned hash spill to NVMe, L3-cache-resident 256-way radix partitioning. |
+| **58**| **Hierarchical Indexing & Multi-Level Slicing Engine** | MultiIndex, Cross-Section xs, Stack & Unstack | 📋 | Multi-level tuple indexing, lexicographical binary search slicing, dimensional unstack/stack. |
+| **59**| **Zero-Copy Arrow C Data Interface & PyCapsule Bridge** | __arrow_c_array__, __arrow_c_stream__ & C FFI | 📋 | Official PyCapsule export/import protocol, zero-copy interop with DuckDB, PyTorch, Ray, and Polars. |
+| **60**| **Vectorized Fixed-Point Decimal & Currency Engine** | Decimal128, Exact Currency & Financial Math | 📋 | 128-bit exact integer decimals, zero float round-off errors, precision/scale arithmetic, currency formatting. |
 
 
 
@@ -558,6 +563,58 @@ flowchart TD
   - Pandas zero-copy bridge: `df.to_pandas()` and `okl.from_pandas(pd_df)`.
   - Apache Arrow RecordBatch IPC reading and writing (`okl.read_ipc`, `df.to_ipc`).
   - High-throughput Feather format I/O (`okl.read_feather`, `df.to_feather`).
+
+---
+
+### ✅ Phase 56: Vectorized Missing Data Imputation, Null Propagation & Masking Engine (`openkl.nulls`)
+* **Why It Replaces Pandas & Polars**:
+  Missing data (`null`, `NA`, `NaN`) is the #1 pain point in production data pipelines. Pandas historically suffered from converting integers to floats upon encountering `NaN`. Polars solved this with Apache Arrow bit-packed validity bitmaps (1 bit per row). OpenKL brings full Arrow bitmask compliance, SIMD null bitmask propagation, zero-allocation null checks, and high-performance imputation (`fill_null` with `forward`, `backward`, `mean`, `min`, `max`, scalar; `drop_nulls`).
+* **Key Deliverables**:
+  - Bit-packed validity bitmap handling (`Column::null_bitmap`, 1 bit per element, 64-bit word operations).
+  - Fast vectorized boolean predicates: `s.is_null()`, `s.is_not_null()`, `df.is_null()`.
+  - Multi-strategy null imputation: `s.fill_null(value=...)`, `s.fill_null(strategy="forward"|"backward"|"mean"|"zero")`.
+  - Null row pruning: `df.drop_nulls(subset=...)` and `s.drop_nulls()`.
+  - Null-aware aggregations with `skipna=True|False`.
+
+---
+
+### 📂 Phase 57: Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator (`openkl.groupby_spill`)
+* **Why It Replaces Pandas & Polars**:
+  When grouping billions of keys, in-memory hash tables exhaust RAM. OpenKL introduces an out-of-core spillable Swiss-table aggregation engine that automatically partitions large keys into L3-cache-resident 256-way radix partitions and spills overflow partitions to NVMe storage.
+* **Key Deliverables**:
+  - Radix-partitioned aggregation buffers for massive cardinality.
+  - Automatic memory budget enforcement with NVMe spill directory.
+  - Streaming aggregation merger for spilled partitions.
+
+---
+
+### 📂 Phase 58: Hierarchical Indexing, Multi-Level Slicing & Pivot Stacking (`openkl.multiindex`)
+* **Why It Replaces Pandas & Polars**:
+  Complex financial time-series and multi-dimensional matrices rely on Pandas `MultiIndex`. Polars deliberately dropped MultiIndex, causing friction for institutional analysts. OpenKL delivers full hierarchical tuple indexing, cross-section extraction (`df.xs()`), dimensional unstacking (`df.unstack()`), and stacking (`df.stack()`).
+* **Key Deliverables**:
+  - Hierarchical index representation: `MultiIndex.from_tuples()`, `MultiIndex.from_arrays()`.
+  - Cross-sectional indexing: `df.xs(key, level=...)`.
+  - Dimensional reshaping: `df.unstack()`, `df.stack()`.
+
+---
+
+### 📂 Phase 59: Zero-Copy Arrow C Data Interface & PyCapsule Bridge (`openkl.c_data`)
+* **Why It Replaces Pandas & Polars**:
+  The modern Python ecosystem (Polars, DuckDB, PyTorch, Ray) standardizes on the Arrow C Data Interface (`__arrow_c_array__`, `__arrow_c_stream__`). OpenKL implements full PyCapsule C Data Interface compliance, enabling nanosecond zero-copy pointer exchanges across arbitrary C/C++/Rust libraries.
+* **Key Deliverables**:
+  - `__arrow_c_array__` on `Series` and `Column`.
+  - `__arrow_c_stream__` on `DataFrame` and `Table`.
+  - Instant zero-copy query execution directly from DuckDB and Polars without converting through Python objects.
+
+---
+
+### 📂 Phase 60: Vectorized Fixed-Point Decimal & Currency Analytics Engine (`openkl.decimal`)
+* **Why It Replaces Pandas & Polars**:
+  Financial transactions and crypto ledgers cannot tolerate IEEE 754 binary floating-point rounding errors (`0.1 + 0.2 != 0.3`). OpenKL implements hardware-accelerated 128-bit fixed-point decimals (`Decimal128(precision, scale)`) with SIMD arithmetic and high-precision financial aggregations.
+* **Key Deliverables**:
+  - Native `Decimal128` data type with configurable precision (1–38) and scale (0–38).
+  - SIMD addition, subtraction, multiplication, and scaled division.
+  - Currency formatting and financial rounding rules (Banker's rounding / Round Half to Even).
 
 ## 📖 Related Documentation
 - Comprehensive Phase Details: [docs/FUTURE_TASKS.md](docs/FUTURE_TASKS.md)

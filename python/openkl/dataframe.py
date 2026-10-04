@@ -630,6 +630,41 @@ class DataFrame:
         from .interop import to_feather
         return to_feather(self, filepath, compression=compression)
 
+    def is_null(self):
+        """Return boolean mask DataFrame indicating null values."""
+        from .nulls import is_null
+        return is_null(self)
+
+    isna = is_null
+    isnull = is_null
+
+    def is_not_null(self):
+        """Return boolean mask DataFrame indicating valid (non-null) values."""
+        from .nulls import is_not_null
+        return is_not_null(self)
+
+    notna = is_not_null
+    notnull = is_not_null
+
+    def null_count(self):
+        """Return dict of null value counts per column."""
+        from .nulls import null_count
+        return null_count(self)
+
+    def fill_null(self, value=None, strategy=None, method=None):
+        """Fill null values with scalar value or strategy."""
+        from .nulls import fill_null
+        return fill_null(self, value=value, strategy=strategy, method=method)
+
+    fillna = fill_null
+
+    def drop_nulls(self, subset=None, axis=0, how="any"):
+        """Drop rows containing null values."""
+        from .nulls import drop_nulls
+        return drop_nulls(self, subset=subset)
+
+    dropna = drop_nulls
+
     def to_sql(self, name, con, if_exists="fail", index=False):
         """Write records stored in a DataFrame to a SQL database."""
         from .sql import to_sql
