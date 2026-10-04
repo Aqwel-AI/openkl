@@ -84,6 +84,7 @@ set(OPENKL_CORE_SOURCES
     src/core/nested.cpp
     src/core/expr.cpp
     src/core/resample.cpp
+    src/core/scan.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

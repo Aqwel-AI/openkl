@@ -306,7 +306,7 @@ class QueryOptimizer:
         """
         Recursively pushes required column sets downward to Scan nodes.
         """
-        if isinstance(node, (CSVScan, ParquetScan, DataFrameScan, DeltaScan, IcebergScan)):
+        if hasattr(node, "projection") and not isinstance(node, (ProjectNode, WithColumnsNode)):
             if required_columns is not None:
                 node.projection = sorted(list(set(required_columns)))
             return node
@@ -498,12 +498,13 @@ def scan_csv(filepath, delimiter=',', has_header=True):
     plan = CSVScan(filepath, delimiter=delimiter, has_header=has_header)
     return LazyFrame(plan)
 
-def scan_parquet(filepath):
+def scan_parquet(filepath, n_rows=None, parallel=True, hive_partitioning=True):
     """
-    Lazily read a Parquet file with automatic projection and predicate pushdown.
+    Lazily read a Parquet file, multi-file glob pattern, or Hive partitioned directory
+    with automatic projection and predicate pushdown.
     """
-    plan = ParquetScan(filepath)
-    return LazyFrame(plan)
+    from .scan import scan_parquet as _scan_parquet
+    return _scan_parquet(filepath, n_rows=n_rows, parallel=parallel, hive_partitioning=hive_partitioning)
 
 def scan_delta(table_uri, version=None, storage_options=None):
     """

@@ -3740,6 +3740,97 @@ int main() {
         std::cout << "[PASS] 55. Advanced Time-Series Resampling, Imputation & Trend Analytics (Phase 49 Parity)" << std::endl;
     }
 
+    // ==============================================================================
+    // 56. Concurrent Multi-File Parquet Scanner & Hive Directory Pruning (Phase 50)
+    // ==============================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::scan;
+
+        // 56.1 Hive Partition Directory Parsing
+        std::string sample_path = "warehouse/sales/year=2024/month=10/region=EU/data_chunk_001.parquet";
+        auto partitions = parse_hive_partitions(sample_path);
+        ASSERT_TRUE(partitions.size() == 3, "Expected 3 Hive partitions (year, month, region)");
+        ASSERT_TRUE(partitions[0].key == "year" && partitions[0].value == "2024", "year partition mismatch");
+        ASSERT_TRUE(partitions[1].key == "month" && partitions[1].value == "10", "month partition mismatch");
+        ASSERT_TRUE(partitions[2].key == "region" && partitions[2].value == "EU", "region partition mismatch");
+
+        // 56.2 Hive Partition File Pruning
+        PartitionedFile f1{"warehouse/sales/year=2023/region=US/f1.parquet", {{"year", "2023"}, {"region", "US"}}, 1024, 100};
+        PartitionedFile f2{"warehouse/sales/year=2024/region=EU/f2.parquet", {{"year", "2024"}, {"region", "EU"}}, 2048, 200};
+        PartitionedFile f3{"warehouse/sales/year=2024/region=APAC/f3.parquet", {{"year", "2024"}, {"region", "APAC"}}, 4096, 300};
+        std::vector<PartitionedFile> files = {f1, f2, f3};
+
+        auto pruned_year = prune_hive_files(files, "year", "==", "2024");
+        ASSERT_TRUE(pruned_year.size() == 2, "Pruned by year=2024 must leave 2 files");
+
+        auto pruned_region = prune_hive_files(pruned_year, "region", "==", "EU");
+        ASSERT_TRUE(pruned_region.size() == 1, "Pruned by region=EU must leave 1 file");
+        ASSERT_TRUE(pruned_region[0].path == f2.path, "Pruned file path mismatch");
+
+        // 56.3 Row Group Min/Max Statistics Pruning
+        RowGroupStats rg1;
+        rg1.index = 0;
+        rg1.num_rows = 10000;
+        rg1.min_double["price"] = 10.0;
+        rg1.max_double["price"] = 50.0;
+
+        RowGroupStats rg2;
+        rg2.index = 1;
+        rg2.num_rows = 10000;
+        rg2.min_double["price"] = 60.0;
+        rg2.max_double["price"] = 150.0;
+
+        std::vector<RowGroupStats> rgs = {rg1, rg2};
+        // Query: price > 100 -> rg1 has max 50 so can_match is false; rg2 has max 150 so can_match is true
+        auto active_rgs = prune_row_groups(rgs, "price", ">", 100.0);
+        ASSERT_TRUE(active_rgs.size() == 1, "Only rg2 should match price > 100");
+        ASSERT_TRUE(active_rgs[0].index == 1, "Matched row group index mismatch");
+
+        // Query: price < 30 -> rg1 has min 10 so can_match is true; rg2 has min 60 so can_match is false
+        auto active_rgs2 = prune_row_groups(rgs, "price", "<", 30.0);
+        ASSERT_TRUE(active_rgs2.size() == 1, "Only rg1 should match price < 30");
+        ASSERT_TRUE(active_rgs2[0].index == 0, "Matched row group index mismatch");
+
+        // 56.4 MultiFileScanSession & Table Assembly
+        MultiFileScanSession session;
+        session.add_file(f1.path, f1.file_size, f1.num_rows);
+        session.add_file(f2.path, f2.file_size, f2.num_rows);
+        session.add_file(f3.path, f3.file_size, f3.num_rows);
+
+        session.add_partition_filter("year", "==", "2024");
+        auto active_files = session.get_active_files();
+        ASSERT_TRUE(active_files.size() == 2, "Session active files count mismatch");
+
+        // Create mock data tables for active files
+        std::vector<double> p2_vals = {100.0, 105.0};
+        auto col_p2 = Column::from_vector<double>(p2_vals, DeviceType::CPU, "price");
+        auto tbl2 = Table::create({col_p2});
+
+        std::vector<double> p3_vals = {200.0, 205.0, 210.0};
+        auto col_p3 = Column::from_vector<double>(p3_vals, DeviceType::CPU, "price");
+        auto tbl3 = Table::create({col_p3});
+
+        auto assembled = session.assemble_tables({tbl2, tbl3}, active_files);
+        ASSERT_TRUE(assembled != nullptr, "assemble_tables returned null");
+        ASSERT_TRUE(assembled->num_rows() == 5, "Assembled row count mismatch (2 + 3 = 5)");
+        ASSERT_TRUE(assembled->has_column("price"), "Assembled missing price column");
+        ASSERT_TRUE(assembled->has_column("year"), "Assembled missing year partition column");
+        ASSERT_TRUE(assembled->has_column("region"), "Assembled missing region partition column");
+
+        // Verify partition column values
+        const int64_t* yr_data = assembled->get_column("year")->data<int64_t>();
+        ASSERT_TRUE(yr_data[0] == 2024 && yr_data[4] == 2024, "year partition values mismatch");
+
+        auto reg_col = assembled->get_column("region");
+        ASSERT_TRUE(reg_col->get_string(0) == "EU", "Row 0 region must be EU");
+        ASSERT_TRUE(reg_col->get_string(1) == "EU", "Row 1 region must be EU");
+        ASSERT_TRUE(reg_col->get_string(2) == "APAC", "Row 2 region must be APAC");
+        ASSERT_TRUE(reg_col->get_string(4) == "APAC", "Row 4 region must be APAC");
+
+        std::cout << "[PASS] 56. Concurrent Multi-File Parquet Scanner & Hive Directory Pruning (Phase 50 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

@@ -159,6 +159,11 @@ def read_parquet(filepath, columns=None, device="auto"):
         from .cloud import read_parquet_cloud
         return read_parquet_cloud(str_path, columns=columns, device=device)
 
+    if isinstance(filepath, (list, tuple)) or "*" in str_path or "?" in str_path or os.path.isdir(str_path):
+        from .scan import ParquetScanner
+        scanner = ParquetScanner(filepath, columns=columns)
+        return scanner.execute(device=device)
+
     if not os.path.exists(filepath):
         raise FileNotFoundError(f"File not found: {filepath}")
 

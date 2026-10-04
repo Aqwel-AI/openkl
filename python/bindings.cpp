@@ -1410,6 +1410,56 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("resample_table", &resample::resample_table,
           py::arg("table"), py::arg("ts_col_name"), py::arg("rule_ns"), py::arg("aggs"),
           py::arg("closed") = "left", py::arg("label") = "left");
+
+    // Phase 50: Concurrent Multi-File Parquet Scanner & Hive Directory Pruning (openkl.scan)
+    py::class_<scan::HivePartition>(m, "HivePartition")
+        .def_readonly("key", &scan::HivePartition::key)
+        .def_readonly("value", &scan::HivePartition::value)
+        .def("__repr__", [](const scan::HivePartition& p) {
+            return "<HivePartition " + p.key + "=" + p.value + ">";
+        });
+
+    py::class_<scan::PartitionedFile>(m, "PartitionedFile")
+        .def(py::init<>())
+        .def_readwrite("path", &scan::PartitionedFile::path)
+        .def_readwrite("file_size", &scan::PartitionedFile::file_size)
+        .def_readwrite("num_rows", &scan::PartitionedFile::num_rows)
+        .def_readwrite("partitions", &scan::PartitionedFile::partitions)
+        .def("get_partition_val", &scan::PartitionedFile::get_partition_val, py::arg("key"))
+        .def("has_partition", &scan::PartitionedFile::has_partition, py::arg("key"))
+        .def("__repr__", [](const scan::PartitionedFile& f) {
+            return "<PartitionedFile " + f.path + " rows=" + std::to_string(f.num_rows) + ">";
+        });
+
+    py::class_<scan::RowGroupStats>(m, "RowGroupStats")
+        .def(py::init<>())
+        .def_readwrite("index", &scan::RowGroupStats::index)
+        .def_readwrite("num_rows", &scan::RowGroupStats::num_rows)
+        .def_readwrite("min_double", &scan::RowGroupStats::min_double)
+        .def_readwrite("max_double", &scan::RowGroupStats::max_double)
+        .def_readwrite("min_str", &scan::RowGroupStats::min_str)
+        .def_readwrite("max_str", &scan::RowGroupStats::max_str)
+        .def("can_match", &scan::RowGroupStats::can_match, py::arg("col"), py::arg("op"), py::arg("val"))
+        .def("can_match_str", &scan::RowGroupStats::can_match_str, py::arg("col"), py::arg("op"), py::arg("val"));
+
+    py::class_<scan::MultiFileScanSession, std::shared_ptr<scan::MultiFileScanSession>>(m, "MultiFileScanSession")
+        .def(py::init<>())
+        .def("add_file", &scan::MultiFileScanSession::add_file,
+             py::arg("path"), py::arg("file_size") = 0, py::arg("num_rows") = 0)
+        .def("set_projection", &scan::MultiFileScanSession::set_projection, py::arg("columns"))
+        .def("add_partition_filter", &scan::MultiFileScanSession::add_partition_filter,
+             py::arg("key"), py::arg("op"), py::arg("value"))
+        .def("all_files", &scan::MultiFileScanSession::all_files)
+        .def("get_active_files", &scan::MultiFileScanSession::get_active_files)
+        .def("projection", &scan::MultiFileScanSession::projection)
+        .def("assemble_tables", &scan::MultiFileScanSession::assemble_tables,
+             py::arg("tables"), py::arg("source_files"));
+
+    m.def("parse_hive_partitions", &scan::parse_hive_partitions, py::arg("path"));
+    m.def("prune_hive_files", &scan::prune_hive_files,
+          py::arg("files"), py::arg("key"), py::arg("op"), py::arg("value"));
+    m.def("prune_row_groups", &scan::prune_row_groups,
+          py::arg("row_groups"), py::arg("col"), py::arg("op"), py::arg("val"));
 }
 
 

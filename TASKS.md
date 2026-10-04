@@ -4,7 +4,7 @@ This document serves as the master tracking board for **OpenKL** development, sh
 
 ---
 
-## 🏆 Current Status: 49 Completed Phases (100% Production Verified)
+## 🏆 Current Status: 50 Completed Phases (100% Production Verified)
 
 | Phase | Milestone | Focus Area | Status | Key Throughput / Verification |
 | :---: | :--- | :--- | :---: | :--- |
@@ -57,6 +57,7 @@ This document serves as the master tracking board for **OpenKL** development, sh
 | **47**| **Native Nested & Semi-Structured Columnar Engine** | List[T], Struct, JSON Parsing & Unnesting | ✅ | Arrow-native contiguous nested child columns + uint32 offsets, SIMD NDJSON parser, `df.unnest`, `.list` & `.struct`. |
 | **48**| **Polars-Parity Vectorized Expression Engine** | Expressions, Multi-Output Aggs & when/then | ✅ | `col`, `lit`, `when/then/otherwise`, `df.select`, `df.with_columns`, `df.group_by().agg()`, `.over()`. |
 | **49**| **Advanced Time-Series Resampling & Imputation** | OHLC, Resampling, ffill, bfill, interpolate & Time Rolling | ✅ | High-speed nanosecond binning, OHLC financial bars, C++ single-pass `ffill`/`bfill`/`interpolate`, `df.rolling("30s")`. |
+| **50**| **Concurrent Multi-File Parquet Scanner & Hive Pruning** | Hive Partitions, Multi-File Glob, Row Group & Pushdown | ✅ | Wildcard glob scanning, automatic Hive partition inference, asynchronous metadata prefetching, partition & row-group pruning. |
 
 
 
@@ -485,7 +486,7 @@ flowchart TD
 
 ---
 
-### 📂 Phase 50: Concurrent Multi-File Parquet Scanner & Hive Directory Pruning (`openkl.scan`) (Next Up)
+### ✅ Phase 50: Concurrent Multi-File Parquet Scanner & Hive Directory Pruning (`openkl.scan`)
 * **Why It Replaces Pandas & Polars**:
   In enterprise data lakes, datasets are split across hundreds or thousands of Parquet files partitioned into directories like `year=2024/region=EU/*.parquet`. Pandas cannot read this without reading files sequentially and exhausting RAM. Polars' `scan_parquet` is industry-standard for this. OpenKL introduces an asynchronous multi-file Parquet scanner with automatic Hive partition inference and file-level projection/predicate pushdown.
 * **Key Deliverables**:

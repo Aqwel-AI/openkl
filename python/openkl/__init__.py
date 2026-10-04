@@ -106,6 +106,9 @@ from .lazy import (
     scan_csv,
     scan_parquet
 )
+from .scan import (
+    ParquetScanner
+)
 
 # 6. Load Out-of-Core Spill-to-Disk & Streaming Pipeline
 from .spill import (
@@ -581,6 +584,7 @@ __all__ = [
     "with_columns",
     "scan_csv",
     "scan_parquet",
+    "ParquetScanner",
     "read_spill",
     "to_spill",
     "concat",
