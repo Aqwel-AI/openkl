@@ -502,6 +502,11 @@ from .nested import (
     read_ndjson,
     unnest,
 )
+from .categorical import (
+    Categorical,
+    CategoricalDtype,
+    CategoricalAccessor,
+)
 
 __version__ = "0.1.0"
 
@@ -855,6 +860,10 @@ __all__ = [
     "read_json",
     "read_ndjson",
     "unnest",
+    # Categorical Engine (Phase 52)
+    "Categorical",
+    "CategoricalDtype",
+    "CategoricalAccessor",
 ]
 
 

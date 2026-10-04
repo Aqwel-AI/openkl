@@ -3926,6 +3926,72 @@ int main() {
         std::cout << "[PASS] 57. Vectorized String & Regular Expression Processing Engine (Phase 51 Parity)" << std::endl;
     }
 
+    // --------------------------------------------------------------------------
+    // 58. Phase 52: Categorical & Dictionary-Encoded Columnar Engine
+    // --------------------------------------------------------------------------
+    {
+        using namespace openkl;
+        using namespace openkl::categorical;
+
+        std::vector<std::string> raw_statuses = {
+            "pending", "active", "pending", "closed", "active", "pending"
+        };
+
+        // 58.1 Construction with inferred categories
+        auto cat_col = make_categorical(raw_statuses, {}, false, DeviceType::CPU, "status");
+        ASSERT_TRUE(cat_col != nullptr, "make_categorical returned null");
+        ASSERT_TRUE(cat_col->type() == DataType::Categorical, "Column type must be Categorical");
+        ASSERT_TRUE(cat_col->categories().size() == 3, "Expected 3 unique categories");
+        ASSERT_TRUE(cat_col->categories()[0] == "pending", "Category 0 must be 'pending'");
+        ASSERT_TRUE(cat_col->categories()[1] == "active", "Category 1 must be 'active'");
+        ASSERT_TRUE(cat_col->categories()[2] == "closed", "Category 2 must be 'closed'");
+
+        // 58.2 Codes extraction
+        auto codes_col = get_codes(*cat_col);
+        ASSERT_TRUE(codes_col != nullptr, "get_codes returned null");
+        ASSERT_TRUE(codes_col->type() == DataType::Int32, "Codes column must be Int32");
+        const int32_t* c_ptr = codes_col->data<int32_t>();
+        ASSERT_TRUE(c_ptr[0] == 0, "Row 0 code must be 0 (pending)");
+        ASSERT_TRUE(c_ptr[1] == 1, "Row 1 code must be 1 (active)");
+        ASSERT_TRUE(c_ptr[2] == 0, "Row 2 code must be 0 (pending)");
+        ASSERT_TRUE(c_ptr[3] == 2, "Row 3 code must be 2 (closed)");
+
+        // 58.3 Category reordering and code remapping
+        std::vector<std::string> new_order = {"closed", "pending", "active"};
+        auto reordered = reorder_categories(*cat_col, new_order, true);
+        ASSERT_TRUE(reordered->is_ordered() == true, "Reordered must be marked ordered");
+        ASSERT_TRUE(reordered->categories()[0] == "closed", "New category 0 must be 'closed'");
+        const int32_t* rc_ptr = reordered->data<int32_t>();
+        ASSERT_TRUE(rc_ptr[0] == 1, "Row 0 ('pending') new code must be 1");
+        ASSERT_TRUE(rc_ptr[1] == 2, "Row 1 ('active') new code must be 2");
+        ASSERT_TRUE(rc_ptr[3] == 0, "Row 3 ('closed') new code must be 0");
+
+        // 58.4 Add Categories
+        auto added = add_categories(*cat_col, {"archived", "deleted"});
+        ASSERT_TRUE(added->categories().size() == 5, "Categories count after addition must be 5");
+        ASSERT_TRUE(added->categories()[3] == "archived", "Category 3 must be 'archived'");
+        ASSERT_TRUE(added->categories()[4] == "deleted", "Category 4 must be 'deleted'");
+
+        // 58.5 Remove Categories
+        auto removed = remove_categories(*cat_col, {"closed"});
+        ASSERT_TRUE(removed->categories().size() == 2, "Categories count after removal must be 2");
+        const int32_t* rem_codes = removed->data<int32_t>();
+        ASSERT_TRUE(rem_codes[3] == -1, "Row 3 ('closed') code must be -1 after removal");
+
+        // 58.6 Fast Array-Indexed GroupBy Aggregation (Sum & Count)
+        std::vector<double> amounts = {10.0, 25.0, 15.0, 50.0, 30.0, 5.0};
+        auto val_col = Column::from_vector<double>(amounts, DeviceType::CPU, "amount");
+        auto gb_sum = fast_categorical_groupby_sum(*cat_col, *val_col);
+        ASSERT_TRUE(gb_sum != nullptr, "fast_categorical_groupby_sum returned null");
+        ASSERT_TRUE(gb_sum->num_rows() == 3, "GroupBy sum must return 3 unique categories");
+
+        auto gb_count = fast_categorical_groupby_count(*cat_col);
+        ASSERT_TRUE(gb_count != nullptr, "fast_categorical_groupby_count returned null");
+        ASSERT_TRUE(gb_count->num_rows() == 3, "GroupBy count must return 3 unique categories");
+
+        std::cout << "[PASS] 58. Categorical & Dictionary-Encoded Columnar Engine (Phase 52 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

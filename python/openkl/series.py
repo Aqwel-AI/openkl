@@ -47,9 +47,11 @@ class Series:
             self._size_override = len(data)
             if name:
                 self._struct_col.name = str(name)
-        elif dtype in ("category", "categorical"):
+        elif dtype in ("category", "categorical") or hasattr(dtype, "categories"):
             str_list = [str(x) for x in data]
-            self._col = _openkl.Column.from_categorical(str_list, dev, str(self._name))
+            fixed_cats = dtype.categories if hasattr(dtype, "categories") and dtype.categories is not None else []
+            ord_flag = getattr(dtype, "ordered", False)
+            self._col = _openkl.make_categorical(str_list, fixed_cats, ord_flag, dev, str(self._name))
         elif dtype in ("timestamp", "timestamp[ns]", "datetime", "datetime64"):
             from .temporal import to_datetime
             ts_s = to_datetime(data)
@@ -159,6 +161,12 @@ class Series:
             return StructAccessor(self._struct_col)
         raise AttributeError("Series is not a Struct column")
 
+    @property
+    def cat(self):
+        """Vectorized categorical accessor (`s.cat`)."""
+        from .categorical import CategoricalAccessor
+        return CategoricalAccessor(self)
+
     def to_torch(self, device: str = "cpu"):
         """Zero-copy export into a PyTorch Tensor."""
         from .ml import to_torch
@@ -189,7 +197,11 @@ class Series:
 
     @property
     def dtype(self):
-        return self._col.type()
+        t = self._col.type()
+        if t == _openkl.DataType.Categorical:
+            from .categorical import CategoricalDtype
+            return CategoricalDtype(self._col.categories, self._col.is_ordered)
+        return t
 
     @property
     def device(self):
@@ -452,8 +464,8 @@ class Series:
 
     def __eq__(self, other):
         if isinstance(other, Series):
-            if self._col.type() in (_openkl.DataType.String, _openkl.DataType.Categorical):
-                mask = [1 if self._col.get_string(i) == other._col.get_string(i) else 0 for i in range(len(self))]
+            if self._col.type() in (_openkl.DataType.String, _openkl.DataType.Categorical) or other._col.type() in (_openkl.DataType.String, _openkl.DataType.Categorical):
+                mask = np.array([self._col.get_string(i) == other._col.get_string(i) for i in range(len(self))], dtype=bool)
                 return Series(mask, name=f"{self.name}_eq", device=self.device)
             res = _openkl.equal(self._col, other._col, _openkl.DeviceType.Auto)
             return Series(res, name=f"{self.name}_eq")
@@ -461,14 +473,14 @@ class Series:
             res = _openkl.equal(self._col, float(other), _openkl.DeviceType.Auto)
             return Series(res, name=f"{self.name}_eq")
         elif isinstance(other, str):
-            mask = [1 if self._col.get_string(i) == other else 0 for i in range(len(self))]
+            mask = np.array([self._col.get_string(i) == other for i in range(len(self))], dtype=bool)
             return Series(mask, name=f"{self.name}_eq", device=self.device)
         return NotImplemented
 
     def __ne__(self, other):
         if isinstance(other, Series):
-            if self._col.type() in (_openkl.DataType.String, _openkl.DataType.Categorical):
-                mask = [1 if self._col.get_string(i) != other._col.get_string(i) else 0 for i in range(len(self))]
+            if self._col.type() in (_openkl.DataType.String, _openkl.DataType.Categorical) or other._col.type() in (_openkl.DataType.String, _openkl.DataType.Categorical):
+                mask = np.array([self._col.get_string(i) != other._col.get_string(i) for i in range(len(self))], dtype=bool)
                 return Series(mask, name=f"{self.name}_ne", device=self.device)
             res = _openkl.not_equal(self._col, other._col, _openkl.DeviceType.Auto)
             return Series(res, name=f"{self.name}_ne")
@@ -476,7 +488,7 @@ class Series:
             res = _openkl.not_equal(self._col, float(other), _openkl.DeviceType.Auto)
             return Series(res, name=f"{self.name}_ne")
         elif isinstance(other, str):
-            mask = [1 if self._col.get_string(i) != other else 0 for i in range(len(self))]
+            mask = np.array([self._col.get_string(i) != other for i in range(len(self))], dtype=bool)
             return Series(mask, name=f"{self.name}_ne", device=self.device)
         return NotImplemented
 
@@ -673,8 +685,9 @@ class Series:
             return Series([str(x) for x in arr], name=self.name, device=self.device)
         elif target in ("bool", "boolean"):
             return Series(arr.astype(bool), name=self.name, device=self.device)
-        elif target in ("category", "categorical"):
-            return Series(list(arr), name=self.name, dtype="category", device=self.device)
+        elif target in ("category", "categorical") or hasattr(dtype, "categories"):
+            from .categorical import Categorical
+            return Categorical(list(arr), dtype=dtype, name=self.name, device=self.device)
         elif target in ("timestamp", "datetime", "datetime64"):
             from .temporal import to_datetime
             return to_datetime(self)
@@ -967,8 +980,9 @@ class Rolling:
         col = _openkl.rolling_var(self._s._col, self._window, self._min_periods, int(ddof))
         return Series(col, name=self._s.name, device=self._s.device)
 
-def Categorical(values, name=None, device="auto"):
+def Categorical(values, categories=None, ordered=False, dtype=None, name=None, device="auto"):
     """Construct an OpenKL Categorical Series with dictionary encoding."""
-    return Series(values, name=name, dtype="category", device=device)
+    from .categorical import Categorical as _cat
+    return _cat(values, categories=categories, ordered=ordered, dtype=dtype, name=name, device=device)
 
 

@@ -67,6 +67,8 @@ public:
     // Categorical metadata
     const std::vector<std::string>& categories() const noexcept { return categories_; }
     void set_categories(std::vector<std::string> cats) { categories_ = std::move(cats); }
+    bool is_ordered() const noexcept { return is_ordered_; }
+    void set_ordered(bool ord) noexcept { is_ordered_ = ord; }
 
     template<typename T>
     T* data() noexcept {
@@ -119,6 +121,7 @@ private:
     std::shared_ptr<Buffer> null_bitmap_;
     std::string name_;
     std::vector<std::string> categories_; // for DataType::Categorical
+    bool is_ordered_ = false;             // for DataType::Categorical
     size_t vector_dim_ = 0;               // for DataType::Vector
 };
 

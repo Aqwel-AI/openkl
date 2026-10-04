@@ -46,3 +46,4 @@
 #include "expr.hpp"
 #include "resample.hpp"
 #include "scan.hpp"
+#include "categorical.hpp"

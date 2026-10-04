@@ -221,6 +221,7 @@ PYBIND11_MODULE(_openkl, m) {
             return std::string(col.get_string(idx));
         })
         .def_property_readonly("categories", &Column::categories)
+        .def_property("is_ordered", &Column::is_ordered, &Column::set_ordered)
         .def("size", &Column::size)
         .def("type", &Column::type)
         .def("device", &Column::device)
@@ -1474,6 +1475,24 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("files"), py::arg("key"), py::arg("op"), py::arg("value"));
     m.def("prune_row_groups", &scan::prune_row_groups,
           py::arg("row_groups"), py::arg("col"), py::arg("op"), py::arg("val"));
+
+    // Categorical Engine (Phase 52)
+    m.def("make_categorical", &categorical::make_categorical,
+          py::arg("strings"), py::arg("fixed_categories") = std::vector<std::string>{},
+          py::arg("ordered") = false, py::arg("device") = DeviceType::CPU, py::arg("name") = "");
+    m.def("cat_get_codes", &categorical::get_codes, py::arg("cat_col"));
+    m.def("cat_reorder_categories", &categorical::reorder_categories,
+          py::arg("cat_col"), py::arg("new_categories"), py::arg("ordered") = false);
+    m.def("cat_add_categories", &categorical::add_categories,
+          py::arg("cat_col"), py::arg("extra_categories"));
+    m.def("cat_remove_categories", &categorical::remove_categories,
+          py::arg("cat_col"), py::arg("to_remove"));
+    m.def("cat_set_categories", &categorical::set_categories,
+          py::arg("cat_col"), py::arg("new_categories"), py::arg("ordered") = false);
+    m.def("cat_fast_groupby_sum", &categorical::fast_categorical_groupby_sum,
+          py::arg("cat_col"), py::arg("val_col"));
+    m.def("cat_fast_groupby_count", &categorical::fast_categorical_groupby_count,
+          py::arg("cat_col"));
 }
 
 
