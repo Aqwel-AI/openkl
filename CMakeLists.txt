@@ -86,6 +86,7 @@ set(OPENKL_CORE_SOURCES
     src/core/resample.cpp
     src/core/scan.cpp
     src/core/categorical.cpp
+    src/core/join.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

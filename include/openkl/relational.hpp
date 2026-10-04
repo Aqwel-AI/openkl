@@ -27,7 +27,10 @@ enum class JoinType {
     Inner,
     Left,
     Right,
-    Outer
+    Outer,
+    Cross,
+    Semi,
+    Anti
 };
 
 namespace relational {

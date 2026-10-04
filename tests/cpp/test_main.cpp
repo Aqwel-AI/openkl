@@ -3992,6 +3992,118 @@ int main() {
         std::cout << "[PASS] 58. Categorical & Dictionary-Encoded Columnar Engine (Phase 52 Parity)" << std::endl;
     }
 
+    // ==============================================================================
+    // 59. Phase 53: Advanced As-Of Tolerance & Relational Join Engine (openkl.join)
+    // ==============================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::join;
+
+        // 59.1 Continuous Numeric & Multi-Column Partitioned As-Of Join
+        std::vector<int64_t> l_times = {10, 25, 30, 45, 60};
+        std::vector<std::string> l_symbols = {"AAPL", "AAPL", "MSFT", "MSFT", "GOOG"};
+        std::vector<std::string> l_regions = {"US", "US", "EU", "EU", "US"};
+        std::vector<double> l_prices = {150.0, 152.0, 310.0, 315.0, 2800.0};
+
+        auto tbl_left = Table::create({
+            Column::from_vector<int64_t>(l_times, DeviceType::CPU, "time"),
+            Column::from_strings(l_symbols, DeviceType::CPU, "symbol"),
+            Column::from_strings(l_regions, DeviceType::CPU, "region"),
+            Column::from_vector<double>(l_prices, DeviceType::CPU, "price")
+        });
+
+        std::vector<int64_t> r_times = {8, 20, 25, 40, 50};
+        std::vector<std::string> r_symbols = {"AAPL", "AAPL", "AAPL", "MSFT", "GOOG"};
+        std::vector<std::string> r_regions = {"US", "US", "US", "EU", "US"};
+        std::vector<double> r_bids = {149.5, 151.0, 152.0, 312.0, 2795.0};
+
+        auto tbl_right = Table::create({
+            Column::from_vector<int64_t>(r_times, DeviceType::CPU, "time"),
+            Column::from_strings(r_symbols, DeviceType::CPU, "symbol"),
+            Column::from_strings(r_regions, DeviceType::CPU, "region"),
+            Column::from_vector<double>(r_bids, DeviceType::CPU, "bid")
+        });
+
+        // As-of backward with multi-column partition by {"symbol", "region"} and exact matches
+        auto asof_bwd = join_asof(*tbl_left, *tbl_right, "time", {"symbol", "region"}, "backward", 10.0, true);
+        ASSERT_TRUE(asof_bwd->num_rows() == 5, "join_asof row count must match left table");
+        ASSERT_TRUE(asof_bwd->has_column("bid"), "join_asof must include right 'bid' column");
+
+        const double* bwd_bids = asof_bwd->get_column("bid")->data<double>();
+        // l_times[0]=10 (AAPL, US) -> r_times[0]=8 (diff 2 <= 10) -> bid 149.5
+        ASSERT_FLOAT_NEAR(bwd_bids[0], 149.5, 1e-4, "Row 0 backward bid mismatch");
+        // l_times[1]=25 (AAPL, US) -> exact match r_times[2]=25 -> bid 152.0
+        ASSERT_FLOAT_NEAR(bwd_bids[1], 152.0, 1e-4, "Row 1 exact backward bid mismatch");
+
+        // As-of backward with allow_exact_matches=false (strict inequality)
+        auto asof_strict = join_asof(*tbl_left, *tbl_right, "time", {"symbol", "region"}, "backward", 10.0, false);
+        const double* strict_bids = asof_strict->get_column("bid")->data<double>();
+        // For l_times[1]=25, exact 25 is forbidden, so it matches r_times[1]=20 -> bid 151.0!
+        ASSERT_FLOAT_NEAR(strict_bids[1], 151.0, 1e-4, "Row 1 strict backward bid mismatch");
+
+        // 59.2 Cross Join (Cartesian Product)
+        std::vector<int32_t> c1 = {1, 2, 3};
+        std::vector<std::string> c2 = {"X", "Y"};
+        auto tbl_c1 = Table::create({Column::from_vector<int32_t>(c1, DeviceType::CPU, "id")});
+        auto tbl_c2 = Table::create({Column::from_strings(c2, DeviceType::CPU, "tag")});
+
+        auto cross = cross_join(*tbl_c1, *tbl_c2);
+        ASSERT_TRUE(cross->num_rows() == 6, "Cross join must produce 3 * 2 = 6 rows");
+        ASSERT_TRUE(cross->has_column("id") && cross->has_column("tag"), "Cross join missing columns");
+
+        // 59.3 Semi Join & Anti Join
+        std::vector<int32_t> left_ids = {1, 2, 3, 4, 5};
+        std::vector<double> left_vals = {10.0, 20.0, 30.0, 40.0, 50.0};
+        auto t_l = Table::create({
+            Column::from_vector<int32_t>(left_ids, DeviceType::CPU, "key"),
+            Column::from_vector<double>(left_vals, DeviceType::CPU, "val")
+        });
+
+        std::vector<int32_t> right_ids = {2, 4, 4, 6};
+        std::vector<std::string> right_info = {"B", "D1", "D2", "F"};
+        auto t_r = Table::create({
+            Column::from_vector<int32_t>(right_ids, DeviceType::CPU, "key"),
+            Column::from_strings(right_info, DeviceType::CPU, "info")
+        });
+
+        auto semi = semi_join(*t_l, *t_r, "key", "key");
+        ASSERT_TRUE(semi->num_rows() == 2, "Semi join must match keys 2 and 4 (2 rows)");
+        ASSERT_TRUE(semi->num_columns() == 2, "Semi join must only keep left columns");
+        const int32_t* semi_keys = semi->get_column("key")->data<int32_t>();
+        ASSERT_TRUE(semi_keys[0] == 2 && semi_keys[1] == 4, "Semi join keys mismatch");
+
+        auto anti = anti_join(*t_l, *t_r, "key", "key");
+        ASSERT_TRUE(anti->num_rows() == 3, "Anti join must keep keys 1, 3, 5 (3 rows)");
+        ASSERT_TRUE(anti->num_columns() == 2, "Anti join must only keep left columns");
+        const int32_t* anti_keys = anti->get_column("key")->data<int32_t>();
+        ASSERT_TRUE(anti_keys[0] == 1 && anti_keys[1] == 3 && anti_keys[2] == 5, "Anti join keys mismatch");
+
+        // 59.4 Two-Pointer Sorted Merge Join
+        std::vector<int64_t> s_l_keys = {10, 20, 30, 40, 50};
+        std::vector<double> s_l_vals = {1.0, 2.0, 3.0, 4.0, 5.0};
+        auto s_left = Table::create({
+            Column::from_vector<int64_t>(s_l_keys, DeviceType::CPU, "k"),
+            Column::from_vector<double>(s_l_vals, DeviceType::CPU, "lv")
+        });
+
+        std::vector<int64_t> s_r_keys = {20, 40, 60};
+        std::vector<double> s_r_vals = {200.0, 400.0, 600.0};
+        auto s_right = Table::create({
+            Column::from_vector<int64_t>(s_r_keys, DeviceType::CPU, "k"),
+            Column::from_vector<double>(s_r_vals, DeviceType::CPU, "rv")
+        });
+
+        auto smj_inner = merge_sorted(*s_left, *s_right, "k", "k", JoinType::Inner);
+        ASSERT_TRUE(smj_inner->num_rows() == 2, "Sorted merge inner join row count mismatch");
+        const int64_t* smj_k = smj_inner->get_column("k")->data<int64_t>();
+        ASSERT_TRUE(smj_k[0] == 20 && smj_k[1] == 40, "Sorted merge inner keys mismatch");
+
+        auto smj_left = merge_sorted(*s_left, *s_right, "k", "k", JoinType::Left);
+        ASSERT_TRUE(smj_left->num_rows() == 5, "Sorted merge left join row count mismatch");
+
+        std::cout << "[PASS] 59. Advanced As-Of Tolerance & Relational Join Engine (Phase 53 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

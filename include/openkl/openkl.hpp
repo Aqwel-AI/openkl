@@ -47,3 +47,4 @@
 #include "resample.hpp"
 #include "scan.hpp"
 #include "categorical.hpp"
+#include "join.hpp"

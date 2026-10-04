@@ -1006,15 +1006,28 @@ static void execute_fast_hash_join(
         bool matched = false;
         for (uint32_t r = head[b]; r != 0xFFFFFFFF; r = next[r]) {
             if (r_keys[r] == k) {
+                if (type == JoinType::Semi) {
+                    left_indices.push_back(l);
+                    matched = true;
+                    break;
+                }
+                if (type == JoinType::Anti) {
+                    matched = true;
+                    break;
+                }
                 left_indices.push_back(l);
                 right_indices.push_back(r);
                 right_matched[r] = true;
                 matched = true;
             }
         }
-        if (!matched && (type == JoinType::Left || type == JoinType::Outer)) {
-            left_indices.push_back(l);
-            right_indices.push_back(INVALID_INDEX);
+        if (!matched) {
+            if (type == JoinType::Left || type == JoinType::Outer) {
+                left_indices.push_back(l);
+                right_indices.push_back(INVALID_INDEX);
+            } else if (type == JoinType::Anti) {
+                left_indices.push_back(l);
+            }
         }
     }
 
@@ -1071,6 +1084,13 @@ std::shared_ptr<Table> merge(const Table& left,
             KeyValue k = extract_key(*left_key_col, l);
             auto it = right_map.find(k);
             if (it != right_map.end() && !it->second.empty()) {
+                if (type == JoinType::Semi) {
+                    left_indices.push_back(l);
+                    continue;
+                }
+                if (type == JoinType::Anti) {
+                    continue;
+                }
                 for (uint64_t r : it->second) {
                     left_indices.push_back(l);
                     right_indices.push_back(r);
@@ -1080,6 +1100,8 @@ std::shared_ptr<Table> merge(const Table& left,
                 if (type == JoinType::Left || type == JoinType::Outer) {
                     left_indices.push_back(l);
                     right_indices.push_back(INVALID_INDEX);
+                } else if (type == JoinType::Anti) {
+                    left_indices.push_back(l);
                 }
             }
         }
@@ -1095,6 +1117,17 @@ std::shared_ptr<Table> merge(const Table& left,
     }
 
 materialize:
+
+    if (type == JoinType::Semi || type == JoinType::Anti) {
+        std::vector<std::shared_ptr<Column>> out_columns;
+        for (size_t i = 0; i < left.num_columns(); ++i) {
+            auto col = left.get_column(i);
+            auto gathered = take(*col, left_indices.data(), left_indices.size());
+            gathered->set_name(col->name());
+            out_columns.push_back(gathered);
+        }
+        return std::make_shared<Table>(out_columns);
+    }
 
     size_t out_rows = left_indices.size();
 

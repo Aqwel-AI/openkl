@@ -722,14 +722,19 @@ class DataFrame:
         """Group DataFrame using a mapper or by a Series of columns."""
         return DataFrameGroupBy(self, by)
 
-    def merge(self, right, on=None, left_on=None, right_on=None, how="inner", suffixes=("_x", "_y"), max_partitions=None, temp_dir=""):
+    def merge(self, right, on=None, left_on=None, right_on=None, how="inner", suffixes=("_x", "_y"), max_partitions=None, temp_dir="", strategy=None):
         """
-        Merge DataFrame with another DataFrame using a high-performance hash join.
-        Supports 'inner', 'left', 'right', and 'outer' joins.
+        Merge DataFrame with another DataFrame using a high-performance hash join or sorted merge join.
+        Supports 'inner', 'left', 'right', 'outer', 'cross', 'semi', and 'anti' joins.
         When max_partitions is set, executes an out-of-core Partitioned Grace Hash Join.
         """
         if not isinstance(right, DataFrame):
             raise TypeError(f"right must be an OpenKL DataFrame, got {type(right)}")
+
+        how_lower = how.lower()
+        if how_lower == "cross":
+            from .join import cross_join
+            return cross_join(self, right, suffixes=suffixes)
 
         if on is not None:
             left_on = on
@@ -738,7 +743,17 @@ class DataFrame:
         if left_on is None or right_on is None:
             raise ValueError("Must specify either `on` or both `left_on` and `right_on`")
 
-        how_lower = how.lower()
+        if how_lower == "semi":
+            from .join import semi_join
+            return semi_join(self, right, left_on=left_on, right_on=right_on)
+        elif how_lower == "anti":
+            from .join import anti_join
+            return anti_join(self, right, left_on=left_on, right_on=right_on)
+
+        if strategy == "sort_merge":
+            from .join import merge_sorted
+            return merge_sorted(self, right, left_on=left_on, right_on=right_on, how=how, suffixes=suffixes)
+
         if how_lower == "inner":
             join_type = _openkl.JoinType.Inner
         elif how_lower == "left":
@@ -748,7 +763,7 @@ class DataFrame:
         elif how_lower in ("outer", "full"):
             join_type = _openkl.JoinType.Outer
         else:
-            raise ValueError(f"Unsupported join type '{how}'. Expected 'inner', 'left', 'right', or 'outer'.")
+            raise ValueError(f"Unsupported join type '{how}'. Expected 'inner', 'left', 'right', 'outer', 'cross', 'semi', or 'anti'.")
 
         if max_partitions is not None:
             tbl = _openkl.external_merge(self._tbl, right._tbl, str(left_on), str(right_on), join_type, suffixes[0], suffixes[1], int(max_partitions), str(temp_dir))
@@ -756,18 +771,27 @@ class DataFrame:
             tbl = _openkl.merge(self._tbl, right._tbl, str(left_on), str(right_on), join_type, suffixes[0], suffixes[1])
         return DataFrame(tbl, device=self.device)
 
-    def join(self, other, on=None, how="left", lsuffix="", rsuffix=""):
+    def join(self, other, on=None, how="left", lsuffix="", rsuffix="", strategy=None):
         """Join columns with other DataFrame."""
-        return self.merge(other, on=on, how=how, suffixes=(lsuffix, rsuffix))
+        return self.merge(other, on=on, how=how, suffixes=(lsuffix, rsuffix), strategy=strategy)
 
-    def merge_asof(self, right, on, by=None, direction="backward", tolerance=None, suffixes=("_x", "_y")):
+    def join_asof(self, other, on, by=None, direction="backward", tolerance=None, allow_exact_matches=True, suffixes=("_x", "_y")):
+        """
+        Polars & Pandas-parity As-of join aligning asynchronous time/numeric series.
+        direction: 'backward' (default), 'forward', or 'nearest'
+        tolerance: maximum difference (e.g. '1s', '50ms', 1.5)
+        allow_exact_matches: whether exact matches are permitted
+        """
+        from .join import join_asof
+        return join_asof(self, other, on=on, by=by, direction=direction, tolerance=tolerance, allow_exact_matches=allow_exact_matches, suffixes=suffixes)
+
+    def merge_asof(self, right, on, by=None, direction="backward", tolerance=None, allow_exact_matches=True, suffixes=("_x", "_y")):
         """
         High-performance as-of join aligning asynchronous time series.
         direction: 'backward' (default), 'forward', or 'nearest'
         tolerance: maximum difference (e.g. '1s', '500ms', 1000000000)
         """
-        from .temporal import merge_asof
-        return merge_asof(self, right, on=on, by=by, direction=direction, tolerance=tolerance, suffixes=suffixes)
+        return self.join_asof(right, on=on, by=by, direction=direction, tolerance=tolerance, allow_exact_matches=allow_exact_matches, suffixes=suffixes)
 
     def resample(self, rule, on=None, closed="left", label="left"):
         """

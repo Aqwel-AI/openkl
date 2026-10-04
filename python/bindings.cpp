@@ -351,6 +351,9 @@ PYBIND11_MODULE(_openkl, m) {
         .value("Left", JoinType::Left)
         .value("Right", JoinType::Right)
         .value("Outer", JoinType::Outer)
+        .value("Cross", JoinType::Cross)
+        .value("Semi", JoinType::Semi)
+        .value("Anti", JoinType::Anti)
         .export_values();
 
     py::enum_<AggType>(m, "AggType")
@@ -1493,6 +1496,30 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("cat_col"), py::arg("val_col"));
     m.def("cat_fast_groupby_count", &categorical::fast_categorical_groupby_count,
           py::arg("cat_col"));
+
+    // Advanced Join & As-Of Engine (Phase 53)
+    m.def("join_asof", &join::join_asof,
+          py::arg("left"), py::arg("right"), py::arg("on_col"),
+          py::arg("by_cols") = std::vector<std::string>{},
+          py::arg("direction") = "backward",
+          py::arg("tolerance") = -1.0,
+          py::arg("allow_exact_matches") = true,
+          py::arg("suffix_left") = "_x",
+          py::arg("suffix_right") = "_y");
+    m.def("cross_join", &join::cross_join,
+          py::arg("left"), py::arg("right"),
+          py::arg("suffix_left") = "_x", py::arg("suffix_right") = "_y");
+    m.def("semi_join", &join::semi_join,
+          py::arg("left"), py::arg("right"),
+          py::arg("left_on"), py::arg("right_on"));
+    m.def("anti_join", &join::anti_join,
+          py::arg("left"), py::arg("right"),
+          py::arg("left_on"), py::arg("right_on"));
+    m.def("merge_sorted", &join::merge_sorted,
+          py::arg("left"), py::arg("right"),
+          py::arg("left_on"), py::arg("right_on"),
+          py::arg("type") = JoinType::Inner,
+          py::arg("suffix_left") = "_x", py::arg("suffix_right") = "_y");
 }
 
 

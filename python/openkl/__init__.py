@@ -507,6 +507,14 @@ from .categorical import (
     CategoricalDtype,
     CategoricalAccessor,
 )
+from .join import (
+    join_asof,
+    cross_join,
+    semi_join,
+    anti_join,
+    merge_sorted,
+)
+from . import join
 
 __version__ = "0.1.0"
 
@@ -864,6 +872,13 @@ __all__ = [
     "Categorical",
     "CategoricalDtype",
     "CategoricalAccessor",
+    # Advanced Join & As-Of Engine (Phase 53)
+    "join_asof",
+    "cross_join",
+    "semi_join",
+    "anti_join",
+    "merge_sorted",
+    "join",
 ]
 
 
