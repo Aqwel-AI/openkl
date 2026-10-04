@@ -1,6 +1,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
+#include <pybind11/operators.h>
 
 #include "openkl/openkl.hpp"
 
@@ -57,6 +58,11 @@ static py::array column_to_numpy(const Column& col) {
             {dim * sizeof(float), sizeof(float)},
             ptr
         );
+    }
+
+    if (col.type() == DataType::Decimal128) {
+        auto dbl_col = decimal::to_float64(col);
+        return column_to_numpy(*dbl_col);
     }
 
     if (col.type() == DataType::String || col.type() == DataType::Categorical) {
@@ -159,6 +165,14 @@ static py::list column_to_list(const Column& col) {
             }
             break;
         }
+        case DataType::Decimal128: {
+            const __int128_t* p = col.data<__int128_t>();
+            for (size_t i = 0; i < n; ++i) {
+                decimal::Decimal128 d(p ? p[i] : 0, col.decimal_precision(), col.decimal_scale());
+                l.append(d.to_string());
+            }
+            break;
+        }
     }
     return l;
 }
@@ -178,6 +192,7 @@ PYBIND11_MODULE(_openkl, m) {
         .value("Categorical", DataType::Categorical)
         .value("Timestamp", DataType::Timestamp)
         .value("Vector", DataType::Vector)
+        .value("Decimal128", DataType::Decimal128)
         .export_values();
 
     py::enum_<DeviceType>(m, "DeviceType")
@@ -217,6 +232,9 @@ PYBIND11_MODULE(_openkl, m) {
         .def("to_list", &column_to_list)
         .def("dimension", &Column::dimension)
         .def("is_vector", &Column::is_vector)
+        .def("is_decimal", &Column::is_decimal)
+        .def("decimal_precision", &Column::decimal_precision)
+        .def("decimal_scale", &Column::decimal_scale)
         .def("get_string", [](const Column& col, size_t idx) {
             return std::string(col.get_string(idx));
         })
@@ -1772,6 +1790,96 @@ PYBIND11_MODULE(_openkl, m) {
         auto* schema = static_cast<c_data::ArrowSchema*>(s_ptr);
         return schema->format && std::strncmp(schema->format, "+s", 2) == 0;
     }, py::arg("schema_capsule"));
+
+    // Vectorized Fixed-Point Decimal & Currency Analytics Engine (Phase 60)
+    py::enum_<decimal::RoundingMode>(m, "RoundingMode")
+        .value("HalfEven", decimal::RoundingMode::HalfEven)
+        .value("HalfUp", decimal::RoundingMode::HalfUp)
+        .value("Down", decimal::RoundingMode::Down)
+        .value("Up", decimal::RoundingMode::Up)
+        .value("Floor", decimal::RoundingMode::Floor)
+        .value("Ceil", decimal::RoundingMode::Ceil)
+        .export_values();
+
+    py::class_<decimal::Decimal128>(m, "NativeDecimal128")
+        .def(py::init<>())
+        .def(py::init([](int64_t val, int32_t precision, int32_t scale) {
+            return decimal::Decimal128::from_int64(val, precision, scale);
+        }), py::arg("val"), py::arg("precision") = 38, py::arg("scale") = 0)
+        .def(py::init([](double val, int32_t precision, int32_t scale) {
+            return decimal::Decimal128::from_double(val, scale, precision);
+        }), py::arg("val"), py::arg("precision") = 38, py::arg("scale") = 2)
+        .def_property_readonly("precision", [](const decimal::Decimal128& d) { return d.precision; })
+        .def_property_readonly("scale", [](const decimal::Decimal128& d) { return d.scale; })
+        .def("to_string", &decimal::Decimal128::to_string)
+        .def("to_double", &decimal::Decimal128::to_double)
+        .def("format_currency", &decimal::Decimal128::format_currency,
+             py::arg("symbol") = "$", py::arg("decimals") = 2, py::arg("grouping") = true)
+        .def("rescale", &decimal::Decimal128::rescale, py::arg("new_scale"), py::arg("mode") = decimal::RoundingMode::HalfEven)
+        .def("round", &decimal::Decimal128::round, py::arg("decimals"), py::arg("mode") = decimal::RoundingMode::HalfEven)
+        .def_static("from_string", &decimal::Decimal128::from_string,
+                    py::arg("str"), py::arg("target_scale") = -1, py::arg("precision") = 38)
+        .def_static("from_double", &decimal::Decimal128::from_double,
+                    py::arg("val"), py::arg("target_scale") = 2, py::arg("precision") = 38)
+        .def(py::self + py::self)
+        .def(py::self - py::self)
+        .def(py::self * py::self)
+        .def(py::self / py::self)
+        .def(py::self == py::self)
+        .def(py::self != py::self)
+        .def(py::self < py::self)
+        .def(py::self <= py::self)
+        .def(py::self > py::self)
+        .def(py::self >= py::self)
+        .def("__str__", &decimal::Decimal128::to_string)
+        .def("__repr__", [](const decimal::Decimal128& d) {
+            return "Decimal128('" + d.to_string() + "')";
+        })
+        .def("__float__", &decimal::Decimal128::to_double);
+
+    m.def("decimal_from_strings", &decimal::from_strings,
+          py::arg("strings"), py::arg("precision") = 38, py::arg("scale") = 2,
+          py::arg("device") = DeviceType::CPU, py::arg("name") = "");
+    m.def("decimal_from_doubles", &decimal::from_doubles,
+          py::arg("values"), py::arg("precision") = 38, py::arg("scale") = 2,
+          py::arg("device") = DeviceType::CPU, py::arg("name") = "");
+    m.def("decimal_from_int64", &decimal::from_int64, py::arg("col"), py::arg("scale") = 0);
+    m.def("decimal_from_float64", &decimal::from_float64, py::arg("col"), py::arg("precision") = 38, py::arg("scale") = 2);
+    m.def("decimal_to_float64", &decimal::to_float64, py::arg("col"));
+    m.def("decimal_to_strings", &decimal::to_strings, py::arg("col"));
+    m.def("decimal_format_currency", &decimal::format_currency,
+          py::arg("col"), py::arg("symbol") = "$", py::arg("decimals") = 2, py::arg("grouping") = true);
+
+    m.def("decimal_add", &decimal::add, py::arg("a"), py::arg("b"));
+    m.def("decimal_subtract", &decimal::subtract, py::arg("a"), py::arg("b"));
+    m.def("decimal_multiply", &decimal::multiply, py::arg("a"), py::arg("b"),
+          py::arg("target_scale") = -1, py::arg("mode") = decimal::RoundingMode::HalfEven);
+    m.def("decimal_divide", &decimal::divide, py::arg("a"), py::arg("b"),
+          py::arg("target_scale") = -1, py::arg("mode") = decimal::RoundingMode::HalfEven);
+
+    m.def("decimal_add_scalar", &decimal::add_scalar, py::arg("a"), py::arg("scalar"));
+    m.def("decimal_subtract_scalar", &decimal::subtract_scalar, py::arg("a"), py::arg("scalar"));
+    m.def("decimal_multiply_scalar", &decimal::multiply_scalar, py::arg("a"), py::arg("scalar"),
+          py::arg("target_scale") = -1, py::arg("mode") = decimal::RoundingMode::HalfEven);
+    m.def("decimal_divide_scalar", &decimal::divide_scalar, py::arg("a"), py::arg("scalar"),
+          py::arg("target_scale") = -1, py::arg("mode") = decimal::RoundingMode::HalfEven);
+
+    m.def("decimal_round", &decimal::round, py::arg("col"), py::arg("decimals"),
+          py::arg("mode") = decimal::RoundingMode::HalfEven);
+    m.def("decimal_rescale", &decimal::rescale, py::arg("col"), py::arg("new_scale"),
+          py::arg("mode") = decimal::RoundingMode::HalfEven);
+
+    m.def("decimal_equal", &decimal::equal, py::arg("a"), py::arg("b"));
+    m.def("decimal_not_equal", &decimal::not_equal, py::arg("a"), py::arg("b"));
+    m.def("decimal_less_than", &decimal::less_than, py::arg("a"), py::arg("b"));
+    m.def("decimal_less_equal", &decimal::less_equal, py::arg("a"), py::arg("b"));
+    m.def("decimal_greater_than", &decimal::greater_than, py::arg("a"), py::arg("b"));
+    m.def("decimal_greater_equal", &decimal::greater_equal, py::arg("a"), py::arg("b"));
+
+    m.def("decimal_sum", &decimal::sum, py::arg("col"));
+    m.def("decimal_mean", &decimal::mean, py::arg("col"), py::arg("target_scale") = -1);
+    m.def("decimal_min", &decimal::min, py::arg("col"));
+    m.def("decimal_max", &decimal::max, py::arg("col"));
 }
 
 

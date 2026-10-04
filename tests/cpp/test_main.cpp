@@ -4523,6 +4523,108 @@ int main() {
         std::cout << "[PASS] 65. Zero-Copy Arrow C Data Interface & PyCapsule Stream Bridge (Phase 59 Parity)" << std::endl;
     }
 
+    // =========================================================================
+    // SECTION 66: Vectorized Fixed-Point Decimal & Currency Analytics Engine (Phase 60)
+    // =========================================================================
+    {
+        // 66.1 Scalar Decimal128 Parsing, Arithmetic & Rescaling
+        auto d1 = openkl::decimal::Decimal128::from_string("123.45", 2);
+        ASSERT_TRUE(d1.precision == 38, "d1 precision mismatch");
+        ASSERT_TRUE(d1.scale == 2, "d1 scale mismatch");
+        ASSERT_TRUE(d1.to_string() == "123.45", "d1 string conversion mismatch");
+        ASSERT_FLOAT_NEAR(d1.to_double(), 123.45, 1e-4, "d1 double conversion mismatch");
+
+        auto d2 = openkl::decimal::Decimal128::from_string("-67.89", 2);
+        ASSERT_TRUE(d2.to_string() == "-67.89", "d2 string conversion mismatch");
+
+        // Arithmetic
+        auto d_sum = d1 + d2;
+        ASSERT_TRUE(d_sum.to_string() == "55.56", "d_sum mismatch");
+
+        auto d_diff = d1 - d2;
+        ASSERT_TRUE(d_diff.to_string() == "191.34", "d_diff mismatch");
+
+        auto d3 = openkl::decimal::Decimal128::from_string("10.5", 1);
+        auto d4 = openkl::decimal::Decimal128::from_string("2.00", 2);
+        auto d_prod = d3 * d4;
+        ASSERT_TRUE(d_prod.to_string() == "21.000", "d_prod mismatch");
+
+        auto d5 = openkl::decimal::Decimal128::from_string("10.00", 2);
+        auto d6 = openkl::decimal::Decimal128::from_string("4.00", 2);
+        auto d_quot = d5 / d6;
+        ASSERT_TRUE(d_quot.to_string() == "2.50", "d_quot mismatch");
+
+        // 66.2 Banker's Rounding (HalfEven)
+        auto r1 = openkl::decimal::Decimal128::from_string("2.5", 1).round(0, openkl::decimal::RoundingMode::HalfEven);
+        ASSERT_TRUE(r1.to_string() == "2", "Banker's rounding 2.5 -> 2 mismatch");
+        auto r2 = openkl::decimal::Decimal128::from_string("3.5", 1).round(0, openkl::decimal::RoundingMode::HalfEven);
+        ASSERT_TRUE(r2.to_string() == "4", "Banker's rounding 3.5 -> 4 mismatch");
+
+        // 66.3 Currency Formatting
+        auto money = openkl::decimal::Decimal128::from_string("1234567.89", 2);
+        std::string formatted_usd = money.format_currency("$", 2, true);
+        ASSERT_TRUE(formatted_usd == "$1,234,567.89", "Currency format mismatch: " + formatted_usd);
+
+        auto neg_money = openkl::decimal::Decimal128::from_string("-42.50", 2);
+        std::string formatted_neg = neg_money.format_currency("$", 2, true);
+        ASSERT_TRUE(formatted_neg == "-$42.50", "Negative currency format mismatch: " + formatted_neg);
+
+        // 66.4 Vectorized Column Decimal Operations
+        std::vector<std::string> str_col_a = {"10.25", "20.50", "30.75", "100.00"};
+        std::vector<std::string> str_col_b = {"0.75", "1.50", "2.25", "50.00"};
+
+        auto col_a = openkl::decimal::from_strings(str_col_a, 38, 2, openkl::DeviceType::CPU, "prices");
+        auto col_b = openkl::decimal::from_strings(str_col_b, 38, 2, openkl::DeviceType::CPU, "discounts");
+
+        ASSERT_TRUE(col_a->is_decimal(), "col_a is_decimal flag false");
+        ASSERT_TRUE(col_a->decimal_scale() == 2, "col_a scale mismatch");
+        ASSERT_TRUE(col_a->size() == 4, "col_a size mismatch");
+
+        auto col_add = openkl::decimal::add(*col_a, *col_b);
+        ASSERT_TRUE(openkl::decimal::to_strings(*col_add)[0] == "11.00", "Vector add [0] mismatch");
+        ASSERT_TRUE(openkl::decimal::to_strings(*col_add)[1] == "22.00", "Vector add [1] mismatch");
+        ASSERT_TRUE(openkl::decimal::to_strings(*col_add)[3] == "150.00", "Vector add [3] mismatch");
+
+        auto col_sub = openkl::decimal::subtract(*col_a, *col_b);
+        ASSERT_TRUE(openkl::decimal::to_strings(*col_sub)[0] == "9.50", "Vector sub [0] mismatch");
+        ASSERT_TRUE(openkl::decimal::to_strings(*col_sub)[3] == "50.00", "Vector sub [3] mismatch");
+
+        // Scalar add & mul
+        auto col_scalar_add = openkl::decimal::add_scalar(*col_a, openkl::decimal::Decimal128::from_string("1.00", 2));
+        ASSERT_TRUE(openkl::decimal::to_strings(*col_scalar_add)[0] == "11.25", "Scalar add [0] mismatch");
+
+        // Aggregations
+        auto col_sum = openkl::decimal::sum(*col_a);
+        ASSERT_TRUE(col_sum.to_string() == "161.50", "Sum aggregation mismatch: " + col_sum.to_string());
+
+        auto col_min = openkl::decimal::min(*col_a);
+        ASSERT_TRUE(col_min.to_string() == "10.25", "Min aggregation mismatch: " + col_min.to_string());
+
+        auto col_max = openkl::decimal::max(*col_a);
+        ASSERT_TRUE(col_max.to_string() == "100.00", "Max aggregation mismatch: " + col_max.to_string());
+
+        // Currency formatting on column
+        auto formatted_col = openkl::decimal::format_currency(*col_a, "$", 2, true);
+        ASSERT_TRUE(formatted_col[0] == "$10.25", "format_currency [0] mismatch");
+        ASSERT_TRUE(formatted_col[3] == "$100.00", "format_currency [3] mismatch");
+
+        // 66.5 Arrow C Data Interface Round-Trip with Decimal128
+        openkl::c_data::ArrowSchema dec_schema;
+        openkl::c_data::ArrowArray dec_array;
+        openkl::c_data::export_column_to_c(*col_a, &dec_schema, &dec_array);
+
+        ASSERT_TRUE(std::strncmp(dec_schema.format, "d:38,2", 6) == 0, "Arrow Decimal format mismatch: " + std::string(dec_schema.format));
+        ASSERT_TRUE(dec_array.length == 4, "dec_array length mismatch");
+
+        auto imported_dec = openkl::c_data::import_column_from_c(&dec_schema, &dec_array);
+        ASSERT_TRUE(imported_dec->is_decimal(), "imported_dec is_decimal mismatch");
+        ASSERT_TRUE(imported_dec->decimal_scale() == 2, "imported_dec scale mismatch");
+        ASSERT_TRUE(openkl::decimal::to_strings(*imported_dec)[0] == "10.25", "imported_dec [0] mismatch");
+        ASSERT_TRUE(openkl::decimal::to_strings(*imported_dec)[3] == "100.00", "imported_dec [3] mismatch");
+
+        std::cout << "[PASS] 66. Vectorized Fixed-Point Decimal & Currency Analytics Engine (Phase 60 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

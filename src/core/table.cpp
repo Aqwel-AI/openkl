@@ -244,6 +244,7 @@ std::string Table::to_string(size_t max_rows) const {
                     break;
                 case DataType::String:
                 case DataType::Categorical:
+                case DataType::Decimal128:
                     cell << col->get_string(r);
                     break;
                 case DataType::Vector:

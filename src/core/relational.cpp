@@ -54,6 +54,11 @@ int compare_row(const Column& col, uint64_t a, uint64_t b) {
             int cmp = sa.compare(sb);
             return (cmp < 0) ? -1 : ((cmp > 0) ? 1 : 0);
         }
+        case DataType::Decimal128: {
+            __int128_t va = col.data<__int128_t>()[a];
+            __int128_t vb = col.data<__int128_t>()[b];
+            return (va < vb) ? -1 : ((va > vb) ? 1 : 0);
+        }
         case DataType::Vector:
             return 0;
     }
@@ -85,6 +90,12 @@ uint64_t hash_col_val(const Column& col, uint64_t row) {
         case DataType::String:
         case DataType::Categorical:
             return std::hash<std::string_view>{}(col.get_string(row));
+        case DataType::Decimal128: {
+            __int128_t val = col.data<__int128_t>()[row];
+            uint64_t low = static_cast<uint64_t>(val);
+            uint64_t high = static_cast<uint64_t>(val >> 64);
+            return std::hash<uint64_t>{}(low) ^ (std::hash<uint64_t>{}(high) << 1);
+        }
         case DataType::Vector:
             return 0;
     }
@@ -165,6 +176,10 @@ KeyValue extract_key(const Column& col, uint64_t row) {
         case DataType::Categorical:
             k.is_str = true;
             k.s_val = std::string(col.get_string(row));
+            break;
+        case DataType::Decimal128:
+            k.is_int = false;
+            k.d_val = static_cast<double>(col.data<__int128_t>()[row]);
             break;
         case DataType::Vector:
             break;
@@ -255,6 +270,16 @@ std::shared_ptr<Column> take(const Column& col, const uint64_t* indices, size_t 
                 }
             }
             return Column::from_categorical(gathered, col.device(), col.name());
+        }
+        case DataType::Decimal128: {
+            const __int128_t* src = col.data<__int128_t>();
+            __int128_t* dst = out->data<__int128_t>();
+            out->set_decimal_metadata(col.decimal_precision(), col.decimal_scale());
+            for (size_t i = 0; i < count; ++i) {
+                uint64_t idx = indices[i];
+                dst[i] = (idx == INVALID_INDEX || idx >= col.size()) ? 0 : src[idx];
+            }
+            break;
         }
         case DataType::Vector: {
             size_t dim = col.dimension();

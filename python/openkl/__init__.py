@@ -556,6 +556,14 @@ from .c_data import (
     to_arrow,
 )
 from . import c_data
+# Phase 60: Vectorized Fixed-Point Decimal & Currency Analytics Engine
+from .decimal import (
+    Decimal,
+    Decimal128,
+    RoundingMode,
+    to_decimal,
+)
+from . import decimal
 
 __version__ = "0.1.0"
 
@@ -956,6 +964,12 @@ __all__ = [
     "from_arrow",
     "to_arrow",
     "c_data",
+    # Vectorized Fixed-Point Decimal & Currency Analytics Engine (Phase 60)
+    "Decimal",
+    "Decimal128",
+    "RoundingMode",
+    "to_decimal",
+    "decimal",
 ]
 
 

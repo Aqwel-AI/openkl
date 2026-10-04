@@ -104,6 +104,7 @@ std::vector<std::string> inspect_iceberg_manifest_files(const std::string& metad
 
 std::shared_ptr<Table> read_delta(const std::string& table_dir,
                                   const std::vector<std::string>& columns) {
+    (void)columns;
     auto meta = inspect_delta_metadata(table_dir);
     if (meta.active_data_files.empty()) {
         return Table::create({});

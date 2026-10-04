@@ -42,6 +42,15 @@ public:
     bool is_string() const noexcept { return type_ == DataType::String; }
     bool is_categorical() const noexcept { return type_ == DataType::Categorical; }
     bool is_vector() const noexcept { return type_ == DataType::Vector; }
+    bool is_decimal() const noexcept { return type_ == DataType::Decimal128; }
+
+    // Decimal layout accessors
+    int32_t decimal_precision() const noexcept { return decimal_precision_; }
+    int32_t decimal_scale() const noexcept { return decimal_scale_; }
+    void set_decimal_metadata(int32_t precision, int32_t scale) noexcept {
+        decimal_precision_ = precision;
+        decimal_scale_ = scale;
+    }
 
     // Vector layout accessors (N vectors of dimension D, dense Float32)
     size_t dimension() const noexcept { return vector_dim_; }
@@ -110,6 +119,13 @@ public:
                                                      DeviceType device = DeviceType::CPU,
                                                      const std::string& name = "");
 
+    static std::shared_ptr<Column> from_decimals(const __int128_t* data,
+                                                 size_t length,
+                                                 int32_t precision = 38,
+                                                 int32_t scale = 2,
+                                                 DeviceType device = DeviceType::CPU,
+                                                 const std::string& name = "");
+
     std::vector<std::string> to_string_vector() const;
 
     std::string to_string(size_t max_rows = 10) const;
@@ -124,6 +140,8 @@ private:
     std::vector<std::string> categories_; // for DataType::Categorical
     bool is_ordered_ = false;             // for DataType::Categorical
     size_t vector_dim_ = 0;               // for DataType::Vector
+    int32_t decimal_precision_ = 38;      // for DataType::Decimal128
+    int32_t decimal_scale_ = 0;           // for DataType::Decimal128
 };
 
 } // namespace openkl

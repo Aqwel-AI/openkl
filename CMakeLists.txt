@@ -92,6 +92,7 @@ set(OPENKL_CORE_SOURCES
     src/core/groupby_spill.cpp
     src/core/multiindex.cpp
     src/core/c_data.cpp
+    src/core/decimal.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

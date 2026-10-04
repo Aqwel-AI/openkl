@@ -1271,6 +1271,10 @@ std::shared_ptr<Column> filter_indices(const Column& col, const uint32_t* indice
             }
             return Column::from_categorical(filtered, col.device(), col.name());
         }
+        case DataType::Decimal128:
+            out->set_decimal_metadata(col.decimal_precision(), col.decimal_scale());
+            gather_elements(col.data<__int128_t>(), indices, count, out->data<__int128_t>());
+            break;
         default:
             throw std::runtime_error("Unsupported data type for CPU filter");
     }

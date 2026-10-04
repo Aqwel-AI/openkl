@@ -22,6 +22,7 @@ const char* format_for_type(DataType type) {
         case DataType::Bool:    return "b";
         case DataType::String:  return "u";
         case DataType::Categorical: return "u";
+        case DataType::Decimal128: return "d:38,2";
         default:                return "g";
     }
 }
@@ -37,6 +38,7 @@ DataType type_for_format(const char* fmt) {
     if (std::strcmp(fmt, "u") == 0 || std::strcmp(fmt, "U") == 0 || std::strcmp(fmt, "z") == 0 ||
         std::strcmp(fmt, "vu") == 0 || std::strcmp(fmt, "vz") == 0) return DataType::String;
     if (std::strncmp(fmt, "ts", 2) == 0) return DataType::Timestamp;
+    if (std::strncmp(fmt, "d:", 2) == 0) return DataType::Decimal128;
     return DataType::Float64;
 }
 
@@ -50,6 +52,11 @@ char* duplicate_string(const std::string& str) {
 
 void release_schema(ArrowSchema* schema) {
     if (!schema || !schema->release) return;
+    if (schema->private_data) {
+        std::free(const_cast<char*>(schema->format));
+        schema->format = nullptr;
+        schema->private_data = nullptr;
+    }
     if (schema->name) {
         std::free(const_cast<char*>(schema->name));
         schema->name = nullptr;
@@ -80,6 +87,7 @@ struct ArrayPrivateData {
     std::shared_ptr<Column> col_ref;
     const void* buffer_ptrs[4];
     std::vector<uint8_t> extra_buffer;
+    std::string format_str;
 };
 
 void release_array(ArrowArray* array) {
@@ -223,6 +231,17 @@ std::shared_ptr<Column> import_column_data(const ArrowSchema* schema, const Arro
                 dst[i] = src[i] * multiplier;
             }
         }
+    } else if (dt == DataType::Decimal128 && array->n_buffers >= 2 && array->buffers[1]) {
+        int32_t prec = 38, scale = 2;
+        if (schema->format && std::strncmp(schema->format, "d:", 2) == 0) {
+            std::sscanf(schema->format, "d:%d,%d", &prec, &scale);
+        }
+        result_col = Column::create(DataType::Decimal128, length, device, name);
+        result_col->set_decimal_metadata(prec, scale);
+        size_t byte_size = length * sizeof(__int128_t);
+        if (result_col->buffer()) {
+            std::memcpy(result_col->buffer()->data(), array->buffers[1], byte_size);
+        }
     } else if (array->n_buffers >= 2 && array->buffers[1]) {
         result_col = Column::create(dt, length, device, name);
         size_t byte_size = length * data_type_size(dt);
@@ -249,7 +268,14 @@ void export_column_to_c(const Column& col, ArrowSchema* out_schema, ArrowArray* 
     if (!out_schema || !out_array) return;
 
     // 1. Fill ArrowSchema
-    out_schema->format = format_for_type(col.type());
+    if (col.type() == DataType::Decimal128) {
+        std::string fmt = "d:" + std::to_string(col.decimal_precision()) + "," + std::to_string(col.decimal_scale());
+        out_schema->format = duplicate_string(fmt);
+        out_schema->private_data = const_cast<char*>(out_schema->format);
+    } else {
+        out_schema->format = format_for_type(col.type());
+        out_schema->private_data = nullptr;
+    }
     out_schema->name = duplicate_string(col.name());
     out_schema->metadata = nullptr;
     out_schema->flags = ARROW_FLAG_NULLABLE;
@@ -257,7 +283,6 @@ void export_column_to_c(const Column& col, ArrowSchema* out_schema, ArrowArray* 
     out_schema->children = nullptr;
     out_schema->dictionary = nullptr;
     out_schema->release = &release_schema;
-    out_schema->private_data = nullptr;
 
     // 2. Fill ArrowArray
     auto priv = new ArrayPrivateData();
@@ -333,7 +358,14 @@ void export_table_to_c_array(const Table& tbl, ArrowSchema* out_schema, ArrowArr
     for (size_t c = 0; c < num_cols; ++c) {
         auto col = tbl.get_column(c);
         out_schema->children[c] = new ArrowSchema();
-        out_schema->children[c]->format = format_for_type(col->type());
+        if (col->type() == DataType::Decimal128) {
+            std::string fmt = "d:" + std::to_string(col->decimal_precision()) + "," + std::to_string(col->decimal_scale());
+            out_schema->children[c]->format = duplicate_string(fmt);
+            out_schema->children[c]->private_data = const_cast<char*>(out_schema->children[c]->format);
+        } else {
+            out_schema->children[c]->format = format_for_type(col->type());
+            out_schema->children[c]->private_data = nullptr;
+        }
         out_schema->children[c]->name = duplicate_string(col->name());
         out_schema->children[c]->metadata = nullptr;
         out_schema->children[c]->flags = ARROW_FLAG_NULLABLE;
@@ -341,7 +373,6 @@ void export_table_to_c_array(const Table& tbl, ArrowSchema* out_schema, ArrowArr
         out_schema->children[c]->children = nullptr;
         out_schema->children[c]->dictionary = nullptr;
         out_schema->children[c]->release = &release_schema;
-        out_schema->children[c]->private_data = nullptr;
     }
 
     // 2. Array: struct array (record batch)
@@ -413,7 +444,14 @@ static int stream_get_schema(ArrowArrayStream* stream, ArrowSchema* out) {
     for (size_t c = 0; c < tbl.num_columns(); ++c) {
         auto col = tbl.get_column(c);
         out->children[c] = new ArrowSchema();
-        out->children[c]->format = format_for_type(col->type());
+        if (col->type() == DataType::Decimal128) {
+            std::string fmt = "d:" + std::to_string(col->decimal_precision()) + "," + std::to_string(col->decimal_scale());
+            out->children[c]->format = duplicate_string(fmt);
+            out->children[c]->private_data = const_cast<char*>(out->children[c]->format);
+        } else {
+            out->children[c]->format = format_for_type(col->type());
+            out->children[c]->private_data = nullptr;
+        }
         out->children[c]->name = duplicate_string(col->name());
         out->children[c]->metadata = nullptr;
         out->children[c]->flags = ARROW_FLAG_NULLABLE;
@@ -421,7 +459,6 @@ static int stream_get_schema(ArrowArrayStream* stream, ArrowSchema* out) {
         out->children[c]->children = nullptr;
         out->children[c]->dictionary = nullptr;
         out->children[c]->release = &release_schema;
-        out->children[c]->private_data = nullptr;
     }
 
     return 0;

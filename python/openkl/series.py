@@ -62,6 +62,25 @@ class Series:
             self._col = ts_s._col
             if name:
                 self._col.set_name(str(name))
+        elif dtype is not None and (str(dtype).lower().startswith("decimal") or dtype == _openkl.DataType.Decimal128):
+            from .decimal import from_strings
+            dt_s = str(dtype).lower()
+            p, s = 38, 2
+            if "(" in dt_s and ")" in dt_s:
+                parts = dt_s[dt_s.find("(")+1:dt_s.find(")")].split(",")
+                p = int(parts[0].strip())
+                if len(parts) > 1:
+                    s = int(parts[1].strip())
+            str_data = [str(x) for x in data]
+            dec_s = from_strings(str_data, precision=p, scale=s, device=dev, name=str(self._name))
+            self._col = dec_s._col
+        elif isinstance(data, (list, tuple)) and len(data) > 0 and hasattr(data[0], "precision") and hasattr(data[0], "scale"):
+            from .decimal import from_strings
+            p = data[0].precision
+            s = data[0].scale
+            str_data = [d.to_string() for d in data]
+            dec_s = from_strings(str_data, precision=p, scale=s, device=dev, name=str(self._name))
+            self._col = dec_s._col
         elif isinstance(data, (list, tuple)) and len(data) > 0 and all(isinstance(x, (str, bytes, bytearray)) for x in data):
             self._col = _openkl.Column.from_strings(list(data), dev, str(self._name))
         elif isinstance(data, np.ndarray) and data.dtype.kind in ('U', 'S', 'O'):
@@ -171,6 +190,12 @@ class Series:
         from .categorical import CategoricalAccessor
         return CategoricalAccessor(self)
 
+    @property
+    def decimal(self):
+        """Vectorized fixed-point decimal and currency analytics accessor (`s.decimal`)."""
+        from .decimal import DecimalAccessor
+        return DecimalAccessor(self)
+
     def to_torch(self, device: str = "cpu"):
         """Zero-copy export into a PyTorch Tensor."""
         from .ml import to_torch
@@ -225,6 +250,8 @@ class Series:
         if t == _openkl.DataType.Categorical:
             from .categorical import CategoricalDtype
             return CategoricalDtype(self._col.categories, self._col.is_ordered)
+        if t == _openkl.DataType.Decimal128:
+            return f"decimal128({self._col.decimal_precision()}, {self._col.decimal_scale()})"
         return t
 
     @property
@@ -242,21 +269,29 @@ class Series:
 
     def sum(self, device="auto"):
         """Calculate the sum of elements, accelerated via Metal or CPU SIMD."""
+        if self._col.is_decimal():
+            return self.decimal.sum()
         dev = _parse_device(device)
         return _openkl.sum(self._col, dev)
 
     def mean(self, device="auto"):
         """Calculate the mean of elements."""
+        if self._col.is_decimal():
+            return self.decimal.mean()
         dev = _parse_device(device)
         return _openkl.mean(self._col, dev)
 
     def min(self, device="auto"):
         """Calculate the minimum element, accelerated via Metal or CPU SIMD."""
+        if self._col.is_decimal():
+            return self.decimal.min()
         dev = _parse_device(device)
         return _openkl.min(self._col, dev)
 
     def max(self, device="auto"):
         """Calculate the maximum element, accelerated via Metal or CPU SIMD."""
+        if self._col.is_decimal():
+            return self.decimal.max()
         dev = _parse_device(device)
         return _openkl.max(self._col, dev)
 
@@ -376,7 +411,18 @@ class Series:
 
     def __add__(self, other):
         if isinstance(other, Series):
+            if self._col.is_decimal() or other._col.is_decimal():
+                from .decimal import to_decimal
+                s1 = to_decimal(self)
+                s2 = to_decimal(other)
+                res_col = _openkl.decimal_add(s1._col, s2._col)
+                return Series(res_col, name=self.name)
             res_col = _openkl.add(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        elif self._col.is_decimal():
+            from .decimal import Decimal
+            d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision)
+            res_col = _openkl.decimal_add_scalar(self._col, d._native)
             return Series(res_col, name=self.name)
         elif isinstance(other, (int, float, np.number)):
             res_col = _openkl.add_scalar(self._col, float(other), _openkl.DeviceType.Auto)
@@ -388,7 +434,18 @@ class Series:
 
     def __sub__(self, other):
         if isinstance(other, Series):
+            if self._col.is_decimal() or other._col.is_decimal():
+                from .decimal import to_decimal
+                s1 = to_decimal(self)
+                s2 = to_decimal(other)
+                res_col = _openkl.decimal_subtract(s1._col, s2._col)
+                return Series(res_col, name=self.name)
             res_col = _openkl.subtract(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        elif self._col.is_decimal():
+            from .decimal import Decimal
+            d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision)
+            res_col = _openkl.decimal_subtract_scalar(self._col, d._native)
             return Series(res_col, name=self.name)
         elif isinstance(other, (int, float, np.number)):
             res_col = _openkl.subtract_scalar(self._col, float(other), _openkl.DeviceType.Auto)
@@ -396,14 +453,34 @@ class Series:
         return NotImplemented
 
     def __rsub__(self, other):
-        if isinstance(other, (int, float, np.number)):
+        if self._col.is_decimal():
+            from .decimal import Decimal
+            d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision)
+            # scalar - series: negate (series - scalar)
+            res_col = _openkl.decimal_subtract_scalar(self._col, d._native)
+            # multiply by -1
+            neg_one = Decimal("-1", self.decimal.precision, 0)
+            res_col = _openkl.decimal_multiply_scalar(res_col, neg_one._native, res_col.decimal_scale(), _openkl.RoundingMode.HalfEven)
+            return Series(res_col, name=self.name)
+        elif isinstance(other, (int, float, np.number)):
             res_col = _openkl.rsubtract_scalar(self._col, float(other), _openkl.DeviceType.Auto)
             return Series(res_col, name=self.name)
         return NotImplemented
 
     def __mul__(self, other):
         if isinstance(other, Series):
+            if self._col.is_decimal() or other._col.is_decimal():
+                from .decimal import to_decimal
+                s1 = to_decimal(self)
+                s2 = to_decimal(other)
+                res_col = _openkl.decimal_multiply(s1._col, s2._col, -1, _openkl.RoundingMode.HalfEven)
+                return Series(res_col, name=self.name)
             res_col = _openkl.multiply(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        elif self._col.is_decimal():
+            from .decimal import Decimal
+            d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision)
+            res_col = _openkl.decimal_multiply_scalar(self._col, d._native, -1, _openkl.RoundingMode.HalfEven)
             return Series(res_col, name=self.name)
         elif isinstance(other, (int, float, np.number)):
             res_col = _openkl.multiply_scalar(self._col, float(other), _openkl.DeviceType.Auto)
@@ -415,7 +492,18 @@ class Series:
 
     def __truediv__(self, other):
         if isinstance(other, Series):
+            if self._col.is_decimal() or other._col.is_decimal():
+                from .decimal import to_decimal
+                s1 = to_decimal(self)
+                s2 = to_decimal(other)
+                res_col = _openkl.decimal_divide(s1._col, s2._col, -1, _openkl.RoundingMode.HalfEven)
+                return Series(res_col, name=self.name)
             res_col = _openkl.divide(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res_col, name=self.name)
+        elif self._col.is_decimal():
+            from .decimal import Decimal
+            d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision)
+            res_col = _openkl.decimal_divide_scalar(self._col, d._native, -1, _openkl.RoundingMode.HalfEven)
             return Series(res_col, name=self.name)
         elif isinstance(other, (int, float, np.number)):
             res_col = _openkl.divide_scalar(self._col, float(other), _openkl.DeviceType.Auto)
@@ -423,7 +511,11 @@ class Series:
         return NotImplemented
 
     def __rtruediv__(self, other):
-        if isinstance(other, (int, float, np.number)):
+        if self._col.is_decimal():
+            from .decimal import from_strings
+            other_s = from_strings([str(other)] * len(self), precision=self.decimal.precision, scale=self.decimal.scale, device=self.device)
+            return other_s.__truediv__(self)
+        elif isinstance(other, (int, float, np.number)):
             res_col = _openkl.rdivide_scalar(self._col, float(other), _openkl.DeviceType.Auto)
             return Series(res_col, name=self.name)
         return NotImplemented
@@ -472,7 +564,19 @@ class Series:
 
     def __gt__(self, other):
         if isinstance(other, Series):
+            if self._col.is_decimal() or other._col.is_decimal():
+                from .decimal import to_decimal
+                s1 = to_decimal(self)
+                s2 = to_decimal(other)
+                res = _openkl.decimal_greater_than(s1._col, s2._col)
+                return Series(res, name=f"{self.name}_gt")
             res = _openkl.greater_than(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_gt")
+        elif self._col.is_decimal():
+            from .decimal import from_strings, Decimal
+            d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision, self.decimal.scale)
+            s2 = from_strings([d.to_string()] * len(self), self.decimal.precision, self.decimal.scale, self.device)
+            res = _openkl.decimal_greater_than(self._col, s2._col)
             return Series(res, name=f"{self.name}_gt")
         elif isinstance(other, (int, float, np.number)):
             res = _openkl.greater_than(self._col, float(other), _openkl.DeviceType.Auto)
@@ -481,7 +585,19 @@ class Series:
 
     def __ge__(self, other):
         if isinstance(other, Series):
+            if self._col.is_decimal() or other._col.is_decimal():
+                from .decimal import to_decimal
+                s1 = to_decimal(self)
+                s2 = to_decimal(other)
+                res = _openkl.decimal_greater_equal(s1._col, s2._col)
+                return Series(res, name=f"{self.name}_ge")
             res = _openkl.greater_equal(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_ge")
+        elif self._col.is_decimal():
+            from .decimal import from_strings, Decimal
+            d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision, self.decimal.scale)
+            s2 = from_strings([d.to_string()] * len(self), self.decimal.precision, self.decimal.scale, self.device)
+            res = _openkl.decimal_greater_equal(self._col, s2._col)
             return Series(res, name=f"{self.name}_ge")
         elif isinstance(other, (int, float, np.number)):
             res = _openkl.greater_equal(self._col, float(other), _openkl.DeviceType.Auto)
@@ -490,7 +606,19 @@ class Series:
 
     def __lt__(self, other):
         if isinstance(other, Series):
+            if self._col.is_decimal() or other._col.is_decimal():
+                from .decimal import to_decimal
+                s1 = to_decimal(self)
+                s2 = to_decimal(other)
+                res = _openkl.decimal_less_than(s1._col, s2._col)
+                return Series(res, name=f"{self.name}_lt")
             res = _openkl.less_than(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_lt")
+        elif self._col.is_decimal():
+            from .decimal import from_strings, Decimal
+            d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision, self.decimal.scale)
+            s2 = from_strings([d.to_string()] * len(self), self.decimal.precision, self.decimal.scale, self.device)
+            res = _openkl.decimal_less_than(self._col, s2._col)
             return Series(res, name=f"{self.name}_lt")
         elif isinstance(other, (int, float, np.number)):
             res = _openkl.less_than(self._col, float(other), _openkl.DeviceType.Auto)
@@ -499,7 +627,19 @@ class Series:
 
     def __le__(self, other):
         if isinstance(other, Series):
+            if self._col.is_decimal() or other._col.is_decimal():
+                from .decimal import to_decimal
+                s1 = to_decimal(self)
+                s2 = to_decimal(other)
+                res = _openkl.decimal_less_equal(s1._col, s2._col)
+                return Series(res, name=f"{self.name}_le")
             res = _openkl.less_equal(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_le")
+        elif self._col.is_decimal():
+            from .decimal import from_strings, Decimal
+            d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision, self.decimal.scale)
+            s2 = from_strings([d.to_string()] * len(self), self.decimal.precision, self.decimal.scale, self.device)
+            res = _openkl.decimal_less_equal(self._col, s2._col)
             return Series(res, name=f"{self.name}_le")
         elif isinstance(other, (int, float, np.number)):
             res = _openkl.less_equal(self._col, float(other), _openkl.DeviceType.Auto)
@@ -508,10 +648,22 @@ class Series:
 
     def __eq__(self, other):
         if isinstance(other, Series):
+            if self._col.is_decimal() or other._col.is_decimal():
+                from .decimal import to_decimal
+                s1 = to_decimal(self)
+                s2 = to_decimal(other)
+                res = _openkl.decimal_equal(s1._col, s2._col)
+                return Series(res, name=f"{self.name}_eq")
             if self._col.type() in (_openkl.DataType.String, _openkl.DataType.Categorical) or other._col.type() in (_openkl.DataType.String, _openkl.DataType.Categorical):
                 mask = np.array([self._col.get_string(i) == other._col.get_string(i) for i in range(len(self))], dtype=bool)
                 return Series(mask, name=f"{self.name}_eq", device=self.device)
             res = _openkl.equal(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_eq")
+        elif self._col.is_decimal():
+            from .decimal import from_strings, Decimal
+            d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision, self.decimal.scale)
+            s2 = from_strings([d.to_string()] * len(self), self.decimal.precision, self.decimal.scale, self.device)
+            res = _openkl.decimal_equal(self._col, s2._col)
             return Series(res, name=f"{self.name}_eq")
         elif isinstance(other, (int, float, np.number)):
             res = _openkl.equal(self._col, float(other), _openkl.DeviceType.Auto)
@@ -523,10 +675,22 @@ class Series:
 
     def __ne__(self, other):
         if isinstance(other, Series):
+            if self._col.is_decimal() or other._col.is_decimal():
+                from .decimal import to_decimal
+                s1 = to_decimal(self)
+                s2 = to_decimal(other)
+                res = _openkl.decimal_not_equal(s1._col, s2._col)
+                return Series(res, name=f"{self.name}_ne")
             if self._col.type() in (_openkl.DataType.String, _openkl.DataType.Categorical) or other._col.type() in (_openkl.DataType.String, _openkl.DataType.Categorical):
                 mask = np.array([self._col.get_string(i) != other._col.get_string(i) for i in range(len(self))], dtype=bool)
                 return Series(mask, name=f"{self.name}_ne", device=self.device)
             res = _openkl.not_equal(self._col, other._col, _openkl.DeviceType.Auto)
+            return Series(res, name=f"{self.name}_ne")
+        elif self._col.is_decimal():
+            from .decimal import from_strings, Decimal
+            d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision, self.decimal.scale)
+            s2 = from_strings([d.to_string()] * len(self), self.decimal.precision, self.decimal.scale, self.device)
+            res = _openkl.decimal_not_equal(self._col, s2._col)
             return Series(res, name=f"{self.name}_ne")
         elif isinstance(other, (int, float, np.number)):
             res = _openkl.not_equal(self._col, float(other), _openkl.DeviceType.Auto)
@@ -824,6 +988,8 @@ class Series:
         if hasattr(self, "_list_col") and self._list_col is not None:
             return [self._list_col.get_as_strings(i) for i in range(len(self._list_col))]
         return self._col.to_list()
+
+    tolist = to_list
 
     def to_pandas(self):
         """Zero-copy convert OpenKL Series to Pandas Series."""

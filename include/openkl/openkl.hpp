@@ -53,3 +53,4 @@
 #include "groupby_spill.hpp"
 #include "multiindex.hpp"
 #include "c_data.hpp"
+#include "decimal.hpp"

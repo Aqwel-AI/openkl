@@ -157,6 +157,18 @@ std::vector<std::string> Column::to_string_vector() const {
     return res;
 }
 
+std::shared_ptr<Column> Column::from_decimals(const __int128_t* data,
+                                             size_t length,
+                                             int32_t precision,
+                                             int32_t scale,
+                                             DeviceType device,
+                                             const std::string& name) {
+    auto buf = Buffer::from_data(data, length * sizeof(__int128_t), device);
+    auto col = std::make_shared<Column>(DataType::Decimal128, length, std::move(buf), nullptr, name);
+    col->set_decimal_metadata(precision, scale);
+    return col;
+}
+
 std::shared_ptr<Column> Column::create(DataType type,
                                       size_t length,
                                       DeviceType device,
@@ -169,7 +181,11 @@ std::shared_ptr<Column> Column::create(DataType type,
     }
     size_t byte_size = length * data_type_size(type);
     auto buf = Buffer::create(byte_size, device);
-    return std::make_shared<Column>(type, length, std::move(buf), nullptr, name);
+    auto col = std::make_shared<Column>(type, length, std::move(buf), nullptr, name);
+    if (type == DataType::Decimal128) {
+        col->set_decimal_metadata(38, 2);
+    }
+    return col;
 }
 
 template<typename T>
@@ -264,6 +280,38 @@ std::string Column::to_string(size_t max_rows) const {
                     ss << ", ... (" << dim << " dims)";
                 }
                 ss << "]";
+                break;
+            }
+            case DataType::Decimal128: {
+                __int128_t val = reinterpret_cast<const __int128_t*>(data_buffer_->data())[idx];
+                bool is_neg = (val < 0);
+                __int128_t abs_v = is_neg ? -val : val;
+                __int128_t p10 = 1;
+                for (int s = 0; s < decimal_scale_; ++s) p10 *= 10;
+                __int128_t int_part = (decimal_scale_ > 0) ? (abs_v / p10) : abs_v;
+                __int128_t frac_part = (decimal_scale_ > 0) ? (abs_v % p10) : 0;
+                std::string int_s;
+                if (int_part == 0) int_s = "0";
+                else {
+                    __int128_t tmp = int_part;
+                    while (tmp > 0) {
+                        int_s += static_cast<char>('0' + (tmp % 10));
+                        tmp /= 10;
+                    }
+                    std::reverse(int_s.begin(), int_s.end());
+                }
+                if (is_neg) ss << "-";
+                ss << int_s;
+                if (decimal_scale_ > 0) {
+                    std::string frac_s;
+                    __int128_t tmp = frac_part;
+                    for (int s = 0; s < decimal_scale_; ++s) {
+                        frac_s += static_cast<char>('0' + (tmp % 10));
+                        tmp /= 10;
+                    }
+                    std::reverse(frac_s.begin(), frac_s.end());
+                    ss << "." << frac_s;
+                }
                 break;
             }
         }

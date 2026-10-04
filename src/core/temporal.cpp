@@ -79,6 +79,10 @@ KeyValue extract_by_key(const Column& col, uint64_t row) {
             k.is_str = true;
             k.s_val = std::string(col.get_string(row));
             break;
+        case DataType::Decimal128:
+            k.is_int = false;
+            k.d_val = static_cast<double>(col.data<__int128_t>()[row]);
+            break;
         case DataType::Vector:
             break;
     }
