@@ -576,5 +576,268 @@ std::shared_ptr<Column> cummax(const Column& col) {
     throw std::runtime_error("cummax is only supported on numeric columns");
 }
 
+// ==============================================================================
+// Exponential Weighted Moving (EWM) Kernels
+// ==============================================================================
+template <typename InT>
+static std::shared_ptr<Column> calc_ewm_mean(const Column& col, double alpha, bool adjust, size_t min_periods, bool ignore_na) {
+    size_t n = col.size();
+    auto out = Column::create(DataType::Float64, n, col.device(), col.name());
+    const InT* src = col.data<InT>();
+    double* dst = out->data<double>();
+    double nan_val = std::numeric_limits<double>::quiet_NaN();
+
+    double w = 1.0 - alpha;
+    if (adjust) {
+        double s = 0.0;
+        double weight_sum = 0.0;
+        size_t valid_count = 0;
+
+        for (size_t i = 0; i < n; ++i) {
+            double v = static_cast<double>(src[i]);
+            if (std::isnan(v)) {
+                if (!ignore_na) {
+                    s *= w;
+                    weight_sum *= w;
+                }
+                dst[i] = nan_val;
+            } else {
+                s = s * w + v;
+                weight_sum = weight_sum * w + 1.0;
+                valid_count++;
+                if (valid_count < min_periods) {
+                    dst[i] = nan_val;
+                } else {
+                    dst[i] = s / weight_sum;
+                }
+            }
+        }
+    } else {
+        double y = 0.0;
+        bool has_started = false;
+        size_t valid_count = 0;
+
+        for (size_t i = 0; i < n; ++i) {
+            double v = static_cast<double>(src[i]);
+            if (std::isnan(v)) {
+                dst[i] = nan_val;
+            } else {
+                if (!has_started) {
+                    y = v;
+                    has_started = true;
+                } else {
+                    y = (1.0 - alpha) * y + alpha * v;
+                }
+                valid_count++;
+                if (valid_count < min_periods) {
+                    dst[i] = nan_val;
+                } else {
+                    dst[i] = y;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+std::shared_ptr<Column> ewm_mean(const Column& col, double alpha, bool adjust, size_t min_periods, bool ignore_na) {
+    if (alpha <= 0.0 || alpha > 1.0) throw std::invalid_argument("alpha must be in (0, 1]");
+    if (col.type() == DataType::Float32) return calc_ewm_mean<float>(col, alpha, adjust, min_periods, ignore_na);
+    else if (col.type() == DataType::Float64) return calc_ewm_mean<double>(col, alpha, adjust, min_periods, ignore_na);
+    else if (col.type() == DataType::Int32) return calc_ewm_mean<int32_t>(col, alpha, adjust, min_periods, ignore_na);
+    else if (col.type() == DataType::Int64 || col.type() == DataType::Timestamp) return calc_ewm_mean<int64_t>(col, alpha, adjust, min_periods, ignore_na);
+    else if (col.type() == DataType::UInt8 || col.type() == DataType::Bool) return calc_ewm_mean<uint8_t>(col, alpha, adjust, min_periods, ignore_na);
+    throw std::runtime_error("ewm_mean is only supported on numeric columns");
+}
+
+template <typename InT>
+static std::shared_ptr<Column> calc_ewm_var_std(const Column& col, double alpha, bool adjust, bool bias, size_t min_periods, bool ignore_na, bool is_std) {
+    size_t n = col.size();
+    auto out = Column::create(DataType::Float64, n, col.device(), col.name());
+    const InT* src = col.data<InT>();
+    double* dst = out->data<double>();
+    double nan_val = std::numeric_limits<double>::quiet_NaN();
+
+    (void)adjust;
+    double w = 1.0 - alpha;
+    double sx = 0.0;
+    double sx2 = 0.0;
+    double weight_sum = 0.0;
+    double weight_sq_sum = 0.0;
+    size_t valid_count = 0;
+
+    for (size_t i = 0; i < n; ++i) {
+        double v = static_cast<double>(src[i]);
+        if (std::isnan(v)) {
+            if (!ignore_na) {
+                sx *= w;
+                sx2 *= w;
+                weight_sum *= w;
+                weight_sq_sum *= (w * w);
+            }
+            dst[i] = nan_val;
+        } else {
+            sx = sx * w + v;
+            sx2 = sx2 * w + (v * v);
+            weight_sum = weight_sum * w + 1.0;
+            weight_sq_sum = weight_sq_sum * (w * w) + 1.0;
+            valid_count++;
+
+            if (valid_count < min_periods || (!bias && valid_count < 2)) {
+                dst[i] = nan_val;
+            } else {
+                double mean = sx / weight_sum;
+                double mean_sq = sx2 / weight_sum;
+                double var = std::max(0.0, mean_sq - mean * mean);
+
+                if (!bias) {
+                    double denom = (weight_sum * weight_sum) - weight_sq_sum;
+                    if (denom > 1e-15) {
+                        var *= (weight_sum * weight_sum) / denom;
+                    } else {
+                        var = nan_val;
+                    }
+                }
+
+                if (std::isnan(var)) {
+                    dst[i] = nan_val;
+                } else if (is_std) {
+                    dst[i] = std::sqrt(var);
+                } else {
+                    dst[i] = var;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+std::shared_ptr<Column> ewm_var(const Column& col, double alpha, bool adjust, bool bias, size_t min_periods, bool ignore_na) {
+    if (alpha <= 0.0 || alpha > 1.0) throw std::invalid_argument("alpha must be in (0, 1]");
+    if (col.type() == DataType::Float32) return calc_ewm_var_std<float>(col, alpha, adjust, bias, min_periods, ignore_na, false);
+    else if (col.type() == DataType::Float64) return calc_ewm_var_std<double>(col, alpha, adjust, bias, min_periods, ignore_na, false);
+    else if (col.type() == DataType::Int32) return calc_ewm_var_std<int32_t>(col, alpha, adjust, bias, min_periods, ignore_na, false);
+    else if (col.type() == DataType::Int64 || col.type() == DataType::Timestamp) return calc_ewm_var_std<int64_t>(col, alpha, adjust, bias, min_periods, ignore_na, false);
+    else if (col.type() == DataType::UInt8 || col.type() == DataType::Bool) return calc_ewm_var_std<uint8_t>(col, alpha, adjust, bias, min_periods, ignore_na, false);
+    throw std::runtime_error("ewm_var is only supported on numeric columns");
+}
+
+std::shared_ptr<Column> ewm_std(const Column& col, double alpha, bool adjust, bool bias, size_t min_periods, bool ignore_na) {
+    if (alpha <= 0.0 || alpha > 1.0) throw std::invalid_argument("alpha must be in (0, 1]");
+    if (col.type() == DataType::Float32) return calc_ewm_var_std<float>(col, alpha, adjust, bias, min_periods, ignore_na, true);
+    else if (col.type() == DataType::Float64) return calc_ewm_var_std<double>(col, alpha, adjust, bias, min_periods, ignore_na, true);
+    else if (col.type() == DataType::Int32) return calc_ewm_var_std<int32_t>(col, alpha, adjust, bias, min_periods, ignore_na, true);
+    else if (col.type() == DataType::Int64 || col.type() == DataType::Timestamp) return calc_ewm_var_std<int64_t>(col, alpha, adjust, bias, min_periods, ignore_na, true);
+    else if (col.type() == DataType::UInt8 || col.type() == DataType::Bool) return calc_ewm_var_std<uint8_t>(col, alpha, adjust, bias, min_periods, ignore_na, true);
+    throw std::runtime_error("ewm_std is only supported on numeric columns");
+}
+
+// ==============================================================================
+// Quantile & Rolling Quantile Kernels
+// ==============================================================================
+static double interpolate_quantile(const double* sorted_vals, size_t m, double q, const std::string& interpolation) {
+    if (m == 0) return std::numeric_limits<double>::quiet_NaN();
+    if (m == 1) return sorted_vals[0];
+
+    double pos = q * static_cast<double>(m - 1);
+    size_t idx_lower = static_cast<size_t>(std::floor(pos));
+    size_t idx_upper = static_cast<size_t>(std::ceil(pos));
+    if (idx_lower >= m) idx_lower = m - 1;
+    if (idx_upper >= m) idx_upper = m - 1;
+
+    double frac = pos - std::floor(pos);
+
+    if (interpolation == "lower") {
+        return sorted_vals[idx_lower];
+    } else if (interpolation == "higher") {
+        return sorted_vals[idx_upper];
+    } else if (interpolation == "midpoint") {
+        return 0.5 * (sorted_vals[idx_lower] + sorted_vals[idx_upper]);
+    } else if (interpolation == "nearest") {
+        return (frac < 0.5) ? sorted_vals[idx_lower] : sorted_vals[idx_upper];
+    } else { // "linear" default
+        return sorted_vals[idx_lower] + frac * (sorted_vals[idx_upper] - sorted_vals[idx_lower]);
+    }
+}
+
+double quantile(const Column& col, double q, const std::string& interpolation) {
+    if (q < 0.0 || q > 1.0) throw std::invalid_argument("quantile q must be between 0.0 and 1.0");
+    size_t n = col.size();
+    if (n == 0) return std::numeric_limits<double>::quiet_NaN();
+
+    std::vector<double> vals;
+    vals.reserve(n);
+
+    auto extract_vals = [&](auto in_tag) {
+        using T = decltype(in_tag);
+        const T* src = col.data<T>();
+        for (size_t i = 0; i < n; ++i) {
+            double v = static_cast<double>(src[i]);
+            if (!std::isnan(v)) vals.push_back(v);
+        }
+    };
+
+    if (col.type() == DataType::Float32) extract_vals(float{});
+    else if (col.type() == DataType::Float64) extract_vals(double{});
+    else if (col.type() == DataType::Int32) extract_vals(int32_t{});
+    else if (col.type() == DataType::Int64 || col.type() == DataType::Timestamp) extract_vals(int64_t{});
+    else if (col.type() == DataType::UInt8 || col.type() == DataType::Bool) extract_vals(uint8_t{});
+    else throw std::runtime_error("quantile is only supported on numeric columns");
+
+    if (vals.empty()) return std::numeric_limits<double>::quiet_NaN();
+    std::sort(vals.begin(), vals.end());
+    return interpolate_quantile(vals.data(), vals.size(), q, interpolation);
+}
+
+template <typename InT>
+static std::shared_ptr<Column> calc_rolling_quantile(const Column& col, size_t window, double q, size_t min_periods, const std::string& interpolation) {
+    size_t n = col.size();
+    if (min_periods == 0) min_periods = window;
+    auto out = Column::create(DataType::Float64, n, col.device(), col.name());
+    const InT* src = col.data<InT>();
+    double* dst = out->data<double>();
+    double nan_val = std::numeric_limits<double>::quiet_NaN();
+
+    std::vector<double> win;
+    win.reserve(window + 1);
+
+    for (size_t i = 0; i < n; ++i) {
+        double v = static_cast<double>(src[i]);
+        if (!std::isnan(v)) {
+            auto it = std::lower_bound(win.begin(), win.end(), v);
+            win.insert(it, v);
+        }
+
+        if (i >= window) {
+            double old_v = static_cast<double>(src[i - window]);
+            if (!std::isnan(old_v)) {
+                auto it = std::lower_bound(win.begin(), win.end(), old_v);
+                if (it != win.end() && *it == old_v) {
+                    win.erase(it);
+                }
+            }
+        }
+
+        if (win.size() < min_periods) {
+            dst[i] = nan_val;
+        } else {
+            dst[i] = interpolate_quantile(win.data(), win.size(), q, interpolation);
+        }
+    }
+    return out;
+}
+
+std::shared_ptr<Column> rolling_quantile(const Column& col, size_t window, double quantile, size_t min_periods, const std::string& interpolation) {
+    if (window == 0) throw std::invalid_argument("Window size must be greater than 0");
+    if (quantile < 0.0 || quantile > 1.0) throw std::invalid_argument("quantile must be between 0.0 and 1.0");
+
+    if (col.type() == DataType::Float32) return calc_rolling_quantile<float>(col, window, quantile, min_periods, interpolation);
+    else if (col.type() == DataType::Float64) return calc_rolling_quantile<double>(col, window, quantile, min_periods, interpolation);
+    else if (col.type() == DataType::Int32) return calc_rolling_quantile<int32_t>(col, window, quantile, min_periods, interpolation);
+    else if (col.type() == DataType::Int64 || col.type() == DataType::Timestamp) return calc_rolling_quantile<int64_t>(col, window, quantile, min_periods, interpolation);
+    else if (col.type() == DataType::UInt8 || col.type() == DataType::Bool) return calc_rolling_quantile<uint8_t>(col, window, quantile, min_periods, interpolation);
+    throw std::runtime_error("rolling_quantile is only supported on numeric columns");
+}
+
 } // namespace window
 } // namespace openkl

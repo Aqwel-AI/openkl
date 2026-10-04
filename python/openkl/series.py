@@ -28,8 +28,12 @@ class Series:
         self._index = [str(x) for x in index] if index is not None else None
         self._list_col = None
         self._struct_col = None
-        self._size_override = None
         dev = _parse_device(device)
+
+        if isinstance(data, dict):
+            if index is None:
+                self._index = [str(x) for x in data.keys()]
+            data = list(data.values())
 
         if isinstance(data, _openkl.Column):
             self._col = data
@@ -325,6 +329,26 @@ class Series:
             from .resample import TimeRolling
             return TimeRolling(self, window=window, on=on, min_periods=min_periods)
         return Rolling(self, window, min_periods)
+
+    def ewm(self, com=None, span=None, halflife=None, alpha=None, min_periods=0, adjust=True, ignore_na=False):
+        """Provide exponentially weighted (EW) calculations."""
+        return ExponentialMovingWindow(
+            self,
+            com=com,
+            span=span,
+            halflife=halflife,
+            alpha=alpha,
+            min_periods=min_periods,
+            adjust=adjust,
+            ignore_na=ignore_na
+        )
+
+    def quantile(self, q=0.5, interpolation="linear"):
+        """Return value at the given quantile."""
+        if isinstance(q, (list, tuple, np.ndarray)):
+            res = [_openkl.column_quantile(self._col, float(qv), str(interpolation)) for qv in q]
+            return Series(np.array(res, dtype=np.float64), name=self.name, device=self.device)
+        return _openkl.column_quantile(self._col, float(q), str(interpolation))
 
     # =========================================================================
     # Arithmetic Operator Overloads (+, -, *, /, %, **)
@@ -978,6 +1002,54 @@ class Rolling:
 
     def var(self, ddof=1):
         col = _openkl.rolling_var(self._s._col, self._window, self._min_periods, int(ddof))
+        return Series(col, name=self._s.name, device=self._s.device)
+
+    def quantile(self, quantile=0.5, interpolation="linear"):
+        """Sliding rolling quantile calculation."""
+        col = _openkl.rolling_quantile(self._s._col, self._window, float(quantile), self._min_periods, str(interpolation))
+        return Series(col, name=self._s.name, device=self._s.device)
+
+class ExponentialMovingWindow:
+    """Exponential weighted moving window calculation over Series."""
+    def __init__(self, series, com=None, span=None, halflife=None, alpha=None, min_periods=0, adjust=True, ignore_na=False):
+        self._s = series
+        self._min_periods = int(min_periods) if min_periods is not None else 0
+        self._adjust = bool(adjust)
+        self._ignore_na = bool(ignore_na)
+
+        count = sum(x is not None for x in (com, span, halflife, alpha))
+        if count > 1:
+            raise ValueError("Must pass only one of com, span, halflife, or alpha")
+        if alpha is not None:
+            self._alpha = float(alpha)
+        elif span is not None:
+            if span < 1:
+                raise ValueError("span must be >= 1")
+            self._alpha = 2.0 / (float(span) + 1.0)
+        elif com is not None:
+            if com < 0:
+                raise ValueError("com must be >= 0")
+            self._alpha = 1.0 / (1.0 + float(com))
+        elif halflife is not None:
+            if halflife <= 0:
+                raise ValueError("halflife must be > 0")
+            self._alpha = 1.0 - float(np.exp(-np.log(2.0) / float(halflife)))
+        else:
+            raise ValueError("Must pass one of com, span, halflife, or alpha")
+
+        if not (0.0 < self._alpha <= 1.0):
+            raise ValueError(f"alpha must be in (0, 1], got {self._alpha}")
+
+    def mean(self):
+        col = _openkl.ewm_mean(self._s._col, self._alpha, self._adjust, self._min_periods, self._ignore_na)
+        return Series(col, name=self._s.name, device=self._s.device)
+
+    def var(self, bias=False):
+        col = _openkl.ewm_var(self._s._col, self._alpha, self._adjust, bool(bias), self._min_periods, self._ignore_na)
+        return Series(col, name=self._s.name, device=self._s.device)
+
+    def std(self, bias=False):
+        col = _openkl.ewm_std(self._s._col, self._alpha, self._adjust, bool(bias), self._min_periods, self._ignore_na)
         return Series(col, name=self._s.name, device=self._s.device)
 
 def Categorical(values, categories=None, ordered=False, dtype=None, name=None, device="auto"):

@@ -417,6 +417,23 @@ class DataFrame:
             return TimeRolling(self, window=window, on=on, min_periods=min_periods)
         return DataFrameRolling(self, window, min_periods)
 
+    def ewm(self, com=None, span=None, halflife=None, alpha=None, min_periods=0, adjust=True, ignore_na=False):
+        """Provide exponentially weighted (EW) calculations across DataFrame numeric columns."""
+        return DataFrameExponentialMovingWindow(
+            self, com=com, span=span, halflife=halflife, alpha=alpha, min_periods=min_periods, adjust=adjust, ignore_na=ignore_na
+        )
+
+    def quantile(self, q=0.5, interpolation="linear"):
+        """Return values at the given quantile across numeric columns."""
+        numeric_cols = [c for c in self.columns if self[c].dtype in (
+            _openkl.DataType.Float32, _openkl.DataType.Float64, _openkl.DataType.Int32, _openkl.DataType.Int64, _openkl.DataType.UInt8
+        )]
+        if isinstance(q, (list, tuple, np.ndarray)):
+            data = {c: self[c].quantile(q=q, interpolation=interpolation) for c in numeric_cols}
+            return DataFrame(data, device=self.device)
+        res = {c: self[c].quantile(q=q, interpolation=interpolation) for c in numeric_cols}
+        return Series(list(res.values()), index=list(res.keys()), name="quantile", device=self.device)
+
     def ffill(self, limit=None):
         """Hardware-accelerated forward fill across all columns."""
         res_dict = {}
@@ -1546,6 +1563,44 @@ class DataFrameRolling:
             s = self._df[c]
             if s.dtype in (_openkl.DataType.Float32, _openkl.DataType.Float64, _openkl.DataType.Int32, _openkl.DataType.Int64, _openkl.DataType.UInt8):
                 data[c] = s.rolling(self._window, self._min_periods).var(ddof)
+        return DataFrame(data, device=self._df.device)
+
+    def quantile(self, quantile=0.5, interpolation="linear"):
+        data = {}
+        for c in self._df.columns:
+            s = self._df[c]
+            if s.dtype in (_openkl.DataType.Float32, _openkl.DataType.Float64, _openkl.DataType.Int32, _openkl.DataType.Int64, _openkl.DataType.UInt8):
+                data[c] = s.rolling(self._window, self._min_periods).quantile(quantile, interpolation)
+        return DataFrame(data, device=self._df.device)
+
+class DataFrameExponentialMovingWindow:
+    """Exponential weighted moving window calculations across DataFrame columns."""
+    def __init__(self, df, com=None, span=None, halflife=None, alpha=None, min_periods=0, adjust=True, ignore_na=False):
+        self._df = df
+        self._kwargs = dict(com=com, span=span, halflife=halflife, alpha=alpha, min_periods=min_periods, adjust=adjust, ignore_na=ignore_na)
+
+    def mean(self):
+        data = {}
+        for c in self._df.columns:
+            s = self._df[c]
+            if s.dtype in (_openkl.DataType.Float32, _openkl.DataType.Float64, _openkl.DataType.Int32, _openkl.DataType.Int64, _openkl.DataType.UInt8):
+                data[c] = s.ewm(**self._kwargs).mean()
+        return DataFrame(data, device=self._df.device)
+
+    def var(self, bias=False):
+        data = {}
+        for c in self._df.columns:
+            s = self._df[c]
+            if s.dtype in (_openkl.DataType.Float32, _openkl.DataType.Float64, _openkl.DataType.Int32, _openkl.DataType.Int64, _openkl.DataType.UInt8):
+                data[c] = s.ewm(**self._kwargs).var(bias=bias)
+        return DataFrame(data, device=self._df.device)
+
+    def std(self, bias=False):
+        data = {}
+        for c in self._df.columns:
+            s = self._df[c]
+            if s.dtype in (_openkl.DataType.Float32, _openkl.DataType.Float64, _openkl.DataType.Int32, _openkl.DataType.Int64, _openkl.DataType.UInt8):
+                data[c] = s.ewm(**self._kwargs).std(bias=bias)
         return DataFrame(data, device=self._df.device)
 
 

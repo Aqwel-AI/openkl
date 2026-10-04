@@ -475,6 +475,22 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("cum_min", &window::cummin, py::arg("column"));
     m.def("cum_max", &window::cummax, py::arg("column"));
 
+    // EWM & Quantiles (Phase 54)
+    m.def("ewm_mean", &window::ewm_mean,
+          py::arg("column"), py::arg("alpha"), py::arg("adjust") = true,
+          py::arg("min_periods") = 0, py::arg("ignore_na") = false);
+    m.def("ewm_var", &window::ewm_var,
+          py::arg("column"), py::arg("alpha"), py::arg("adjust") = true,
+          py::arg("bias") = false, py::arg("min_periods") = 0, py::arg("ignore_na") = false);
+    m.def("ewm_std", &window::ewm_std,
+          py::arg("column"), py::arg("alpha"), py::arg("adjust") = true,
+          py::arg("bias") = false, py::arg("min_periods") = 0, py::arg("ignore_na") = false);
+    m.def("column_quantile", &window::quantile,
+          py::arg("column"), py::arg("q"), py::arg("interpolation") = "linear");
+    m.def("rolling_quantile", &window::rolling_quantile,
+          py::arg("column"), py::arg("window"), py::arg("quantile"),
+          py::arg("min_periods") = 0, py::arg("interpolation") = "linear");
+
     // Table Concatenation
     m.def("concat_tables", &Table::concat, py::arg("tables"));
 

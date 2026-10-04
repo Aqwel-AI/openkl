@@ -515,6 +515,8 @@ from .join import (
     merge_sorted,
 )
 from . import join
+from .series import ExponentialMovingWindow
+from .dataframe import DataFrameExponentialMovingWindow
 
 __version__ = "0.1.0"
 
@@ -879,6 +881,9 @@ __all__ = [
     "anti_join",
     "merge_sorted",
     "join",
+    # Cumulative, EWM & Quantile Analytics (Phase 54)
+    "ExponentialMovingWindow",
+    "DataFrameExponentialMovingWindow",
 ]
 
 

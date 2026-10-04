@@ -60,5 +60,18 @@ std::shared_ptr<Column> cumprod(const Column& col);
 std::shared_ptr<Column> cummin(const Column& col);
 std::shared_ptr<Column> cummax(const Column& col);
 
+/**
+ * Exponential Weighted Moving (EWM) aggregations.
+ */
+std::shared_ptr<Column> ewm_mean(const Column& col, double alpha, bool adjust = true, size_t min_periods = 0, bool ignore_na = false);
+std::shared_ptr<Column> ewm_var(const Column& col, double alpha, bool adjust = true, bool bias = false, size_t min_periods = 0, bool ignore_na = false);
+std::shared_ptr<Column> ewm_std(const Column& col, double alpha, bool adjust = true, bool bias = false, size_t min_periods = 0, bool ignore_na = false);
+
+/**
+ * Exact column quantile and sliding rolling quantiles.
+ */
+double quantile(const Column& col, double q, const std::string& interpolation = "linear");
+std::shared_ptr<Column> rolling_quantile(const Column& col, size_t window, double quantile, size_t min_periods = 0, const std::string& interpolation = "linear");
+
 } // namespace window
 } // namespace openkl

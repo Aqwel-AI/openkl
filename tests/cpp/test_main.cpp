@@ -4104,6 +4104,73 @@ int main() {
         std::cout << "[PASS] 59. Advanced As-Of Tolerance & Relational Join Engine (Phase 53 Parity)" << std::endl;
     }
 
+    // ==============================================================================
+    // 60. Phase 54: Vectorized Cumulative, Exponential (EWM) & Quantile Analytics (openkl.window)
+    // ==============================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::window;
+
+        std::vector<double> vals = {10.0, 20.0, 30.0, 40.0, 50.0};
+        auto col = Column::from_vector<double>(vals, DeviceType::CPU, "val");
+
+        // 60.1 Exponential Weighted Moving Mean (EWM Mean)
+        auto ewm_m = ewm_mean(*col, 0.5, true);
+        ASSERT_TRUE(ewm_m != nullptr, "ewm_mean returned null");
+        ASSERT_TRUE(ewm_m->size() == 5, "ewm_mean size mismatch");
+        const double* em_data = ewm_m->data<double>();
+        ASSERT_FLOAT_NEAR(em_data[0], 10.0, 1e-4, "EWM mean row 0 mismatch");
+        ASSERT_FLOAT_NEAR(em_data[1], 16.666666, 1e-4, "EWM mean row 1 mismatch");
+        ASSERT_FLOAT_NEAR(em_data[2], 24.285714, 1e-4, "EWM mean row 2 mismatch");
+
+        // 60.2 EWM Variance and Standard Deviation
+        auto ewm_v = ewm_var(*col, 0.5, true, false);
+        auto ewm_s = ewm_std(*col, 0.5, true, false);
+        ASSERT_TRUE(ewm_v != nullptr && ewm_s != nullptr, "ewm_var or ewm_std returned null");
+        const double* ev_data = ewm_v->data<double>();
+        const double* es_data = ewm_s->data<double>();
+        ASSERT_TRUE(std::isnan(ev_data[0]), "EWM unbiased variance row 0 must be NaN (1 sample)");
+        ASSERT_TRUE(ev_data[1] > 0.0, "EWM variance row 1 must be positive");
+        ASSERT_FLOAT_NEAR(std::sqrt(ev_data[1]), es_data[1], 1e-5, "EWM std must equal sqrt(var)");
+
+        // 60.3 Exact Quantile Reductions (linear, lower, higher, midpoint, nearest)
+        double q0 = quantile(*col, 0.0, "linear");
+        double q50 = quantile(*col, 0.5, "linear");
+        double q100 = quantile(*col, 1.0, "linear");
+        double q25 = quantile(*col, 0.25, "linear");
+        ASSERT_FLOAT_NEAR(q0, 10.0, 1e-5, "Quantile 0.0 mismatch");
+        ASSERT_FLOAT_NEAR(q50, 30.0, 1e-5, "Quantile 0.5 mismatch");
+        ASSERT_FLOAT_NEAR(q100, 50.0, 1e-5, "Quantile 1.0 mismatch");
+        ASSERT_FLOAT_NEAR(q25, 20.0, 1e-5, "Quantile 0.25 mismatch");
+
+        // 60.4 Sliding Rolling Quantile
+        auto roll_q = rolling_quantile(*col, 3, 0.5);
+        ASSERT_TRUE(roll_q != nullptr, "rolling_quantile returned null");
+        ASSERT_TRUE(roll_q->size() == 5, "rolling_quantile size mismatch");
+        const double* rq_data = roll_q->data<double>();
+        ASSERT_TRUE(std::isnan(rq_data[0]) && std::isnan(rq_data[1]), "First 2 rolling quantiles must be NaN (window=3)");
+        // Window [10, 20, 30] median is 20
+        ASSERT_FLOAT_NEAR(rq_data[2], 20.0, 1e-5, "Rolling median window [10, 20, 30] mismatch");
+        // Window [20, 30, 40] median is 30
+        ASSERT_FLOAT_NEAR(rq_data[3], 30.0, 1e-5, "Rolling median window [20, 30, 40] mismatch");
+        // Window [30, 40, 50] median is 40
+        ASSERT_FLOAT_NEAR(rq_data[4], 40.0, 1e-5, "Rolling median window [30, 40, 50] mismatch");
+
+        // 60.5 Cumulative Extremum Kernels (cummin, cummax, cumprod)
+        std::vector<int32_t> m_vals = {5, 3, 8, 2, 7};
+        auto m_col = Column::from_vector<int32_t>(m_vals, DeviceType::CPU, "m");
+        auto c_min = cummin(*m_col);
+        auto c_max = cummax(*m_col);
+        const int32_t* cmin_data = c_min->data<int32_t>();
+        const int32_t* cmax_data = c_max->data<int32_t>();
+        // cummin: 5, 3, 3, 2, 2
+        ASSERT_TRUE(cmin_data[0] == 5 && cmin_data[1] == 3 && cmin_data[2] == 3 && cmin_data[3] == 2 && cmin_data[4] == 2, "cummin mismatch");
+        // cummax: 5, 5, 8, 8, 8
+        ASSERT_TRUE(cmax_data[0] == 5 && cmax_data[1] == 5 && cmax_data[2] == 8 && cmax_data[3] == 8 && cmax_data[4] == 8, "cummax mismatch");
+
+        std::cout << "[PASS] 60. Vectorized Cumulative, Exponential (EWM) & Quantile Analytics (Phase 54 Parity)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;
