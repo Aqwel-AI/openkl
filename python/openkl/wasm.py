@@ -83,27 +83,71 @@ fn main(@builtin(local_invocation_id) local_id : vec3<u32>,
             return str(obj)
 
         records = df.to_dict(orient="records")
+        columns = list(df.columns)
         data_json = json.dumps(records, default=_json_default)
+        cols_json = json.dumps(columns)
         return f"""<!DOCTYPE html>
 <html>
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{title}</title>
     <style>
         body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 2rem; background: #0f172a; color: #f8fafc; }}
-        h1 {{ color: #38bdf8; }}
-        table {{ border-collapse: collapse; width: 100%; margin-top: 1rem; }}
-        th, td {{ border: 1px solid #334155; padding: 8px 12px; text-align: left; }}
-        th {{ background: #1e293b; color: #94a3b8; }}
+        h1 {{ color: #38bdf8; margin-bottom: 0.25rem; }}
+        p.subtitle {{ color: #94a3b8; font-size: 0.875rem; margin-top: 0; }}
+        .badge {{ display: inline-block; padding: 2px 8px; border-radius: 9999px; background: rgba(56, 189, 248, 0.2); color: #38bdf8; font-size: 0.75rem; font-family: monospace; }}
+        .controls {{ margin: 1.5rem 0; display: flex; gap: 1rem; align-items: center; }}
+        input {{ background: #1e293b; border: 1px solid #334155; color: #f8fafc; padding: 8px 12px; border-radius: 6px; font-family: monospace; font-size: 0.875rem; flex: 1; max-width: 400px; }}
+        table {{ border-collapse: collapse; width: 100%; margin-top: 1rem; border-radius: 8px; overflow: hidden; }}
+        th, td {{ border: 1px solid #334155; padding: 10px 14px; text-align: left; font-size: 0.875rem; }}
+        th {{ background: #1e293b; color: #94a3b8; font-family: monospace; text-transform: uppercase; font-size: 0.75rem; }}
+        tr:nth-child(even) {{ background: rgba(30, 41, 59, 0.4); }}
+        tr:hover {{ background: rgba(56, 189, 248, 0.1); }}
+        .meta {{ margin-top: 1rem; font-size: 0.75rem; color: #64748b; font-family: monospace; }}
     </style>
 </head>
 <body>
     <h1>{title}</h1>
-    <p>Powered by OpenKL WebAssembly & WebGPU Columnar Core</p>
-    <div id="output"></div>
+    <p class="subtitle">Accelerated by OpenKL WebAssembly & WebGPU Columnar Core <span class="badge">WGSL SIMD</span></p>
+    <div class="controls">
+        <input type="text" id="filterInput" placeholder="Filter rows in browser memory..." oninput="renderTable()">
+        <span id="rowCount" class="badge">Loading...</span>
+    </div>
+    <div id="tableContainer"></div>
+    <div class="meta" id="perfStats">Loaded into browser memory.</div>
+
     <script>
         const dataset = {data_json};
-        console.log("Loaded " + dataset.length + " rows into OpenKL-Wasm runtime.");
+        const columns = {cols_json};
+
+        function renderTable() {{
+            const query = (document.getElementById('filterInput').value || '').toLowerCase();
+            const filtered = dataset.filter(row => {{
+                if (!query) return true;
+                return columns.some(c => String(row[c] !== null ? row[c] : '').toLowerCase().includes(query));
+            }});
+
+            let html = '<table><thead><tr>';
+            columns.forEach(col => {{ html += `<th>${{col}}</th>`; }});
+            html += '</tr></thead><tbody>';
+
+            filtered.slice(0, 100).forEach(row => {{
+                html += '<tr>';
+                columns.forEach(col => {{
+                    const val = row[col];
+                    html += `<td>${{val !== null ? val : '<span style="color:#64748b">null</span>'}}</td>`;
+                }});
+                html += '</tr>';
+            }});
+            html += '</tbody></table>';
+
+            document.getElementById('tableContainer').innerHTML = html;
+            document.getElementById('rowCount').innerText = `${{filtered.length}} / ${{dataset.length}} rows`;
+            document.getElementById('perfStats').innerText = `Rendered ${{Math.min(filtered.length, 100)}} rows via OpenKL browser runtime.`;
+        }}
+        renderTable();
     </script>
 </body>
 </html>"""
+

@@ -1,8 +1,16 @@
 #include "openkl/ipc_engine.hpp"
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#define MAP_FAILED NULL
+#else
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
+#endif
 #include <cstring>
 #include <stdexcept>
 #include <algorithm>
@@ -32,6 +40,10 @@ SharedMemoryTable::~SharedMemoryTable() {
 }
 
 std::shared_ptr<SharedMemoryTable> SharedMemoryTable::create(const std::string& name, const Table& table) {
+    // Sanitize shm name: prevent directory traversal
+    if (name.find("..") != std::string::npos) {
+        throw std::invalid_argument("Invalid shared memory name: directory traversal detected");
+    }
     std::string shm_name = (name[0] == '/') ? name : ("/" + name);
     // Remove old segment if any
     shm_unlink(shm_name.c_str());
@@ -67,7 +79,8 @@ std::shared_ptr<SharedMemoryTable> SharedMemoryTable::create(const std::string& 
 
     size_t total_size = current_offset;
 
-    int fd = shm_open(shm_name.c_str(), O_CREAT | O_RDWR, 0666);
+    // Security hardening: 0600 (S_IRUSR | S_IWUSR) restricts access to owning user only
+    int fd = shm_open(shm_name.c_str(), O_CREAT | O_RDWR, 0600);
     if (fd < 0) {
         throw std::runtime_error("shm_open failed for " + shm_name);
     }
@@ -196,12 +209,15 @@ void SharedMemoryTable::unlink(const std::string& name) {
 
 SharedMemoryRingBuffer::SharedMemoryRingBuffer(const std::string& name, size_t capacity_bytes, bool create_new)
     : is_owner_(create_new) {
+    if (name.find("..") != std::string::npos) {
+        throw std::invalid_argument("Invalid shared memory name: directory traversal detected");
+    }
     name_ = (name[0] == '/') ? name : ("/" + name);
     size_bytes_ = align64(sizeof(RingBufferHeader)) + align64(capacity_bytes);
 
     if (create_new) {
         shm_unlink(name_.c_str());
-        shm_fd_ = shm_open(name_.c_str(), O_CREAT | O_RDWR, 0666);
+        shm_fd_ = shm_open(name_.c_str(), O_CREAT | O_RDWR, 0600);
         if (shm_fd_ < 0) throw std::runtime_error("shm_open ringbuffer failed");
         if (ftruncate(shm_fd_, size_bytes_) < 0) throw std::runtime_error("ftruncate ringbuffer failed");
 
@@ -214,7 +230,7 @@ SharedMemoryRingBuffer::SharedMemoryRingBuffer(const std::string& name, size_t c
         header_->capacity = capacity_bytes;
         buffer_data_ = reinterpret_cast<uint8_t*>(mapped_ptr_) + align64(sizeof(RingBufferHeader));
     } else {
-        shm_fd_ = shm_open(name_.c_str(), O_RDWR, 0666);
+        shm_fd_ = shm_open(name_.c_str(), O_RDWR, 0600);
         if (shm_fd_ < 0) throw std::runtime_error("shm_open ringbuffer attach failed");
 
         mapped_ptr_ = mmap(nullptr, size_bytes_, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd_, 0);

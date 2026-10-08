@@ -31,6 +31,8 @@ class SharedMemoryTable:
     @classmethod
     def create(cls, name: str, df: DataFrame) -> "SharedMemoryTable":
         """Publish an OpenKL DataFrame into shared memory."""
+        if ".." in name:
+            raise ValueError("Invalid shared memory name: directory traversal detected")
         shm_name = name.lstrip("/")
         num_cols = len(df.columns)
         num_rows = len(df)

@@ -18,10 +18,10 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@0a5c61591373683505ea898e09a6ea1c80f8c539 # v5.0.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: "pip"
@@ -39,7 +39,7 @@ jobs:
 
       - name: Install Python Build & Test Dependencies
         run: |
-          pip install --upgrade pip setuptools wheel pybind11 pytest numpy pyarrow pandas polars deltalake pyiceberg numba nbconvert ipykernel
+          pip install --upgrade pip setuptools wheel pybind11 pytest pytest-cov hypothesis numpy pyarrow pandas polars deltalake pyiceberg numba nbconvert ipykernel
 
       - name: Configure CMake
         run: |
@@ -66,3 +66,29 @@ jobs:
       - name: Run End-to-End Jupyter Verification Notebook
         run: |
           PYTHONPATH=python jupyter nbconvert --to notebook --execute --inplace tests/python/main.ipynb
+
+  asan-build-and-test:
+    name: Memory Safety & AddressSanitizer (ASan / UBSan)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build build-essential clang
+
+      - name: Configure CMake with ASan
+        run: |
+          cmake -B build_asan -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DOPENKL_ENABLE_ASAN=ON
+
+      - name: Build with ASan
+        run: |
+          cmake --build build_asan -j
+
+      - name: Run ASan C++ Test Suite
+        run: |
+          ./build_asan/openkl_cpp_tests

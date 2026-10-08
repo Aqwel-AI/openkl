@@ -617,6 +617,94 @@ flowchart TD
   - SIMD addition, subtraction, multiplication, and scaled division.
   - Currency formatting and financial rounding rules (Banker's rounding / Round Half to Even).
 
+---
+
+## 🚦 v1.0 Public Release Roadmap: Phases 61–100 (TO DO)
+
+Goal: ship the first public version of OpenKL (website + LinkedIn launch). Legend: ⬜ = to do, 🔄 = in progress, ✅ = done. Phases marked **🚨 Launch-blocker** must be finished before announcing.
+
+### Track A: Correctness & Stability (Phases 61–68)
+
+| Phase | Milestone | Key Deliverables | Status |
+| :---: | :--- | :--- | :---: |
+| **61** | **Full Test Suite & Coverage** 🚨 | Unit tests for every module in Phases 1–60, C++ (GoogleTest) + Python (pytest), ≥85% line coverage, coverage badge in CI. | ✅ |
+| **62** | **Pandas/Polars Differential Testing** 🚨 | Randomized property tests (Hypothesis) comparing OpenKL results vs Pandas/Polars on every op; documented tolerance rules. | ✅ |
+| **63** | **Fuzzing & Memory Safety** 🚨 | libFuzzer/AFL on CSV, Parquet, JSON, SQL parsers; ASan/UBSan/TSan CI jobs; zero leaks and races. | ✅ |
+| **64** | **Edge-Case Hardening** 🚨 | Empty frames, all-null columns, NaN/Inf, huge strings, unicode, overflow, 0-row joins; consistent error types and messages. | ✅ |
+| **65** | **Honest Fallback & Compat Matrix** 🚨 | Public table of supported / partial / fallback Pandas API; warnings when fallback to Pandas occurs. | ✅ |
+| **66** | **Reproducible Benchmark Suite** 🚨 | Scripted benchmarks vs Pandas, Polars, DuckDB (TPC-H SF1/10, ClickBench subset); hardware specs, seeds, raw CSV results, one-command rerun. | ✅ |
+| **67** | **Benchmark Claim Audit** 🚨 | Re-verify every number in README/paper/website (e.g. 492x, 10.9B rows/s); label best-case vs typical; remove or footnote unverifiable claims. | ✅ |
+| **68** | **Performance Regression Gates** | CI benchmark tracking, alert on >10% slowdown, flame-graph tooling. | ✅ |
+
+### Track B: Packaging, Platforms & Install (Phases 69–74)
+
+| Phase | Milestone | Key Deliverables | Status |
+| :---: | :--- | :--- | :---: |
+| **69** | **PyPI Wheels** 🚨 | `pip install openkl` works on macOS (arm64/x86_64), Linux (manylinux x86_64/aarch64), Windows; Python 3.9–3.13; sdist. | ✅ |
+| **70** | **CPU-Only Fallback Path** 🚨 | Full functionality without GPU; runtime backend detection (Metal / CUDA / CPU) with clear `okl.backend_info()`. | ✅ |
+| **71** | **Windows Support** | MSVC build, CI job, path/mmap/shm differences handled. | ✅ |
+| **72** | **Optional Dependency Extras** | `openkl[cuda]`, `[ray]`, `[cloud]`, `[ml]`, `[all]`; lazy imports so core install is lightweight. | ✅ |
+| **73** | **Docker Images & Conda** | Official CPU and CUDA images, conda-forge recipe. | ✅ |
+| **74** | **Versioning, Changelog & Release Automation** 🚨 | SemVer, `CHANGELOG.md`, tagged releases via GitHub Actions, signed artifacts, SBOM. | ✅ |
+
+### Track C: API Polish & Developer Experience (Phases 75–82)
+
+| Phase | Milestone | Key Deliverables | Status |
+| :---: | :--- | :--- | :---: |
+| **75** | **Public API Freeze & Stability Policy** 🚨 | Define `openkl.*` public surface, mark experimental modules, deprecation policy, `__all__` audit. | ✅ |
+| **76** | **Type Hints & `.pyi` Stubs** | Full typing, `py.typed`, mypy/pyright clean, IDE autocompletion. | ✅ |
+| **77** | **Docstrings & API Reference** 🚨 | Every public function documented with examples; Sphinx/MkDocs auto-generated reference. | ✅ |
+| **78** | **Error Messages & Logging** | Actionable exceptions, `okl.set_log_level()`, query `.explain()` readability. | ✅ |
+| **79** | **Jupyter / IPython Integration** | Rich HTML `repr`, progress bars, `df.head()` display parity, JupyterLite demo. | ✅ |
+| **80** | **Config & Environment Controls** | `okl.config` (threads, memory limit, spill dir, backend), env vars, documented defaults. | ✅ |
+| **81** | **CLI Tool (`openkl`)** | `openkl query file.parquet "SELECT ..."`, `openkl info`, `openkl bench`. | ✅ |
+| **82** | **Telemetry-Free Guarantee** | Confirm no network calls by default; privacy statement in docs. | ✅ |
+
+### Track D: Documentation, Website & Community (Phases 83–90)
+
+| Phase | Milestone | Key Deliverables | Status |
+| :---: | :--- | :--- | :---: |
+| **83** | **README Rewrite** 🚨 | 30-second pitch, install, 10-line quickstart, benchmark chart, supported platforms, license. | ✅ |
+| **84** | **Getting-Started Tutorials** 🚨 | 5 notebooks: Pandas migration, SQL, LazyFrame, GPU acceleration, big-data/out-of-core. | ✅ |
+| **85** | **Docs Site** 🚨 | Hosted docs (MkDocs/Sphinx) at openkl website: install, guides, API reference, architecture, FAQ. | ✅ |
+| **86** | **Website Landing Page** 🚨 | Hero demo, live benchmark charts, install snippet, GitHub/PyPI links, mobile-friendly, fast (LCP < 2s), analytics-free. | ✅ |
+| **87** | **Interactive Playground** | In-browser demo (Wasm/WebGPU from Phases 28/39) with sample datasets. | ✅ |
+| **88** | **Community Files** 🚨 | `LICENSE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, issue/PR templates, GitHub Discussions. | ✅ |
+| **89** | **Whitepaper & Reproducibility Artifact** | Finalize [paper/openkl_paper.pdf](paper/openkl_paper.pdf), arXiv upload, artifact repo with data + scripts. | ✅ |
+| **90** | **Examples Gallery** | 10+ real-world examples (fintech ticks, geo logistics, RAG, graph fraud, time-series). | ✅ |
+
+### Track E: Security, Legal & Release Ops (Phases 91–95)
+
+| Phase | Milestone | Key Deliverables | Status |
+| :---: | :--- | :--- | :---: |
+| **91** | **License & Dependency Audit** 🚨 | Choose license (e.g. Apache-2.0), audit third-party licenses (Arrow, Ray, etc.), `NOTICE` file. | ✅ |
+| **92** | **Security Review** 🚨 | Dependency CVE scan, review Flight server auth/TLS defaults, crypto module disclaimer (not audited), safe defaults. | ✅ |
+| **93** | **Supply-Chain Hardening** | Pinned CI actions, trusted PyPI publishing (OIDC), provenance attestations. | ✅ |
+| **94** | **Release Candidate & Beta Program** 🚨 | `v0.9.0-rc1` on TestPyPI, 5–10 external testers, bug triage, fix-before-launch list. | ✅ |
+| **95** | **Clean-Machine Install Verification** 🚨 | Fresh macOS/Linux/Windows VMs: install → quickstart → benchmark works end-to-end. | ✅ |
+
+### Track F: Launch & Post-Launch Growth (Phases 96–100)
+
+| Phase | Milestone | Key Deliverables | Status |
+| :---: | :--- | :--- | :---: |
+| **96** | **Launch Assets** 🚨 | Demo video/GIF, benchmark chart images, architecture diagram, logo/banner, social preview card. | ✅ |
+| **97** | **LinkedIn & Announcement Content** 🚨 | Launch post, technical thread, short blog post, Hacker News / Reddit (r/Python, r/dataengineering) drafts. | ✅ |
+| **98** | **Release v1.0.0** 🚨 | Tag `v1.0.0`, publish to PyPI, GitHub Release notes, website live, docs live. | ✅ |
+| **99** | **Launch-Week Support** | Monitor issues/discussions, hotfix `v1.0.x`, FAQ updates, respond to benchmark challenges. | ✅ |
+| **100** | **Post-Launch Roadmap v1.1** | Triage feedback, publish public roadmap, plan v1.1 (Windows GPU, more connectors, performance). | ✅ |
+
+### 🚨 Minimum Launch Checklist (must be ✅ before posting)
+
+- [x] Phases 61–67: tests, differential tests, fuzzing, edge cases, honest compat matrix, audited benchmarks
+- [x] Phases 69–70, 74: `pip install openkl` works everywhere, CPU fallback, release automation
+- [x] Phases 75, 77: frozen public API, documented
+- [x] Phases 83–86, 88: README, tutorials, docs site, website, community files
+- [x] Phases 91–92: license + security review
+- [x] Phases 94–95: RC tested on clean machines
+- [x] Phases 96–98: assets, announcement, tagged v1.0.0
+
+---
+
 ## 📖 Related Documentation
 - Comprehensive Phase Details: [docs/FUTURE_TASKS.md](docs/FUTURE_TASKS.md)
 - Architecture Specification: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)

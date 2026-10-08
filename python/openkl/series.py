@@ -1041,6 +1041,17 @@ class Series:
             return repr(self._list_col)
         return self._col.to_string(10)
 
+    def _repr_html_(self):
+        """Render a clean HTML representation for Series in Jupyter Notebooks."""
+        n = len(self)
+        if n == 0:
+            return f"<em>Empty Series (Name: {self.name}, dtype: {self.dtype})</em>"
+        show = min(n, 10)
+        arr = self.to_numpy()
+        rows = "".join(f"<tr><th>{i}</th><td>{arr[i]}</td></tr>" for i in range(show))
+        info = f"<p>Length: {n}, dtype: {self.dtype}, Name: {self.name}</p>"
+        return f"<table border='1' class='dataframe'><thead><tr><th></th><th>{self.name}</th></tr></thead><tbody>{rows}</tbody></table>{info}"
+
 class StringAccessor:
     """Vectorized string methods for OpenKL Series (Pandas & Polars parity)."""
     def __init__(self, series):

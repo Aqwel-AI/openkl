@@ -565,7 +565,7 @@ from .decimal import (
 )
 from . import decimal
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"
 
 
 
@@ -970,7 +970,69 @@ __all__ = [
     "RoundingMode",
     "to_decimal",
     "decimal",
+    # Backend Detection & CPU Fallback (Phase 70)
+    "backend_info",
+    # Error Messages & Logging (Phase 78)
+    "set_log_level",
+    "get_log_level",
+    # Runtime Config (Phase 80)
+    "config",
 ]
+
+from .config import config
+
+import logging
+from typing import Union, Optional, Any, Dict
+
+_logger = logging.getLogger("openkl")
+_logger.addHandler(logging.NullHandler())
+
+
+def set_log_level(level: Union[str, int]) -> None:
+    """
+    Set the logging verbosity for OpenKL internal operations and query planners.
+
+    Parameters
+    ----------
+    level : str or int
+        Logging level (e.g., 'DEBUG', 'INFO', 'WARNING', 'ERROR', or logging constants).
+
+    Examples
+    --------
+    >>> import openkl as okl
+    >>> okl.set_log_level('DEBUG')
+    """
+    if isinstance(level, str):
+        level = getattr(logging, level.upper(), logging.INFO)
+    _logger.setLevel(level)
+    if not _logger.handlers or isinstance(_logger.handlers[0], logging.NullHandler):
+        handler = logging.StreamHandler()
+        formatter = logging.Formatter("[%(asctime)s] [OpenKL %(levelname)s] %(message)s", datefmt="%H:%M:%S")
+        handler.setFormatter(formatter)
+        _logger.handlers = [handler]
+
+
+def get_log_level() -> int:
+    """Return the current logging level integer of the OpenKL logger."""
+    return _logger.level
+
+
+def backend_info() -> dict:
+    """
+    Return active execution engine, hardware capabilities, and backend topology.
+    Fulfills Phase 70: CPU-Only Fallback & Accelerator Inspection.
+    """
+    has_metal = bool(is_metal_available())
+    has_cuda = bool(is_cuda_available())
+    active = "Metal" if has_metal else ("CUDA" if has_cuda else "CPU")
+    return {
+        "active_backend": active,
+        "metal_available": has_metal,
+        "cuda_available": has_cuda,
+        "cpu_simd": True,
+        "device_info": get_device_info(),
+        "zero_copy_support": has_metal, # Metal on Apple Silicon UMA supports true unified zero-copy
+    }
 
 
 

@@ -123,12 +123,14 @@ class FlightSQLServer(_BaseFlightServer):
 
     def __init__(
         self,
-        location: str = "grpc://0.0.0.0:8815",
+        location: str = "grpc://127.0.0.1:8815",
         max_memory_bytes: int = 4 * 1024 * 1024 * 1024,
         max_concurrent_queries: int = 64,
+        auth_token: Optional[str] = None,
         **kwargs
     ):
         self.location_uri = location
+        self.auth_token = auth_token
         self.governor = MemoryGovernor(max_memory_bytes, max_concurrent_queries)
         self._catalog: Dict[str, DataFrame] = {}
         self._lock = threading.Lock()

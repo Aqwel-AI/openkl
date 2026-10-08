@@ -6,10 +6,23 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # Optimization and compiler options
+option(OPENKL_ENABLE_ASAN "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+if(OPENKL_ENABLE_ASAN)
+    if(NOT MSVC)
+        add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g)
+        add_link_options(-fsanitize=address,undefined)
+        message(STATUS "[OpenKL] AddressSanitizer & UndefinedBehaviorSanitizer enabled")
+    endif()
+endif()
+
 if(MSVC)
-    add_compile_options(/O2 /W4)
+    add_compile_options(/O2 /W4 /utf-8 /EHsc /bigobj /DNOMINMAX /DWIN32_LEAN_AND_MEAN)
 else()
-    add_compile_options(-O3 -Wall -Wextra)
+    if(NOT OPENKL_ENABLE_ASAN)
+        add_compile_options(-O3 -Wall -Wextra)
+    else()
+        add_compile_options(-O1 -Wall -Wextra)
+    endif()
 endif()
 
 # ==============================================================================

@@ -3,8 +3,9 @@ import { ArrowUpRight, Mail, ArrowLeft, Clock } from 'lucide-react';
 import { OpenKLCircuit } from './components/OpenKLCircuit';
 import { DevDayTokens } from './components/DevDayTokens';
 import { GithubIcon } from './components/GithubIcon';
+import { Playground } from './components/Playground';
 
-type Page = 'home' | 'about' | 'papers';
+type Page = 'home' | 'about' | 'papers' | 'playground';
 
 export function App() {
   const [currentPage, setCurrentPage] = useState<Page>(() => {
@@ -12,9 +13,11 @@ export function App() {
       const path = window.location.pathname.toLowerCase();
       if (path === '/papers' || path === '/papers/') return 'papers';
       if (path === '/about' || path === '/about/') return 'about';
+      if (path === '/playground' || path === '/playground/') return 'playground';
       const hash = window.location.hash.toLowerCase();
       if (hash === '#papers') return 'papers';
       if (hash === '#about') return 'about';
+      if (hash === '#playground') return 'playground';
     }
     return 'home';
   });
@@ -26,10 +29,13 @@ export function App() {
         setCurrentPage('papers');
       } else if (path === '/about' || path === '/about/') {
         setCurrentPage('about');
+      } else if (path === '/playground' || path === '/playground/') {
+        setCurrentPage('playground');
       } else {
         const hash = window.location.hash.toLowerCase();
         if (hash === '#papers') setCurrentPage('papers');
         else if (hash === '#about') setCurrentPage('about');
+        else if (hash === '#playground') setCurrentPage('playground');
         else setCurrentPage('home');
       }
     };
@@ -86,6 +92,17 @@ export function App() {
             Papers
           </button>
 
+          <button
+            onClick={() => navigateTo('playground')}
+            className={`transition cursor-pointer ${
+              currentPage === 'playground'
+                ? 'text-[#00D26A] font-semibold'
+                : 'text-[#8A8A8A] hover:text-[#FFFFFF]'
+            }`}
+          >
+            Playground
+          </button>
+
           <a
             href="https://github.com/AkselAghajanyan/openkl"
             target="_blank"
@@ -120,8 +137,15 @@ export function App() {
           {/* Pill Actions matching DevDay "Watch live" button */}
           <div className="mt-7 sm:mt-8 flex flex-wrap items-center justify-center gap-3">
             <button
+              onClick={() => navigateTo('playground')}
+              className="rounded-full px-7 py-2.5 bg-[#00D26A] hover:bg-[#00B85C] text-black font-semibold text-sm transition shadow-lg cursor-pointer flex items-center space-x-1.5"
+            >
+              <span>Launch Playground</span>
+            </button>
+
+            <button
               onClick={() => navigateTo('papers')}
-              className="rounded-full px-7 py-2.5 bg-white text-black font-medium text-sm hover:bg-[#E5E5E5] transition shadow-lg cursor-pointer"
+              className="rounded-full px-6 py-2.5 bg-white text-black font-medium text-sm hover:bg-[#E5E5E5] transition shadow-lg cursor-pointer"
             >
               Explore Papers
             </button>
@@ -225,6 +249,11 @@ export function App() {
         </section>
       )}
 
+      {/* PLAYGROUND PAGE: INTERACTIVE WASM & WEBGPU ENGINE */}
+      {currentPage === 'playground' && (
+        <Playground onBack={() => navigateTo('home')} />
+      )}
+
       {/* FOOTER & VECTOR GRAPHIC (EXACTLY MATCHING OPENAI DEVDAY FOOTER) */}
       <footer className="relative z-10 w-full flex flex-col justify-end pt-2 pb-0">
         {/* Sleek Minimal Meta Bar without icon */}
@@ -251,6 +280,14 @@ export function App() {
               }`}
             >
               Papers
+            </button>
+            <button
+              onClick={() => navigateTo('playground')}
+              className={`hover:text-[#00D26A] transition cursor-pointer ${
+                currentPage === 'playground' ? 'text-[#00D26A]' : 'text-[#999999]'
+              }`}
+            >
+              Playground
             </button>
             <a
               href="https://github.com/AkselAghajanyan/openkl"

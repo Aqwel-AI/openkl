@@ -1,0 +1,33 @@
+{
+  "backend_info": {
+    "active_backend": "Metal",
+    "metal_available": true,
+    "cuda_available": false,
+    "cpu_simd": true,
+    "device_info": "OpenKL Backend: Metal (Apple M4 Pro) + CPU SIMD",
+    "zero_copy_support": true
+  },
+  "results": [
+    {
+      "benchmark": "filter_and_sum",
+      "rows": 5000000,
+      "openkl_ms": 17.592791991773993,
+      "pandas_ms": 28.868916037026793,
+      "openkl_m_rows_s": 284.207305033669,
+      "speedup": 1.6409513652253305
+    },
+    {
+      "benchmark": "tpch_q6",
+      "rows": 3000000,
+      "openkl_ms": 11.049124994315207,
+      "pandas_ms": 10.64100000075996,
+      "speedup": 0.9630626865235727
+    },
+    {
+      "benchmark": "arrow_c_data_export",
+      "rows": 1000000,
+      "export_time_us": 415.62499245628715,
+      "zero_copy": true
+    }
+  ]
+}

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openkl"
-version = "0.1.0"
+version = "1.0.0"
 description = "Hardware-accelerated columnar data engine"
 readme = "README.md"
 authors = [{ name = "Aksel Aghajanyan" }]
@@ -17,6 +17,38 @@ classifiers = [
 dependencies = [
     "numpy>=1.20"
 ]
+
+[project.optional-dependencies]
+ray = [
+    "ray>=2.0"
+]
+cloud = [
+    "deltalake>=0.15",
+    "pyiceberg>=0.6",
+    "pyarrow>=14.0"
+]
+ml = [
+    "torch>=2.0",
+    "scikit-learn>=1.0"
+]
+cuda = []
+all = [
+    "ray>=2.0",
+    "deltalake>=0.15",
+    "pyiceberg>=0.6",
+    "pyarrow>=14.0",
+    "torch>=2.0",
+    "scikit-learn>=1.0",
+    "numba>=0.58",
+    "pandas>=2.0",
+    "polars>=0.20",
+    "hypothesis>=6.80",
+    "pytest>=7.0",
+    "pytest-cov>=4.0"
+]
+
+[project.scripts]
+openkl = "openkl.cli:main"
 
 [tool.pytest.ini_options]
 filterwarnings = [

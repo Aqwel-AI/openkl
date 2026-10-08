@@ -1,9 +1,20 @@
 #include "openkl/io.hpp"
 #include "openkl/column.hpp"
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <io.h>
+#define O_RDONLY _O_RDONLY
+#define open _open
+#define close _close
+#else
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -11,6 +22,8 @@
 #include <cctype>
 #include <cstring>
 #include <cstdlib>
+#include <iomanip>
+#include <limits>
 
 namespace openkl {
 namespace io {
@@ -46,6 +59,30 @@ std::shared_ptr<Table> read_csv(const std::string& filepath, const CSVReadOption
         throw std::runtime_error("Could not open file for read_csv: " + filepath);
     }
 
+#ifdef _WIN32
+    HANDLE hFile = (HANDLE)_get_osfhandle(fd);
+    LARGE_INTEGER size_li;
+    if (!GetFileSizeEx(hFile, &size_li)) {
+        close(fd);
+        throw std::runtime_error("Could not get file size: " + filepath);
+    }
+    size_t file_size = static_cast<size_t>(size_li.QuadPart);
+    if (file_size == 0) {
+        close(fd);
+        return Table::create({});
+    }
+    HANDLE hMapping = CreateFileMappingA(hFile, NULL, PAGE_READONLY, 0, 0, NULL);
+    if (!hMapping) {
+        close(fd);
+        throw std::runtime_error("CreateFileMapping failed for: " + filepath);
+    }
+    const char* data = static_cast<const char*>(MapViewOfFile(hMapping, FILE_MAP_READ, 0, 0, 0));
+    CloseHandle(hMapping);
+    if (!data) {
+        close(fd);
+        throw std::runtime_error("MapViewOfFile failed for: " + filepath);
+    }
+#else
     struct stat sb;
     if (fstat(fd, &sb) < 0) {
         close(fd);
@@ -66,6 +103,7 @@ std::shared_ptr<Table> read_csv(const std::string& filepath, const CSVReadOption
 
 #if defined(MADV_SEQUENTIAL) && defined(MADV_WILLNEED)
     madvise(const_cast<char*>(data), file_size, MADV_SEQUENTIAL | MADV_WILLNEED);
+#endif
 #endif
 
     const char* ptr = data;
@@ -159,7 +197,11 @@ std::shared_ptr<Table> read_csv(const std::string& filepath, const CSVReadOption
         if (ptr < end && *ptr == '\n') ++ptr;
     }
 
+#ifdef _WIN32
+    UnmapViewOfFile(data);
+#else
     munmap(const_cast<char*>(data), file_size);
+#endif
     close(fd);
 
     // Build OpenKL columns
@@ -197,10 +239,13 @@ void write_csv(const Table& table, const std::string& filepath, char delimiter) 
             auto col = table.get_column(c);
             switch (col->type()) {
                 case DataType::Float32:
-                    out << col->data<float>()[r];
+                    // max_digits10 guarantees an exact text round-trip (default 6 digits silently loses data)
+                    out << std::setprecision(std::numeric_limits<float>::max_digits10)
+                        << col->data<float>()[r];
                     break;
                 case DataType::Float64:
-                    out << col->data<double>()[r];
+                    out << std::setprecision(std::numeric_limits<double>::max_digits10)
+                        << col->data<double>()[r];
                     break;
                 case DataType::Int32:
                     out << col->data<int32_t>()[r];

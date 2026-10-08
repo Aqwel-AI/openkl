@@ -22,7 +22,8 @@ from .series import Series
 try:
     import torch
     HAS_TORCH = True
-except ImportError:
+except Exception:
+    torch = None
     HAS_TORCH = False
 
 

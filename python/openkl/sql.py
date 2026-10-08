@@ -144,7 +144,11 @@ def sql(query: str, **tables) -> DataFrame:
 
     # 3. Execute the SQL query
     cur = conn.cursor()
-    cur.execute(query)
+    try:
+        cur.execute(query)
+    except sqlite3.Error as e:
+        conn.close()
+        raise ValueError(f"OpenKL SQL Syntax or Execution Error: {e}") from e
 
     if not cur.description:
         # Non-SELECT statement or empty

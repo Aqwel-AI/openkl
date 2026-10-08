@@ -1,0 +1,30 @@
+OpenKL
+Copyright 2026 Aqwel AI Research Group / Aksel Aghajanyan
+
+This product includes software developed by Aqwel AI Research Group
+(https://aqwel.ai / https://github.com/AkselAghajanyan/openkl).
+
+===============================================================================
+Third-Party Software Acknowledgments and Notices
+===============================================================================
+
+1. pybind11
+   Copyright (c) 2016 Wenzel Jakob <wenzel.jakob@epfl.ch>, All rights reserved.
+   License: BSD 3-Clause (https://github.com/pybind/pybind11/blob/master/LICENSE)
+
+2. Apache Arrow C Data Interface Specification
+   Copyright 2016-2026 The Apache Software Foundation
+   License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+3. NumPy
+   Copyright (c) 2005-2026, NumPy Developers.
+   License: BSD 3-Clause (https://numpy.org/doc/stable/license.html)
+
+4. Apple Metal Shading Language & Foundation Frameworks
+   Apple Silicon GPU acceleration interfaces.
+   Copyright (c) Apple Inc. All rights reserved.
+
+5. Contributor Covenant
+   Code of Conduct adapted from Contributor Covenant v2.1.
+   Copyright (c) 2014-2026 Coraline Ada Ehmke.
+   License: CC BY 4.0 (https://www.contributor-covenant.org)

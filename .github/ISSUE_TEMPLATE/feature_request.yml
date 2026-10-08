@@ -1,0 +1,38 @@
+name: 💡 Feature Request
+description: Propose a new feature, operator, or performance enhancement for OpenKL
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We appreciate suggestions and feature requests to make OpenKL faster, more expressive, and seamless!
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Motivation
+      description: Is your feature request related to a problem or limitation? Please describe.
+      placeholder: Currently, when performing multi-key as-of joins with millisecond tolerances...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution / API Design
+      description: Describe the solution or new API you'd like to see.
+      placeholder: |
+        ```python
+        df.join_asof(other, on="timestamp", tolerance="25ms", by=["symbol", "exchange"])
+        ```
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: A clear and concise description of any alternative solutions or features you've considered (e.g. Polars / DuckDB behavior).
+    validations:
+      required: false

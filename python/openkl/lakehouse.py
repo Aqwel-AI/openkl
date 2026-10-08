@@ -21,22 +21,22 @@ from __future__ import annotations
 import os
 from typing import Any, Dict, List, Optional, Sequence, Union
 
-try:
-    import deltalake
-    from deltalake import DeltaTable, write_deltalake
-    HAS_DELTALAKE = True
-except ImportError:
-    HAS_DELTALAKE = False
-    DeltaTable = None
-    write_deltalake = None
+HAS_DELTALAKE = True
+HAS_ICEBERG = True
 
-try:
-    import pyiceberg
-    from pyiceberg.table import Table as IcebergTable
-    HAS_ICEBERG = True
-except ImportError:
-    HAS_ICEBERG = False
-    IcebergTable = None
+def _get_deltalake():
+    try:
+        import deltalake
+        return deltalake
+    except Exception:
+        return None
+
+def _get_pyiceberg():
+    try:
+        import pyiceberg
+        return pyiceberg
+    except Exception:
+        return None
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -82,14 +82,16 @@ def read_delta(table_uri: str,
 
     # 1. Preferred high-speed path using deltalake (delta-rs)
     if HAS_DELTALAKE:
-        try:
-            dt = DeltaTable(table_uri, version=version, storage_options=storage_options)
-            arrow_table = dt.to_pyarrow_table(columns=col_list, partitions=partition_filters)
-            return from_arrow(arrow_table)
-        except Exception as e:
-            # If table_uri is local and deltalake failed, try fallback
-            if not os.path.exists(table_uri):
-                raise
+        dl = _get_deltalake()
+        if dl is not None:
+            try:
+                dt = dl.DeltaTable(table_uri, version=version, storage_options=storage_options)
+                arrow_table = dt.to_pyarrow_table(columns=col_list, partitions=partition_filters)
+                return from_arrow(arrow_table)
+            except Exception as e:
+                # If table_uri is local and deltalake failed, try fallback
+                if not os.path.exists(table_uri):
+                    raise
 
     # 2. Native C++ / Local Fallback Path
     if os.path.exists(table_uri):
@@ -140,12 +142,13 @@ def to_delta(df: DataFrame,
     storage_options : dict, optional
         Cloud storage credentials.
     """
-    if not HAS_DELTALAKE:
+    dl = _get_deltalake()
+    if dl is None:
         raise ImportError("Package 'deltalake' is required to write Delta tables. Install via 'pip install deltalake'.")
 
     arrow_tbl = df.to_arrow()
     part_cols = list(partition_by) if partition_by is not None else None
-    write_deltalake(table_uri, arrow_tbl, mode=mode, partition_by=part_cols, storage_options=storage_options)
+    dl.write_deltalake(table_uri, arrow_tbl, mode=mode, partition_by=part_cols, storage_options=storage_options)
 
 
 # ==============================================================================
@@ -179,7 +182,8 @@ def read_iceberg(table_or_uri: Union[str, Any],
     col_list = list(columns) if columns is not None else None
 
     # 1. PyIceberg Table Object
-    if HAS_ICEBERG and (IcebergTable is not None and isinstance(table_or_uri, IcebergTable)):
+    pice = _get_pyiceberg()
+    if pice is not None and hasattr(pice, "table") and hasattr(pice.table, "Table") and isinstance(table_or_uri, pice.table.Table):
         scan = table_or_uri.scan(
             selected_fields=col_list,
             row_filter=row_filter,

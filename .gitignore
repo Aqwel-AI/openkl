@@ -36,3 +36,5 @@ paper/*.toc
 paper/*.synctex.gz
 paper/page*.png
 paper/openkl_paper.pdf.png
+.coverage
+.hypothesis/
