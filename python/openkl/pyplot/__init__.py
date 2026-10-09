@@ -127,6 +127,18 @@ class Axes:
     def legend(self, loc: str = "best") -> None:
         self.figure.legend(loc)
 
+    def scatter3d(self, x: Any, y: Any, z: Any, s: float = 4.0, color: str = "blue", elev: float = 30.0, azim: float = -60.0, **kwargs: Any) -> None:
+        self.figure.scatter3d(asarray(x), asarray(y), asarray(z), s=s, color=color, elev=elev, azim=azim)
+
+    def surface3d(self, X: Any, Y: Any, Z: Any, cmap: str = "viridis", elev: float = 30.0, azim: float = -60.0, **kwargs: Any) -> None:
+        self.figure.surface3d(asarray(X), asarray(Y), asarray(Z), cmap=cmap, elev=elev, azim=azim)
+
+    def plot_surface(self, X: Any, Y: Any, Z: Any, cmap: str = "viridis", **kwargs: Any) -> None:
+        self.surface3d(X, Y, Z, cmap=cmap, **kwargs)
+
+    def plot_wireframe(self, X: Any, Y: Any, Z: Any, **kwargs: Any) -> None:
+        self.surface3d(X, Y, Z, cmap="gray", **kwargs)
+
     def twinx(self) -> 'Axes':
         """Dual Y-axis (Phase 175)."""
         return self
@@ -234,6 +246,10 @@ def legend(loc: str = "best") -> None:
 def savefig(fname: str, **kwargs: Any) -> None:
     gcf().savefig(fname)
 
+def show(*args: Any, **kwargs: Any) -> None:
+    """Display interactive window or preview (Phase 191)."""
+    gcf().show()
+
 def clf() -> None:
     global _current_figure
     _current_figure = None
@@ -274,6 +290,6 @@ __all__ = [
     "figure", "gcf", "gca", "subplots", "Axes", "plot", "scatter", "bar", "barh", "hist",
     "hist2d", "candlestick", "waveform", "fill_between", "axvline", "axhline",
     "axvspan", "axhspan", "text", "annotate", "imshow", "title", "xlabel", "ylabel",
-    "xlim", "ylim", "grid", "legend", "savefig", "clf", "close", "style", "rcParams",
+    "xlim", "ylim", "grid", "legend", "savefig", "show", "clf", "close", "style", "rcParams",
     "LinearLocator", "MaxNLocator", "FuncFormatter", "NullFormatter"
 ]

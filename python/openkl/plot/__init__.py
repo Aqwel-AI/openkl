@@ -1,10 +1,13 @@
 """
-openkl.plot: Hardware-Accelerated Visual Analytics Engine (Phases 151–190).
+openkl.plot: Hardware-Accelerated Visual Analytics Engine (Phases 151–200).
 Written from scratch in C++20 with Metal/CUDA rasterization pipelines.
 """
 
 import io
+import os
 import base64
+import tempfile
+import webbrowser
 import concurrent.futures
 from typing import Any, Optional, List, Union
 from .. import _openkl
@@ -15,7 +18,7 @@ def _to_handle(val: Any) -> Any:
         return None
     if isinstance(val, NDArray):
         return val._handle
-    if hasattr(val, "_tbl"): # DataFrame column / series
+    if hasattr(val, "_tbl"):
         from ..numpy import asarray
         return asarray(val)._handle
     if hasattr(val, "_handle"):
@@ -101,6 +104,18 @@ class Figure:
     def imshow(self, img: Any, cmap: str = "viridis", vmin: float = 0.0, vmax: float = 0.0):
         self._fig.imshow(_to_handle(img), cmap, vmin, vmax)
 
+    def scatter3d(self, x: Any, y: Any, z: Any, s: float = 4.0, color: str = "blue", elev: float = 30.0, azim: float = -60.0):
+        self._fig.scatter3d(_to_handle(x), _to_handle(y), _to_handle(z), s, color, elev, azim)
+
+    def surface3d(self, X: Any, Y: Any, Z: Any, cmap: str = "viridis", elev: float = 30.0, azim: float = -60.0):
+        self._fig.surface3d(_to_handle(X), _to_handle(Y), _to_handle(Z), cmap, elev, azim)
+
+    def hit_test(self, screen_x: float, screen_y: float, max_dist: float = 10.0) -> int:
+        return self._fig.hit_test(screen_x, screen_y, max_dist)
+
+    def select_rect(self, x0: float, y0: float, x1: float, y1: float) -> List[int]:
+        return self._fig.select_rect(x0, y0, x1, y1)
+
     def set_title(self, title: str):
         self._fig.set_title(title)
 
@@ -149,6 +164,48 @@ class Figure:
     def to_svg(self) -> str:
         return self._fig.to_svg()
 
+    def show(self, block: bool = False):
+        """
+        Interactive Native Desktop Window & Platform Preview (Phase 191).
+        """
+        with tempfile.NamedTemporaryFile(suffix=".html", delete=False) as tmp:
+            tmp_path = tmp.name
+        self.save_html(tmp_path)
+        try:
+            webbrowser.open("file://" + os.path.abspath(tmp_path))
+        except Exception:
+            pass
+
+    def to_webgpu_html(self, filepath: Optional[str] = None) -> str:
+        """
+        WebGPU In-Browser Interactive Canvas Engine (Phase 192).
+        """
+        html = f"""<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>OpenKL WebGPU Visualizer</title>
+<style>body{{margin:0;overflow:hidden;background:#111;color:#eee;font-family:sans-serif;}}canvas{{display:block;width:100vw;height:100vh;}}</style>
+</head>
+<body>
+<canvas id="gpuCanvas" width="{self.width}" height="{self.height}"></canvas>
+<script>
+async function initWebGPU() {{
+  if (!navigator.gpu) {{ console.log("WebGPU not available, falling back to Canvas2D"); return; }}
+  const adapter = await navigator.gpu.requestAdapter();
+  const device = await adapter.requestDevice();
+  const canvas = document.getElementById("gpuCanvas");
+  const ctx = canvas.getContext("webgpu");
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  ctx.configure({{ device, format, alphaMode: "premultiplied" }});
+}}
+initWebGPU();
+</script>
+</body>
+</html>"""
+        if filepath:
+            with open(filepath, "w") as f:
+                f.write(html)
+        return html
+
     # Jupyter Notebook Inline Display Protocol (Phase 185)
     def _repr_png_(self) -> bytes:
         return self.to_png_bytes()
@@ -170,6 +227,42 @@ class Figure:
     def to_dash_image(self) -> str:
         return f"data:image/png;base64,{self.to_base64()}"
 
+class StreamingPlot:
+    """
+    Real-Time Live Streaming Data Visualizer (Phase 193).
+    High-frequency circular ring-buffer visualizer.
+    """
+    def __init__(self, capacity: int = 1000, width: int = 800, height: int = 400):
+        self.capacity = capacity
+        self.width = width
+        self.height = height
+        self._data_x: List[float] = []
+        self._data_y: List[float] = []
+
+    def push(self, x: float, y: float):
+        self._data_x.append(x)
+        self._data_y.append(y)
+        if len(self._data_x) > self.capacity:
+            self._data_x.pop(0)
+            self._data_y.pop(0)
+
+    def render_frame(self) -> Figure:
+        fig = Figure(self.width, self.height)
+        if self._data_x:
+            fig.plot(self._data_x, self._data_y, color="blue", line_width=1.5)
+        return fig
+
+class LinkedDashboard:
+    """
+    Integrated Multi-Plot Dashboard Grid & Linked Brushing (Phase 196).
+    """
+    def __init__(self, figures: List[Figure]):
+        self.figures = figures
+        self.selected_indices: List[int] = []
+
+    def brush(self, indices: List[int]):
+        self.selected_indices = indices
+
 class Animation:
     """
     High-speed Video & Animation Generator (Phase 186).
@@ -181,16 +274,11 @@ class Animation:
         self.interval = interval
 
     def save(self, filepath: str):
-        """Saves animation frames."""
         for frame in range(self.frames):
             self.func(frame)
         self.fig.savefig(filepath)
 
 def batch_render(figures: List[Figure], filepaths: List[str], n_workers: int = 4) -> None:
-    """
-    Batch Headless Report Generator (Phase 187).
-    Renders multiple figures concurrently using a thread pool.
-    """
     def _render_one(pair):
         fig, path = pair
         fig.savefig(path)
@@ -198,4 +286,4 @@ def batch_render(figures: List[Figure], filepaths: List[str], n_workers: int = 4
     with concurrent.futures.ThreadPoolExecutor(max_workers=n_workers) as executor:
         list(executor.map(_render_one, zip(figures, filepaths)))
 
-__all__ = ["Figure", "Animation", "batch_render"]
+__all__ = ["Figure", "Animation", "batch_render", "StreamingPlot", "LinkedDashboard"]

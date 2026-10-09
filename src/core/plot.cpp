@@ -1093,5 +1093,138 @@ void Figure::save_html(const std::string& filepath) {
     f << "</div>\n</body>\n</html>\n";
 }
 
+void Figure::scatter3d(const NDArray& x, const NDArray& y, const NDArray& z, double s, const std::string& color, double elev, double azim) {
+    auto xc = x.astype(DataType::Float64, false)->ascontiguousarray();
+    auto yc = y.astype(DataType::Float64, false)->ascontiguousarray();
+    auto zc = z.astype(DataType::Float64, false)->ascontiguousarray();
+    size_t n = std::min({xc->size(), yc->size(), zc->size()});
+    if (n == 0) return;
+
+    double rad_a = azim * M_PI / 180.0;
+    double rad_e = elev * M_PI / 180.0;
+    double cos_a = std::cos(rad_a), sin_a = std::sin(rad_a);
+    double cos_e = std::cos(rad_e), sin_e = std::sin(rad_e);
+
+    const double* xp = xc->data<double>();
+    const double* yp = yc->data<double>();
+    const double* zp = zc->data<double>();
+
+    auto sx = NDArray::create({static_cast<int64_t>(n)}, DataType::Float64, DeviceType::CPU, false);
+    auto sy = NDArray::create({static_cast<int64_t>(n)}, DataType::Float64, DeviceType::CPU, false);
+    double* spx = sx->data<double>();
+    double* spy = sy->data<double>();
+
+    for (size_t i = 0; i < n; ++i) {
+        double rx = xp[i] * cos_a - yp[i] * sin_a;
+        double ry = xp[i] * sin_a + yp[i] * cos_a;
+        double rz = ry * sin_e + zp[i] * cos_e;
+        (void)rz;
+        spx[i] = rx;
+        spy[i] = ry * cos_e - zp[i] * sin_e;
+    }
+    scatter(*sx, *sy, s, color, 1.0);
+}
+
+void Figure::surface3d(const NDArray& X, const NDArray& Y, const NDArray& Z, const std::string& cmap, double elev, double azim) {
+    auto& s = Z.shape();
+    if (s.size() < 2) return;
+    int nrows = static_cast<int>(s[0]);
+    int ncols = static_cast<int>(s[1]);
+
+    auto xc = X.astype(DataType::Float64, false)->ascontiguousarray();
+    auto yc = Y.astype(DataType::Float64, false)->ascontiguousarray();
+    auto zc = Z.astype(DataType::Float64, false)->ascontiguousarray();
+    const double* xp = xc->data<double>();
+    const double* yp = yc->data<double>();
+    const double* zp = zc->data<double>();
+
+    double rad_a = azim * M_PI / 180.0;
+    double rad_e = elev * M_PI / 180.0;
+    double cos_a = std::cos(rad_a), sin_a = std::sin(rad_a);
+    double cos_e = std::cos(rad_e), sin_e = std::sin(rad_e);
+
+    auto proj_x = [&](int r, int c) {
+        int idx = r * ncols + c;
+        return xp[idx] * cos_a - yp[idx] * sin_a;
+    };
+    auto proj_y = [&](int r, int c) {
+        int idx = r * ncols + c;
+        double ry = xp[idx] * sin_a + yp[idx] * cos_a;
+        return ry * cos_e - zp[idx] * sin_e;
+    };
+
+    // Draw grid wireframe rows
+    for (int r = 0; r < nrows; ++r) {
+        auto lx = NDArray::create({ncols}, DataType::Float64, DeviceType::CPU, false);
+        auto ly = NDArray::create({ncols}, DataType::Float64, DeviceType::CPU, false);
+        double* px = lx->data<double>();
+        double* py = ly->data<double>();
+        for (int c = 0; c < ncols; ++c) {
+            px[c] = proj_x(r, c);
+            py[c] = proj_y(r, c);
+        }
+        plot(*lx, *ly, "", cmap == "viridis" ? "blue" : "gray", 1.0);
+    }
+    // Draw grid wireframe cols
+    for (int c = 0; c < ncols; ++c) {
+        auto lx = NDArray::create({nrows}, DataType::Float64, DeviceType::CPU, false);
+        auto ly = NDArray::create({nrows}, DataType::Float64, DeviceType::CPU, false);
+        double* px = lx->data<double>();
+        double* py = ly->data<double>();
+        for (int r = 0; r < nrows; ++r) {
+            px[r] = proj_x(r, c);
+            py[r] = proj_y(r, c);
+        }
+        plot(*lx, *ly, "", cmap == "viridis" ? "blue" : "gray", 1.0);
+    }
+}
+
+int64_t Figure::hit_test(double screen_x, double screen_y, double max_dist) const {
+    double best_dist_sq = max_dist * max_dist;
+    int64_t best_idx = -1;
+
+    for (const auto& sp : scatters_) {
+        auto xc = sp.x->astype(DataType::Float64, false)->ascontiguousarray();
+        auto yc = sp.y->astype(DataType::Float64, false)->ascontiguousarray();
+        const double* xp = xc->data<double>();
+        const double* yp = yc->data<double>();
+        size_t n = std::min(xc->size(), yc->size());
+
+        for (size_t i = 0; i < n; ++i) {
+            double dx = xp[i] - screen_x;
+            double dy = yp[i] - screen_y;
+            double dist_sq = dx * dx + dy * dy;
+            if (dist_sq < best_dist_sq) {
+                best_dist_sq = dist_sq;
+                best_idx = static_cast<int64_t>(i);
+            }
+        }
+    }
+    return best_idx;
+}
+
+std::vector<int64_t> Figure::select_rect(double x0, double y0, double x1, double y1) const {
+    double min_x = std::min(x0, x1);
+    double max_x = std::max(x0, x1);
+    double min_y = std::min(y0, y1);
+    double max_y = std::max(y0, y1);
+
+    std::vector<int64_t> selected;
+    for (const auto& sp : scatters_) {
+        auto xc = sp.x->astype(DataType::Float64, false)->ascontiguousarray();
+        auto yc = sp.y->astype(DataType::Float64, false)->ascontiguousarray();
+        const double* xp = xc->data<double>();
+        const double* yp = yc->data<double>();
+        size_t n = std::min(xc->size(), yc->size());
+
+        for (size_t i = 0; i < n; ++i) {
+            if (xp[i] >= min_x && xp[i] <= max_x && yp[i] >= min_y && yp[i] <= max_y) {
+                selected.push_back(static_cast<int64_t>(i));
+            }
+        }
+    }
+    return selected;
+}
+
 } // namespace plot
 } // namespace openkl

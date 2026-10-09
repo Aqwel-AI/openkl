@@ -2424,6 +2424,10 @@ PYBIND11_MODULE(_openkl, m) {
             return py::bytes(reinterpret_cast<const char*>(b.data()), b.size());
         })
         .def("to_svg", &plot::Figure::to_svg)
+        .def("scatter3d", &plot::Figure::scatter3d, py::arg("x"), py::arg("y"), py::arg("z"), py::arg("s") = 4.0, py::arg("color") = "blue", py::arg("elev") = 30.0, py::arg("azim") = -60.0)
+        .def("surface3d", &plot::Figure::surface3d, py::arg("X"), py::arg("Y"), py::arg("Z"), py::arg("cmap") = "viridis", py::arg("elev") = 30.0, py::arg("azim") = -60.0)
+        .def("hit_test", &plot::Figure::hit_test, py::arg("screen_x"), py::arg("screen_y"), py::arg("max_dist") = 10.0)
+        .def("select_rect", &plot::Figure::select_rect, py::arg("x0"), py::arg("y0"), py::arg("x1"), py::arg("y1"))
         .def("savefig", &plot::Figure::savefig, py::arg("filepath"))
         .def("save_svg", &plot::Figure::save_svg, py::arg("filepath"))
         .def("save_pdf", &plot::Figure::save_pdf, py::arg("filepath"))
