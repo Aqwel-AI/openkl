@@ -42,3 +42,15 @@ paper/openkl_paper.pdf.png
 # Docs and Papers
 docs/
 paper/
+
+# Secrets, Credentials, and Private Configuration
+*secret*.md
+*secrets*.md
+*token*.md
+*tokens*.md
+*credential*.md
+*credentials*.md
+*.env
+.env*
+secrets/
+credentials/

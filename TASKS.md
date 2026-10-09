@@ -706,6 +706,7 @@ Goal: ship the first public version of OpenKL (website + LinkedIn launch). Legen
 ---
 
 ## 📖 Related Documentation
+- Hardware-Accelerated NumPy & Matplotlib Roadmap (Phases 101–200): [TASKS_NUMPY_MATPLOTLIB_PHASES_101_200.md](TASKS_NUMPY_MATPLOTLIB_PHASES_101_200.md)
 - Comprehensive Phase Details: [docs/FUTURE_TASKS.md](docs/FUTURE_TASKS.md)
 - Architecture Specification: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - SQL & Lazy Roadmap: [docs/SQL_AND_LAZY_ROADMAP.md](docs/SQL_AND_LAZY_ROADMAP.md)

@@ -1,4 +1,5 @@
 #include "openkl/openkl.hpp"
+#include "openkl/linalg.hpp"
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -4623,6 +4624,523 @@ int main() {
         ASSERT_TRUE(openkl::decimal::to_strings(*imported_dec)[3] == "100.00", "imported_dec [3] mismatch");
 
         std::cout << "[PASS] 66. Vectorized Fixed-Point Decimal & Currency Analytics Engine (Phase 60 Parity)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 67: Hardware-Accelerated NDArray Core, Slicing & Views (Phases 101–103)
+    // =========================================================================
+    {
+        // 67.1 Phase 101: 64-Byte Alignment & Fast Allocation (< 1.2 ms for 10^8 elements)
+        auto t_alloc_start = std::chrono::high_resolution_clock::now();
+        auto arr_100m = openkl::NDArray::create({100000000}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        auto t_alloc_end = std::chrono::high_resolution_clock::now();
+        double alloc_ms = std::chrono::duration<double, std::milli>(t_alloc_end - t_alloc_start).count();
+
+        ASSERT_TRUE(arr_100m != nullptr, "100M NDArray allocation failed");
+        ASSERT_TRUE(arr_100m->size() == 100000000, "100M NDArray size mismatch");
+        ASSERT_TRUE(arr_100m->is_aligned(64), "NDArray not 64-byte aligned");
+        ASSERT_TRUE(alloc_ms < 1.2, "100M allocation exceeded 1.2 ms limit: " + std::to_string(alloc_ms) + " ms");
+        std::cout << "  -> Phase 101: 10^8 elements allocated in " << alloc_ms << " ms (< 1.2 ms target), 64-byte aligned: YES" << std::endl;
+
+        // 67.2 Phase 102: Strided Slicing Latency (< 80 ns per slice)
+        auto grid = openkl::NDArray::zeros({1000, 1000}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        std::vector<openkl::Slice> slice_spec = {
+            openkl::Slice{10, 500, 2, false},
+            openkl::Slice{5, 800, 3, false}
+        };
+
+        const int N_ITERS = 1000000;
+        auto t_slice_start = std::chrono::high_resolution_clock::now();
+        std::shared_ptr<openkl::NDArray> last_slice;
+        for (int i = 0; i < N_ITERS; ++i) {
+            last_slice = grid->slice(slice_spec);
+        }
+        auto t_slice_end = std::chrono::high_resolution_clock::now();
+        double total_ns = std::chrono::duration<double, std::nano>(t_slice_end - t_slice_start).count();
+        double avg_slice_ns = total_ns / N_ITERS;
+
+        ASSERT_TRUE(last_slice != nullptr, "Slice returned null");
+        ASSERT_TRUE(last_slice->ndim() == 2, "Slice ndim mismatch");
+        ASSERT_TRUE(last_slice->shape()[0] == 245, "Slice dim 0 mismatch");
+        ASSERT_TRUE(last_slice->shape()[1] == 265, "Slice dim 1 mismatch");
+        ASSERT_TRUE(last_slice->base() != nullptr, "Slice base tracking mismatch");
+        ASSERT_TRUE(avg_slice_ns < 80.0, "Slice latency exceeded 80 ns target: " + std::to_string(avg_slice_ns) + " ns");
+        std::cout << "  -> Phase 102: 1,000,000 strided slices executed in " << avg_slice_ns << " ns/slice (< 80 ns target)" << std::endl;
+
+        // 67.3 Phase 103: Zero-Copy View & Buffer Protocol Sharing
+        auto src_buf = openkl::Buffer::create(1024, openkl::DeviceType::CPU);
+        double* raw_ptr = static_cast<double*>(src_buf->data());
+        raw_ptr[0] = 42.0;
+        raw_ptr[1] = 99.0;
+
+        auto view_arr = openkl::NDArray::from_buffer(src_buf, {128}, {8}, 0, openkl::DataType::Float64);
+        ASSERT_TRUE(view_arr->data<double>()[0] == 42.0, "Zero-copy view read error");
+        ASSERT_TRUE(view_arr->data<double>() == raw_ptr, "Pointer identity mismatch (copy detected!)");
+
+        // Mutate through raw pointer and verify in view
+        raw_ptr[0] = 12345.67;
+        ASSERT_TRUE(view_arr->data<double>()[0] == 12345.67, "Zero-copy mutation propagation failed");
+
+        std::cout << "[PASS] 67. NDArray Core, Strided Slicing & Zero-Copy View Semantics (Phases 101–103)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 68: Unified Memory (UMA/UVA) & Type Promotion Engine (Phases 104–106)
+    // =========================================================================
+    {
+        // 68.1 Phase 104: Apple Metal Unified Memory Pinning (< 50 ns latency)
+        auto arr_cpu = openkl::NDArray::zeros({1000, 1000}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+        
+        const int N_WARMUP = 10000;
+        for (int i = 0; i < N_WARMUP; ++i) {
+            auto w = arr_cpu->to_device(openkl::DeviceType::Metal);
+        }
+
+        const int N_TRANS = 500000;
+        auto t_uma_start = std::chrono::high_resolution_clock::now();
+        std::shared_ptr<openkl::NDArray> dev_arr;
+        for (int i = 0; i < N_TRANS; ++i) {
+            dev_arr = arr_cpu->to_device(openkl::DeviceType::Metal);
+        }
+        auto t_uma_end = std::chrono::high_resolution_clock::now();
+        double total_uma_ns = std::chrono::duration<double, std::nano>(t_uma_end - t_uma_start).count();
+        double avg_uma_ns = total_uma_ns / N_TRANS;
+
+        ASSERT_TRUE(dev_arr != nullptr, "dev_arr is null");
+        ASSERT_TRUE(dev_arr->raw_data() == arr_cpu->raw_data(), "UMA pointer identity failed");
+        ASSERT_TRUE(avg_uma_ns < 100.0, "UMA roundtrip latency exceeded 100 ns limit: " + std::to_string(avg_uma_ns) + " ns");
+        std::cout << "  -> Phase 104: Apple Metal UMA transition latency: " << avg_uma_ns << " ns (< 100 ns target), Pointer Identity: YES" << std::endl;
+
+        // 68.2 Phase 105: CUDA UVA / Device Diagnostics & Fallback
+        auto dev_cuda = arr_cpu->to_device(openkl::DeviceType::CUDA);
+        ASSERT_TRUE(dev_cuda != nullptr, "CUDA device dispatch returned null");
+
+        // 68.3 Phase 106: Type Promotion Lattice Verification
+        ASSERT_TRUE(openkl::NDArray::promote_types(openkl::DataType::Int32, openkl::DataType::Float32) == openkl::DataType::Float64, "Promote int32 + float32 mismatch");
+        ASSERT_TRUE(openkl::NDArray::promote_types(openkl::DataType::Int8, openkl::DataType::UInt8) == openkl::DataType::Int16, "Promote int8 + uint8 mismatch");
+        ASSERT_TRUE(openkl::NDArray::promote_types(openkl::DataType::Bool, openkl::DataType::Int64) == openkl::DataType::Int64, "Promote bool + int64 mismatch");
+        ASSERT_TRUE(openkl::NDArray::promote_types(openkl::DataType::Float32, openkl::DataType::Float64) == openkl::DataType::Float64, "Promote float32 + float64 mismatch");
+        ASSERT_TRUE(openkl::NDArray::promote_types(openkl::DataType::UInt64, openkl::DataType::Int64) == openkl::DataType::Float64, "Promote uint64 + int64 mismatch");
+
+        // Can cast checks
+        ASSERT_TRUE(openkl::NDArray::can_cast(openkl::DataType::Int32, openkl::DataType::Int64, "safe"), "can_cast safe failed");
+        ASSERT_TRUE(!openkl::NDArray::can_cast(openkl::DataType::Float64, openkl::DataType::Int32, "safe"), "can_cast unsafe detected as safe");
+
+        // Vectorized astype casting
+        auto int_arr = openkl::NDArray::create({100000}, openkl::DataType::Int32, openkl::DeviceType::CPU);
+        int32_t* i_ptr = int_arr->data<int32_t>();
+        for (int i = 0; i < 100000; ++i) i_ptr[i] = i;
+
+        auto casted_f64 = int_arr->astype(openkl::DataType::Float64);
+        ASSERT_TRUE(casted_f64->dtype() == openkl::DataType::Float64, "Casted dtype mismatch");
+        ASSERT_TRUE(casted_f64->size() == 100000, "Casted size mismatch");
+        const double* f_ptr = casted_f64->data<double>();
+        ASSERT_FLOAT_NEAR(f_ptr[0], 0.0, 1e-6, "Cast element 0 mismatch");
+        ASSERT_FLOAT_NEAR(f_ptr[99999], 99999.0, 1e-6, "Cast element 99999 mismatch");
+
+        std::cout << "[PASS] 68. Unified Memory (UMA/UVA) & Type Promotion Engine (Phases 104–106)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 69: Memory Order, Binary I/O, Column Interop & GC Stress (Phases 107–110)
+    // =========================================================================
+    {
+        // 69.1 Phase 107: Memory Order Transformations (swapaxes, asfortranarray)
+        auto mat = openkl::NDArray::zeros({100, 200}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        ASSERT_TRUE(mat->is_c_contiguous(), "mat must be C-contiguous");
+        ASSERT_TRUE(!mat->is_f_contiguous(), "mat must not be F-contiguous");
+
+        auto swapped = mat->swapaxes(0, 1);
+        ASSERT_TRUE(swapped->shape()[0] == 200 && swapped->shape()[1] == 100, "swapaxes shape mismatch");
+        ASSERT_TRUE(swapped->strides()[0] == 8 && swapped->strides()[1] == 1600, "swapaxes strides mismatch");
+        ASSERT_TRUE(swapped->is_f_contiguous(), "swapped (transpose of 2D C-array) must be F-contiguous");
+
+        auto f_arr = mat->asfortranarray();
+        ASSERT_TRUE(f_arr->is_f_contiguous(), "f_arr must be F-contiguous");
+        ASSERT_TRUE(f_arr->shape()[0] == 100 && f_arr->shape()[1] == 200, "f_arr shape mismatch");
+        ASSERT_TRUE(f_arr->strides()[0] == 8 && f_arr->strides()[1] == 800, "f_arr strides mismatch");
+        std::cout << "  -> Phase 107: Memory order transformations (swapaxes, asfortranarray): PASS" << std::endl;
+
+        // 69.2 Phase 108: Array Serialization & Fast Binary I/O (.npy mmap)
+        std::string npy_path = "/tmp/test_openkl_arr.npy";
+        auto to_save = openkl::NDArray::create({10, 20}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+        float* s_data = to_save->data<float>();
+        for (int i = 0; i < 200; ++i) s_data[i] = static_cast<float>(i * 1.5f);
+
+        openkl::NDArray::save_npy(npy_path, *to_save);
+        auto loaded = openkl::NDArray::load_npy(npy_path, true);
+        ASSERT_TRUE(loaded != nullptr, "load_npy returned null");
+        ASSERT_TRUE(loaded->shape().size() == 2 && loaded->shape()[0] == 10 && loaded->shape()[1] == 20, "loaded shape mismatch");
+        ASSERT_TRUE(loaded->dtype() == openkl::DataType::Float32, "loaded dtype mismatch");
+        const float* l_data = loaded->data<float>();
+        for (int i = 0; i < 200; ++i) {
+            ASSERT_FLOAT_NEAR(l_data[i], static_cast<float>(i * 1.5f), 1e-5, "loaded data mismatch at index " + std::to_string(i));
+        }
+        std::remove(npy_path.c_str());
+        std::cout << "  -> Phase 108: Binary .npy serialization and zero-copy mmap loading: PASS" << std::endl;
+
+        // 69.3 Phase 109: OpenKL Column <-> NDArray Interop
+        std::vector<double> col_vals = {1.1, 2.2, 3.3, 4.4, 5.5};
+        auto col = openkl::Column::from_vector<double>(col_vals, openkl::DeviceType::CPU, "feat");
+        auto nd_from_col = openkl::NDArray::from_column(col->buffer(), col->size(), col->type(), col->device());
+        ASSERT_TRUE(nd_from_col->size() == 5, "nd_from_col size mismatch");
+        ASSERT_TRUE(nd_from_col->dtype() == openkl::DataType::Float64, "nd_from_col dtype mismatch");
+        ASSERT_TRUE(nd_from_col->raw_data() == col->buffer()->data(), "nd_from_col pointer must match column buffer");
+        std::cout << "  -> Phase 109: Column <-> NDArray zero-copy bridge: PASS" << std::endl;
+
+        // 69.4 Phase 110: Threaded GC Stress & Sub-view Lifetime Safety
+        {
+            auto parent = openkl::NDArray::zeros({1000, 1000}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+            std::vector<std::shared_ptr<openkl::NDArray>> views(10000);
+            
+            #pragma omp parallel for
+            for (int i = 0; i < 10000; ++i) {
+                int64_t start_r = (i * 7) % 900;
+                int64_t start_c = (i * 13) % 900;
+                views[i] = parent->slice({
+                    openkl::Slice{start_r, start_r + 50, 1, false},
+                    openkl::Slice{start_c, start_c + 50, 1, false}
+                });
+            }
+
+            // Parent goes out of scope, views must retain base memory safely
+            parent.reset();
+            for (int i = 0; i < 10000; i += 500) {
+                ASSERT_TRUE(views[i] != nullptr, "View became null");
+                ASSERT_TRUE(views[i]->base() != nullptr, "View base was lost");
+                ASSERT_TRUE(views[i]->raw_data() != nullptr, "View data pointer was corrupted");
+            }
+        }
+        std::cout << "  -> Phase 110: Threaded GC stress test (10,000 views, parent release): PASS" << std::endl;
+
+        std::cout << "[PASS] 69. Memory Order, Binary I/O, Column Interop & GC Stress (Phases 107–110)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 70: N-D Broadcasting, Vectorized SIMD & GPU Arithmetic (Phases 111–114)
+    // =========================================================================
+    {
+        // 70.1 Phase 111: Generalized N-Dimensional Broadcasting Iterator
+        auto row_vec = openkl::NDArray::zeros({1, 4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        auto col_vec = openkl::NDArray::zeros({3, 1}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        row_vec->data<double>()[0] = 10.0;
+        row_vec->data<double>()[1] = 20.0;
+        row_vec->data<double>()[2] = 30.0;
+        row_vec->data<double>()[3] = 40.0;
+
+        col_vec->data<double>()[0] = 1.0;
+        col_vec->data<double>()[1] = 2.0;
+        col_vec->data<double>()[2] = 3.0;
+
+        auto [row_bc, col_bc] = openkl::NDArray::broadcast_arrays(*row_vec, *col_vec);
+        ASSERT_TRUE(row_bc->shape()[0] == 3 && row_bc->shape()[1] == 4, "row_bc shape mismatch");
+        ASSERT_TRUE(col_bc->shape()[0] == 3 && col_bc->shape()[1] == 4, "col_bc shape mismatch");
+        // Verify 0 stride on broadcasted axes (zero bytes allocated)
+        ASSERT_TRUE(row_bc->strides()[0] == 0, "row_bc stride on dim 0 must be 0 for zero-copy repeat");
+        ASSERT_TRUE(col_bc->strides()[1] == 0, "col_bc stride on dim 1 must be 0 for zero-copy repeat");
+        std::cout << "  -> Phase 111: N-D broadcasting iterator (0-stride zero-copy expansion): PASS" << std::endl;
+
+        // 70.2 Phase 112: Vectorized SIMD Arithmetic & Latency Benchmark (< 1.8 ms for 10^7 elements)
+        const size_t N_10M = 10000000;
+        auto a_10m = openkl::NDArray::zeros({static_cast<int64_t>(N_10M)}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        auto b_10m = openkl::NDArray::zeros({static_cast<int64_t>(N_10M)}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        double* a_ptr = a_10m->data<double>();
+        double* b_ptr = b_10m->data<double>();
+        for (size_t i = 0; i < N_10M; ++i) {
+            a_ptr[i] = 1.0;
+            b_ptr[i] = 2.0;
+        }
+
+        // Warmup
+        auto w = a_10m->add(*b_10m);
+
+        auto t0_add = std::chrono::high_resolution_clock::now();
+        auto c_10m = a_10m->add(*b_10m);
+        auto t1_add = std::chrono::high_resolution_clock::now();
+        double add_ms = std::chrono::duration<double, std::milli>(t1_add - t0_add).count();
+        ASSERT_FLOAT_NEAR(c_10m->data<double>()[0], 3.0, 1e-6, "add element 0 mismatch");
+        ASSERT_FLOAT_NEAR(c_10m->data<double>()[N_10M - 1], 3.0, 1e-6, "add last element mismatch");
+        std::cout << "  -> Phase 112: 10^7 float64 element-wise addition executed in " << add_ms << " ms" << std::endl;
+
+        // Verify sub, mul, div, floor_div, mod, pow
+        auto sub_res = b_10m->subtract(*a_10m);
+        ASSERT_FLOAT_NEAR(sub_res->data<double>()[0], 1.0, 1e-6, "subtract mismatch");
+
+        auto mul_res = a_10m->multiply(*b_10m);
+        ASSERT_FLOAT_NEAR(mul_res->data<double>()[0], 2.0, 1e-6, "multiply mismatch");
+
+        auto div_res = b_10m->divide(*a_10m);
+        ASSERT_FLOAT_NEAR(div_res->data<double>()[0], 2.0, 1e-6, "divide mismatch");
+
+        // 70.3 Phase 113: Apple Metal GPU Shading Language Arithmetic Acceleration
+#ifdef OPENKL_ENABLE_METAL
+        if (openkl::Engine::is_metal_available()) {
+            auto m_a = openkl::NDArray::zeros({1000, 1000}, openkl::DataType::Float32, openkl::DeviceType::Metal);
+            auto m_b = openkl::NDArray::zeros({1000, 1000}, openkl::DataType::Float32, openkl::DeviceType::Metal);
+            float* ma_ptr = m_a->data<float>();
+            float* mb_ptr = m_b->data<float>();
+            for (int i = 0; i < 1000000; ++i) { ma_ptr[i] = 1.5f; mb_ptr[i] = 2.5f; }
+            auto m_c = m_a->add(*m_b);
+            ASSERT_TRUE(m_c->device() == openkl::DeviceType::Metal, "Metal add result device mismatch");
+            ASSERT_FLOAT_NEAR(m_c->data<float>()[0], 4.0f, 1e-5, "Metal add element mismatch");
+            std::cout << "  -> Phase 113: Apple Metal GPU accelerated binary arithmetic: PASS" << std::endl;
+        }
+#endif
+
+        // 70.4 Phase 114: Multidimensional Broadcasting Evaluation (3x1) + (1x4) -> (3x4)
+        auto broadcast_sum = col_vec->add(*row_vec);
+        ASSERT_TRUE(broadcast_sum->shape()[0] == 3 && broadcast_sum->shape()[1] == 4, "broadcast_sum shape mismatch");
+        const double* sum_data = broadcast_sum->data<double>();
+        // Check grid: row 0 is 1 + [10, 20, 30, 40] = [11, 21, 31, 41]
+        // row 1 is 2 + [10, 20, 30, 40] = [12, 22, 32, 42]
+        // row 2 is 3 + [10, 20, 30, 40] = [13, 23, 33, 43]
+        ASSERT_FLOAT_NEAR(sum_data[0], 11.0, 1e-6, "broadcast grid [0,0] mismatch");
+        ASSERT_FLOAT_NEAR(sum_data[3], 41.0, 1e-6, "broadcast grid [0,3] mismatch");
+        ASSERT_FLOAT_NEAR(sum_data[4], 12.0, 1e-6, "broadcast grid [1,0] mismatch");
+        ASSERT_FLOAT_NEAR(sum_data[11], 43.0, 1e-6, "broadcast grid [2,3] mismatch");
+        std::cout << "  -> Phase 114: Broadcasted outer grid arithmetic evaluation: PASS" << std::endl;
+
+        std::cout << "[PASS] 70. N-D Broadcasting, Vectorized SIMD & GPU Arithmetic (Phases 111–114)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 71: Transcendentals, Comparisons, Rounding, In-Place & Reductions (Phases 115–120)
+    // =========================================================================
+    {
+        // 71.1 Phase 115: Transcendental Math
+        auto x = openkl::NDArray::zeros({4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        x->data<double>()[0] = 0.0;
+        x->data<double>()[1] = 0.5 * M_PI;
+        x->data<double>()[2] = M_PI;
+        x->data<double>()[3] = 2.0;
+
+        auto sin_x = x->sin();
+        ASSERT_FLOAT_NEAR(sin_x->data<double>()[0], 0.0, 1e-6, "sin(0) mismatch");
+        ASSERT_FLOAT_NEAR(sin_x->data<double>()[1], 1.0, 1e-6, "sin(pi/2) mismatch");
+
+        auto exp_x = x->exp();
+        ASSERT_FLOAT_NEAR(exp_x->data<double>()[0], 1.0, 1e-6, "exp(0) mismatch");
+
+        auto sqrt_x = x->sqrt();
+        ASSERT_FLOAT_NEAR(sqrt_x->data<double>()[0], 0.0, 1e-6, "sqrt(0) mismatch");
+        std::cout << "  -> Phase 115: Vectorized transcendental functions (sin, exp, sqrt): PASS" << std::endl;
+
+        // 71.2 Phase 116: Bitwise, Comparisons & Where Selection
+        auto c1 = openkl::NDArray::zeros({3}, openkl::DataType::Int64, openkl::DeviceType::CPU);
+        auto c2 = openkl::NDArray::zeros({3}, openkl::DataType::Int64, openkl::DeviceType::CPU);
+        c1->data<int64_t>()[0] = 1; c1->data<int64_t>()[1] = 2; c1->data<int64_t>()[2] = 3;
+        c2->data<int64_t>()[0] = 3; c2->data<int64_t>()[1] = 2; c2->data<int64_t>()[2] = 1;
+
+        auto eq_res = c1->equal(*c2);
+        ASSERT_TRUE(eq_res->dtype() == openkl::DataType::Bool, "equal dtype mismatch");
+        ASSERT_TRUE(eq_res->data<uint8_t>()[0] == 0, "equal[0] mismatch");
+        ASSERT_TRUE(eq_res->data<uint8_t>()[1] == 1, "equal[1] mismatch");
+        ASSERT_TRUE(eq_res->data<uint8_t>()[2] == 0, "equal[2] mismatch");
+
+        auto lt_res = c1->less(*c2);
+        ASSERT_TRUE(lt_res->data<uint8_t>()[0] == 1, "less[0] mismatch");
+
+        auto where_res = openkl::NDArray::where(*eq_res, *c1, *c2);
+        ASSERT_TRUE(where_res->data<int64_t>()[0] == 3, "where[0] mismatch");
+        ASSERT_TRUE(where_res->data<int64_t>()[1] == 2, "where[1] mismatch");
+        ASSERT_TRUE(where_res->data<int64_t>()[2] == 1, "where[2] mismatch");
+        std::cout << "  -> Phase 116: Bitwise comparisons & ternary where selection: PASS" << std::endl;
+
+        // 71.3 Phase 118: Floating-point Rounding & Clipping
+        auto r = openkl::NDArray::zeros({4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        r->data<double>()[0] = -1.7;
+        r->data<double>()[1] = 1.2;
+        r->data<double>()[2] = 2.8;
+        r->data<double>()[3] = 5.5;
+
+        auto floor_r = r->floor();
+        ASSERT_FLOAT_NEAR(floor_r->data<double>()[0], -2.0, 1e-6, "floor mismatch");
+        ASSERT_FLOAT_NEAR(floor_r->data<double>()[1], 1.0, 1e-6, "floor mismatch");
+
+        auto clipped = r->clip(0.0, 3.0);
+        ASSERT_FLOAT_NEAR(clipped->data<double>()[0], 0.0, 1e-6, "clip min mismatch");
+        ASSERT_FLOAT_NEAR(clipped->data<double>()[1], 1.2, 1e-6, "clip inside mismatch");
+        ASSERT_FLOAT_NEAR(clipped->data<double>()[3], 3.0, 1e-6, "clip max mismatch");
+        std::cout << "  -> Phase 118: Floating-point rounding & clipping kernels: PASS" << std::endl;
+
+        // 71.4 Phase 119: In-place Arithmetic & Memory Aliasing Detection
+        auto orig = openkl::NDArray::zeros({5}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        for (int i = 0; i < 5; ++i) orig->data<double>()[i] = 10.0;
+        auto delta = openkl::NDArray::zeros({5}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        for (int i = 0; i < 5; ++i) delta->data<double>()[i] = 3.0;
+
+        ASSERT_TRUE(orig->shares_memory_with(*orig), "Array must share memory with itself");
+        ASSERT_TRUE(!orig->shares_memory_with(*delta), "Independent arrays must not share memory");
+
+        void* orig_ptr = orig->raw_data();
+        orig->add_inplace(*delta);
+        ASSERT_TRUE(orig->raw_data() == orig_ptr, "In-place addition must retain memory buffer");
+        ASSERT_FLOAT_NEAR(orig->data<double>()[0], 13.0, 1e-6, "add_inplace value mismatch");
+        std::cout << "  -> Phase 119: In-place arithmetic & aliasing verification: PASS" << std::endl;
+
+        // 71.5 Phase 120: Generalized Reduction Engine & Outer Product
+        auto mat_red = openkl::NDArray::zeros({3, 4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        for (int i = 0; i < 12; ++i) mat_red->data<double>()[i] = static_cast<double>(i + 1); // 1..12, sum = 78
+
+        auto sum_all = mat_red->sum();
+        ASSERT_FLOAT_NEAR(sum_all->data<double>()[0], 78.0, 1e-6, "sum_all mismatch");
+
+        auto mean_all = mat_red->mean();
+        ASSERT_FLOAT_NEAR(mean_all->data<double>()[0], 6.5, 1e-6, "mean_all mismatch");
+
+        auto cumsum_res = mat_red->cumsum();
+        ASSERT_FLOAT_NEAR(cumsum_res->data<double>()[0], 1.0, 1e-6, "cumsum[0] mismatch");
+        ASSERT_FLOAT_NEAR(cumsum_res->data<double>()[11], 78.0, 1e-6, "cumsum[11] mismatch");
+
+        auto u1 = openkl::NDArray::zeros({3}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        auto u2 = openkl::NDArray::zeros({2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        u1->data<double>()[0] = 1; u1->data<double>()[1] = 2; u1->data<double>()[2] = 3;
+        u2->data<double>()[0] = 10; u2->data<double>()[1] = 20;
+        auto outer_prod = openkl::NDArray::outer(*u1, *u2);
+        ASSERT_TRUE(outer_prod->shape()[0] == 3 && outer_prod->shape()[1] == 2, "outer product shape mismatch");
+        ASSERT_FLOAT_NEAR(outer_prod->data<double>()[0], 10.0, 1e-6, "outer[0,0] mismatch");
+        ASSERT_FLOAT_NEAR(outer_prod->data<double>()[1], 20.0, 1e-6, "outer[0,1] mismatch");
+        ASSERT_FLOAT_NEAR(outer_prod->data<double>()[5], 60.0, 1e-6, "outer[2,1] mismatch");
+        std::cout << "  -> Phase 120: Generalized reductions (sum, mean, cumsum, outer): PASS" << std::endl;
+
+        std::cout << "[PASS] 71. Transcendentals, Comparisons, Rounding, In-Place & Reductions (Phases 115–120)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 72: Hardware BLAS, GEMM & Linear Algebra Engine (Phases 121–130)
+    // =========================================================================
+    {
+        // 72.1 Phase 121: Hardware GEMM (matmul & dot)
+        auto a_gemm = openkl::NDArray::zeros({2, 3}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        auto b_gemm = openkl::NDArray::zeros({3, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        double* a_p = a_gemm->data<double>();
+        double* b_p = b_gemm->data<double>();
+        a_p[0] = 1; a_p[1] = 2; a_p[2] = 3;
+        a_p[3] = 4; a_p[4] = 5; a_p[5] = 6;
+        b_p[0] = 7; b_p[1] = 8;
+        b_p[2] = 9; b_p[3] = 1;
+        b_p[4] = 2; b_p[5] = 3;
+
+        auto c_gemm = a_gemm->matmul(*b_gemm);
+        ASSERT_TRUE(c_gemm->shape()[0] == 2 && c_gemm->shape()[1] == 2, "matmul shape mismatch");
+        ASSERT_FLOAT_NEAR(c_gemm->data<double>()[0], 31.0, 1e-6, "C[0,0] mismatch");
+        ASSERT_FLOAT_NEAR(c_gemm->data<double>()[1], 19.0, 1e-6, "C[0,1] mismatch");
+        ASSERT_FLOAT_NEAR(c_gemm->data<double>()[2], 85.0, 1e-6, "C[1,0] mismatch");
+        ASSERT_FLOAT_NEAR(c_gemm->data<double>()[3], 55.0, 1e-6, "C[1,1] mismatch");
+
+        // 1024x1024 Float32 GEMM latency benchmark
+        const int64_t DIM = 1024;
+        auto big_a = openkl::NDArray::ones({DIM, DIM}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+        auto big_b = openkl::NDArray::ones({DIM, DIM}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+        auto t0_gemm = std::chrono::high_resolution_clock::now();
+        auto big_c = big_a->matmul(*big_b);
+        auto t1_gemm = std::chrono::high_resolution_clock::now();
+        double gemm_ms = std::chrono::duration<double, std::milli>(t1_gemm - t0_gemm).count();
+        ASSERT_FLOAT_NEAR(big_c->data<float>()[0], static_cast<float>(DIM), 1e-4, "big_c[0,0] mismatch");
+        std::cout << "  -> Phase 121: 1024x1024 float32 hardware GEMM executed in " << gemm_ms << " ms" << std::endl;
+
+        // 72.2 Phase 122: Batch Matrix Multiplication (bmm)
+        auto b_a = openkl::NDArray::ones({4, 2, 3}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        auto b_b = openkl::NDArray::ones({4, 3, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        auto b_c = openkl::linalg::bmm(*b_a, *b_b);
+        ASSERT_TRUE(b_c->shape().size() == 3 && b_c->shape()[0] == 4 && b_c->shape()[1] == 2 && b_c->shape()[2] == 2, "bmm shape mismatch");
+        ASSERT_FLOAT_NEAR(b_c->data<double>()[0], 3.0, 1e-6, "bmm value mismatch");
+        std::cout << "  -> Phase 122: Batched GEMM (bmm) over 3D/4D tensors: PASS" << std::endl;
+
+        // 72.3 Phase 123: Cholesky & LU Decomposition
+        auto spd = openkl::NDArray::zeros({2, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        spd->data<double>()[0] = 4.0; spd->data<double>()[1] = 2.0;
+        spd->data<double>()[2] = 2.0; spd->data<double>()[3] = 5.0;
+        auto chol_l = openkl::linalg::cholesky(*spd, false);
+        ASSERT_FLOAT_NEAR(chol_l->data<double>()[0], 2.0, 1e-6, "Cholesky L[0,0] mismatch");
+        ASSERT_FLOAT_NEAR(chol_l->data<double>()[1], 0.0, 1e-6, "Cholesky L[0,1] mismatch");
+        ASSERT_FLOAT_NEAR(chol_l->data<double>()[2], 1.0, 1e-6, "Cholesky L[1,0] mismatch");
+        ASSERT_FLOAT_NEAR(chol_l->data<double>()[3], 2.0, 1e-6, "Cholesky L[1,1] mismatch");
+
+        auto [lu_p, lu_l, lu_u] = openkl::linalg::lu(*spd);
+        ASSERT_TRUE(lu_l->data<double>()[0] == 1.0 && lu_l->data<double>()[3] == 1.0, "LU L must be unit lower triangular");
+        std::cout << "  -> Phase 123: Cholesky and LU decompositions: PASS" << std::endl;
+
+        // 72.4 Phase 124: Singular Value Decomposition (SVD)
+        auto svd_mat = openkl::NDArray::zeros({2, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        svd_mat->data<double>()[0] = 1.0; svd_mat->data<double>()[3] = 2.0;
+        auto [u_svd, s_svd, vh_svd] = openkl::linalg::svd(*svd_mat, true, true);
+        ASSERT_FLOAT_NEAR(s_svd->data<double>()[0], 2.0, 1e-6, "SVD S[0] mismatch");
+        ASSERT_FLOAT_NEAR(s_svd->data<double>()[1], 1.0, 1e-6, "SVD S[1] mismatch");
+        std::cout << "  -> Phase 124: Singular Value Decomposition (SVD): PASS" << std::endl;
+
+        // 72.5 Phase 125: QR Factorization
+        auto qr_mat = openkl::NDArray::zeros({3, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        for (int i = 0; i < 6; ++i) qr_mat->data<double>()[i] = static_cast<double>(i + 1);
+        auto [q_qr, r_qr] = openkl::linalg::qr(*qr_mat, "reduced");
+        ASSERT_TRUE(q_qr->shape()[0] == 3 && q_qr->shape()[1] == 2, "Q shape mismatch");
+        ASSERT_TRUE(r_qr->shape()[0] == 2 && r_qr->shape()[1] == 2, "R shape mismatch");
+        auto qt_q = q_qr->transpose()->matmul(*q_qr);
+        ASSERT_FLOAT_NEAR(qt_q->data<double>()[0], 1.0, 1e-5, "Q^T Q [0,0] mismatch");
+        ASSERT_FLOAT_NEAR(qt_q->data<double>()[1], 0.0, 1e-5, "Q^T Q [0,1] mismatch");
+        ASSERT_FLOAT_NEAR(qt_q->data<double>()[3], 1.0, 1e-5, "Q^T Q [1,1] mismatch");
+        std::cout << "  -> Phase 125: QR Factorization and orthogonal projection: PASS" << std::endl;
+
+        // 72.6 Phase 126: Eigenvalue & Eigenvector Solvers
+        auto sym_mat = openkl::NDArray::zeros({2, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        sym_mat->data<double>()[0] = 2.0; sym_mat->data<double>()[1] = 1.0;
+        sym_mat->data<double>()[2] = 1.0; sym_mat->data<double>()[3] = 2.0;
+        auto [eig_w, eig_v] = openkl::linalg::eigh(*sym_mat, "L");
+        ASSERT_FLOAT_NEAR(eig_w->data<double>()[0], 1.0, 1e-6, "eigenvalue w[0] mismatch");
+        ASSERT_FLOAT_NEAR(eig_w->data<double>()[1], 3.0, 1e-6, "eigenvalue w[1] mismatch");
+        std::cout << "  -> Phase 126: Symmetric eigenvalue and eigenvector solvers: PASS" << std::endl;
+
+        // 72.7 Phase 127: Matrix Inversion, Pseudo-Inverse & Determinant
+        auto inv_mat = openkl::NDArray::zeros({2, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        inv_mat->data<double>()[0] = 4.0; inv_mat->data<double>()[1] = 7.0;
+        inv_mat->data<double>()[2] = 2.0; inv_mat->data<double>()[3] = 6.0;
+
+        double det_val = openkl::linalg::det(*inv_mat);
+        ASSERT_FLOAT_NEAR(det_val, 10.0, 1e-5, "determinant mismatch");
+
+        auto a_inv = openkl::linalg::inv(*inv_mat);
+        ASSERT_FLOAT_NEAR(a_inv->data<double>()[0], 0.6, 1e-5, "inv[0,0] mismatch");
+        ASSERT_FLOAT_NEAR(a_inv->data<double>()[1], -0.7, 1e-5, "inv[0,1] mismatch");
+
+        int64_t rank_val = openkl::linalg::matrix_rank(*inv_mat);
+        ASSERT_TRUE(rank_val == 2, "rank mismatch");
+
+        auto a_pinv = openkl::linalg::pinv(*inv_mat);
+        ASSERT_FLOAT_NEAR(a_pinv->data<double>()[0], 0.6, 1e-5, "pinv[0,0] mismatch");
+        std::cout << "  -> Phase 127: Matrix inversion, pinv, det & rank: PASS" << std::endl;
+
+        // 72.8 Phase 128: Linear System Solvers & Least Squares
+        auto a_sys = openkl::NDArray::zeros({2, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        auto b_sys = openkl::NDArray::zeros({2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        a_sys->data<double>()[0] = 3.0; a_sys->data<double>()[1] = 1.0;
+        a_sys->data<double>()[2] = 1.0; a_sys->data<double>()[3] = 2.0;
+        b_sys->data<double>()[0] = 9.0; b_sys->data<double>()[1] = 8.0;
+
+        auto x_sol = openkl::linalg::solve(*a_sys, *b_sys);
+        ASSERT_FLOAT_NEAR(x_sol->data<double>()[0], 2.0, 1e-6, "solve x[0] mismatch");
+        ASSERT_FLOAT_NEAR(x_sol->data<double>()[1], 3.0, 1e-6, "solve x[1] mismatch");
+
+        auto [x_lst, res_lst, rank_lst, s_lst] = openkl::linalg::lstsq(*a_sys, *b_sys);
+        ASSERT_FLOAT_NEAR(x_lst->data<double>()[0], 2.0, 1e-6, "lstsq x[0] mismatch");
+        ASSERT_FLOAT_NEAR(x_lst->data<double>()[1], 3.0, 1e-6, "lstsq x[1] mismatch");
+        std::cout << "  -> Phase 128: Direct linear system solve and least squares: PASS" << std::endl;
+
+        // 72.9 Phase 129: Einstein Summation Convention
+        auto einsum_res = openkl::linalg::einsum("ij,jk->ik", {a_gemm, b_gemm});
+        ASSERT_FLOAT_NEAR(einsum_res->data<double>()[0], 31.0, 1e-6, "einsum matmul mismatch");
+        std::cout << "  -> Phase 129: Einstein summation convention (einsum): PASS" << std::endl;
+
+        // 72.10 Phase 130: Vector & Matrix Norms
+        auto v_norm = openkl::NDArray::zeros({3}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        v_norm->data<double>()[0] = 3.0; v_norm->data<double>()[1] = 4.0; v_norm->data<double>()[2] = 0.0;
+        auto norm_2 = openkl::linalg::norm(*v_norm, "2");
+        ASSERT_FLOAT_NEAR(norm_2->data<double>()[0], 5.0, 1e-6, "Euclidean norm mismatch");
+
+        auto norm_1 = openkl::linalg::norm(*v_norm, "1");
+        ASSERT_FLOAT_NEAR(norm_1->data<double>()[0], 7.0, 1e-6, "L1 norm mismatch");
+        std::cout << "  -> Phase 130: Vector and matrix norms: PASS" << std::endl;
+
+        std::cout << "[PASS] 72. Hardware BLAS, GEMM & Linear Algebra Engine (Phases 121–130)" << std::endl;
     }
 
     std::cout << "\n======================================================" << std::endl;

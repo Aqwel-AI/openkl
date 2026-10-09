@@ -236,6 +236,15 @@ class Series:
         raise TypeError(f"Cannot convert {type(arrow_array)} to Series")
 
     @property
+    def values(self):
+        """
+        Phase 109: OpenKL Column <-> NDArray Interop.
+        Returns a zero-copy OpenKL NDArray view over this Series' underlying column memory.
+        """
+        from .ndarray import NDArray
+        return NDArray.from_column(self._col)
+
+    @property
     def name(self):
         return self._col.name()
 

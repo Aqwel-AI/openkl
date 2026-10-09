@@ -9,9 +9,15 @@ namespace openkl {
 enum class DataType {
     Float32,
     Float64,
+    Float16,
+    Int8,
+    Int16,
     Int32,
     Int64,
     UInt8,
+    UInt16,
+    UInt32,
+    UInt64,
     Bool,
     String,
     Categorical,
@@ -31,9 +37,15 @@ inline size_t data_type_size(DataType type) {
     switch (type) {
         case DataType::Float32:     return sizeof(float);
         case DataType::Float64:     return sizeof(double);
+        case DataType::Float16:     return 2;
+        case DataType::Int8:        return sizeof(int8_t);
+        case DataType::Int16:       return sizeof(int16_t);
         case DataType::Int32:       return sizeof(int32_t);
         case DataType::Int64:       return sizeof(int64_t);
         case DataType::UInt8:       return sizeof(uint8_t);
+        case DataType::UInt16:      return sizeof(uint16_t);
+        case DataType::UInt32:      return sizeof(uint32_t);
+        case DataType::UInt64:      return sizeof(uint64_t);
         case DataType::Bool:        return sizeof(bool);
         case DataType::String:      return sizeof(int32_t); // offset index size
         case DataType::Categorical: return sizeof(int32_t); // category code size
@@ -48,9 +60,15 @@ inline std::string data_type_name(DataType type) {
     switch (type) {
         case DataType::Float32:     return "float32";
         case DataType::Float64:     return "float64";
+        case DataType::Float16:     return "float16";
+        case DataType::Int8:        return "int8";
+        case DataType::Int16:       return "int16";
         case DataType::Int32:       return "int32";
         case DataType::Int64:       return "int64";
         case DataType::UInt8:       return "uint8";
+        case DataType::UInt16:      return "uint16";
+        case DataType::UInt32:      return "uint32";
+        case DataType::UInt64:      return "uint64";
         case DataType::Bool:        return "bool";
         case DataType::String:      return "string";
         case DataType::Categorical: return "categorical";

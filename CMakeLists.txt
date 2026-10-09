@@ -106,16 +106,23 @@ set(OPENKL_CORE_SOURCES
     src/core/multiindex.cpp
     src/core/c_data.cpp
     src/core/decimal.cpp
+    src/core/ndarray.cpp
+    src/core/linalg.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
+if(APPLE)
+    find_library(ACCELERATE_FRAMEWORK Accelerate REQUIRED)
+endif()
+
 if(OPENKL_ENABLE_METAL)
     list(APPEND OPENKL_CORE_SOURCES src/metal/metal_engine.mm)
     find_library(METAL_FRAMEWORK Metal REQUIRED)
     find_library(FOUNDATION_FRAMEWORK Foundation REQUIRED)
+    find_library(MPS_FRAMEWORK MetalPerformanceShaders QUIET)
 endif()
 
 if(OPENKL_ENABLE_CUDA)
@@ -125,9 +132,17 @@ endif()
 add_library(openkl_core STATIC ${OPENKL_CORE_SOURCES})
 target_include_directories(openkl_core PUBLIC ${OPENKL_INCLUDE_DIRS})
 
+if(APPLE)
+    target_link_libraries(openkl_core PUBLIC ${ACCELERATE_FRAMEWORK})
+endif()
+
 if(OPENKL_ENABLE_METAL)
     target_compile_definitions(openkl_core PUBLIC OPENKL_ENABLE_METAL)
     target_link_libraries(openkl_core PUBLIC ${METAL_FRAMEWORK} ${FOUNDATION_FRAMEWORK})
+    if(MPS_FRAMEWORK)
+        target_link_libraries(openkl_core PUBLIC ${MPS_FRAMEWORK})
+        target_compile_definitions(openkl_core PUBLIC OPENKL_ENABLE_MPS)
+    endif()
     # Enable ARC for Objective-C++ files
     set_source_files_properties(src/metal/metal_engine.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 endif()

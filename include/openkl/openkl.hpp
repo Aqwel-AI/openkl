@@ -54,3 +54,4 @@
 #include "multiindex.hpp"
 #include "c_data.hpp"
 #include "decimal.hpp"
+#include "ndarray.hpp"

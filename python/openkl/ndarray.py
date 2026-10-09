@@ -1,0 +1,445 @@
+"""
+OpenKL: Hardware-Accelerated N-Dimensional Array (NDArray).
+100% written from scratch in C++20 with 64-byte aligned SIMD memory,
+sub-microsecond strided slicing, and zero-copy Python Buffer Protocol.
+"""
+
+from typing import Tuple, List, Union, Optional, Any
+from . import _openkl
+
+class NDArray:
+    """
+    OpenKL Hardware-Accelerated N-Dimensional Array.
+    
+    Backing storage is 64-byte aligned SIMD memory allocated via CPU posix_memalign,
+    Apple Silicon Metal Unified Memory (UMA), or NVIDIA CUDA UVA.
+    """
+    def __init__(self, _handle: _openkl._NDArray):
+        self._handle = _handle
+
+    @classmethod
+    def create(cls, shape: Union[int, Tuple[int, ...], List[int]], 
+               dtype: str = "float64", 
+               device: str = "cpu", 
+               fortran_order: bool = False) -> 'NDArray':
+        if isinstance(shape, int):
+            shape = [shape]
+        else:
+            shape = list(shape)
+        handle = _openkl.ndarray_create(shape, str(dtype).lower(), str(device).lower(), fortran_order)
+        return cls(handle)
+
+    @classmethod
+    def zeros(cls, shape: Union[int, Tuple[int, ...], List[int]], 
+              dtype: str = "float64", 
+              device: str = "cpu") -> 'NDArray':
+        if isinstance(shape, int):
+            shape = [shape]
+        else:
+            shape = list(shape)
+        handle = _openkl.ndarray_zeros(shape, str(dtype).lower(), str(device).lower())
+        return cls(handle)
+
+    @classmethod
+    def ones(cls, shape: Union[int, Tuple[int, ...], List[int]], 
+             dtype: str = "float64", 
+             device: str = "cpu") -> 'NDArray':
+        if isinstance(shape, int):
+            shape = [shape]
+        else:
+            shape = list(shape)
+        handle = _openkl.ndarray_ones(shape, str(dtype).lower(), str(device).lower())
+        return cls(handle)
+
+    @classmethod
+    def from_buffer(cls, buffer_obj: Any, 
+                    dtype: str = "", 
+                    device: str = "cpu", 
+                    copy: bool = False) -> 'NDArray':
+        """
+        Wrap any Python buffer-compatible object (NumPy array, memoryview, raw bytes)
+        into an OpenKL NDArray with ZERO memory copy if copy=False.
+        """
+        handle = _openkl.ndarray_from_buffer(buffer_obj, str(dtype).lower(), str(device).lower(), copy)
+        return cls(handle)
+
+    @classmethod
+    def from_column(cls, col: Any) -> 'NDArray':
+        """
+        Phase 109: OpenKL Column <-> NDArray Interop.
+        Direct zero-copy conversion of an OpenKL Column buffer to an NDArray.
+        """
+        if hasattr(col, "_col"):
+            raw_col = col._col
+        else:
+            raw_col = col
+        handle = _openkl.ndarray_from_column(raw_col)
+        return cls(handle)
+
+    @property
+    def shape(self) -> Tuple[int, ...]:
+        return tuple(self._handle.shape)
+
+    @property
+    def strides(self) -> Tuple[int, ...]:
+        return tuple(self._handle.strides)
+
+    @property
+    def ndim(self) -> int:
+        return self._handle.ndim
+
+    @property
+    def size(self) -> int:
+        return self._handle.size
+
+    @property
+    def itemsize(self) -> int:
+        return self._handle.itemsize
+
+    @property
+    def nbytes(self) -> int:
+        return self._handle.nbytes
+
+    @property
+    def offset_bytes(self) -> int:
+        return self._handle.offset_bytes
+
+    @property
+    def dtype(self) -> str:
+        return self._handle.dtype_name
+
+    @property
+    def device(self) -> str:
+        return self._handle.device_name
+
+    @property
+    def is_c_contiguous(self) -> bool:
+        return self._handle.is_c_contiguous
+
+    @property
+    def is_f_contiguous(self) -> bool:
+        return self._handle.is_f_contiguous
+
+    def is_aligned(self, alignment: int = 64) -> bool:
+        return self._handle.is_aligned(alignment)
+
+    @property
+    def data_ptr(self) -> int:
+        return self._handle.data_ptr
+
+    @property
+    def has_base(self) -> bool:
+        return self._handle.has_base
+
+    @property
+    def __array_interface__(self) -> dict:
+        """
+        Standard Python __array_interface__ protocol (Version 3).
+        Allows zero-copy conversion into NumPy: np.asarray(openkl_arr).
+        """
+        return self._handle.__array_interface__
+
+    def reshape(self, *shape: Any) -> 'NDArray':
+        if len(shape) == 1 and isinstance(shape[0], (list, tuple)):
+            resolved_shape = list(shape[0])
+        else:
+            resolved_shape = list(shape)
+        new_handle = self._handle.reshape(resolved_shape)
+        return NDArray(new_handle)
+
+    def transpose(self, *axes: Any) -> 'NDArray':
+        if len(axes) == 1 and isinstance(axes[0], (list, tuple)):
+            perm = list(axes[0])
+        else:
+            perm = list(axes)
+        new_handle = self._handle.transpose(perm)
+        return NDArray(new_handle)
+
+    @property
+    def T(self) -> 'NDArray':
+        return self.transpose()
+
+    def ascontiguousarray(self) -> 'NDArray':
+        return NDArray(self._handle.ascontiguousarray())
+
+    def asfortranarray(self) -> 'NDArray':
+        """
+        Phase 107: Return an array (dimension >= 1) laid out in Fortran order in memory.
+        """
+        return NDArray(self._handle.asfortranarray())
+
+    def swapaxes(self, axis1: int, axis2: int) -> 'NDArray':
+        """
+        Phase 107: Memory Order Transformations. Interchange two axes of an array.
+        """
+        return NDArray(self._handle.swapaxes(axis1, axis2))
+
+    def __getitem__(self, key: Any) -> 'NDArray':
+        """
+        Phase 102: Strided Slicing (Sub-microsecond, Zero-Copy View).
+        """
+        new_handle = self._handle._slice(key)
+        return NDArray(new_handle)
+
+    def __repr__(self) -> str:
+        return f"openkl.ndarray(shape={list(self.shape)}, dtype='{self.dtype}', device='{self.device}')"
+
+    def to_device(self, device: str) -> 'NDArray':
+        """
+        Phase 104 & 105: Unified Memory Architecture (UMA) Metal Pinning & CUDA UVA.
+        """
+        new_handle = self._handle.to_device(str(device).lower())
+        return NDArray(new_handle)
+
+    def astype(self, dtype: str, copy: bool = True, casting: str = "unsafe") -> 'NDArray':
+        """
+        Phase 106: Type Promotion & Automatic Casting.
+        """
+        new_handle = self._handle.astype(str(dtype).lower(), copy, casting)
+        return NDArray(new_handle)
+
+    def to_numpy(self):
+        """
+        Zero-copy bridge to NumPy array via Python buffer protocol.
+        """
+        import numpy as np
+        return np.asarray(self._handle)
+
+    def broadcast_to(self, shape: Any) -> 'NDArray':
+        """
+        Phase 111: Broadcast array to a new shape with zero memory copy.
+        """
+        if isinstance(shape, int):
+            shape = [shape]
+        else:
+            shape = list(shape)
+        return NDArray(self._handle.broadcast_to(shape))
+
+    # Phase 112–114: Operator Overloads
+    def __add__(self, other: Any) -> 'NDArray':
+        h = other._handle if isinstance(other, NDArray) else float(other)
+        return NDArray(self._handle + h)
+
+    def __radd__(self, other: Any) -> 'NDArray':
+        return self.__add__(other)
+
+    def __sub__(self, other: Any) -> 'NDArray':
+        h = other._handle if isinstance(other, NDArray) else float(other)
+        return NDArray(self._handle - h)
+
+    def __rsub__(self, other: Any) -> 'NDArray':
+        if isinstance(other, NDArray):
+            return NDArray(other._handle - self._handle)
+        return NDArray(self._handle.rsubtract_scalar(float(other)))
+
+    def __mul__(self, other: Any) -> 'NDArray':
+        h = other._handle if isinstance(other, NDArray) else float(other)
+        return NDArray(self._handle * h)
+
+    def __rmul__(self, other: Any) -> 'NDArray':
+        return self.__mul__(other)
+
+    def __truediv__(self, other: Any) -> 'NDArray':
+        h = other._handle if isinstance(other, NDArray) else float(other)
+        return NDArray(self._handle / h)
+
+    def __rtruediv__(self, other: Any) -> 'NDArray':
+        if isinstance(other, NDArray):
+            return NDArray(other._handle / self._handle)
+        return NDArray(self._handle.rdivide_scalar(float(other)))
+
+    def __floordiv__(self, other: Any) -> 'NDArray':
+        h = other._handle if isinstance(other, NDArray) else float(other)
+        return NDArray(self._handle // h)
+
+    def __mod__(self, other: Any) -> 'NDArray':
+        h = other._handle if isinstance(other, NDArray) else float(other)
+        return NDArray(self._handle % h)
+
+    def __pow__(self, other: Any) -> 'NDArray':
+        h = other._handle if isinstance(other, NDArray) else float(other)
+        return NDArray(self._handle ** h)
+
+    def __rpow__(self, other: Any) -> 'NDArray':
+        if isinstance(other, NDArray):
+            return NDArray(other._handle ** self._handle)
+        return NDArray(self._handle.rpower_scalar(float(other)))
+
+    def __neg__(self) -> 'NDArray':
+        return NDArray(-self._handle)
+
+    def __abs__(self) -> 'NDArray':
+        return NDArray(abs(self._handle))
+
+    # Phase 116: Comparisons & Logical Operators
+    def __eq__(self, other: Any) -> 'NDArray':
+        h = other._handle if isinstance(other, NDArray) else float(other)
+        return NDArray(self._handle == h)
+
+    def __ne__(self, other: Any) -> 'NDArray':
+        h = other._handle if isinstance(other, NDArray) else float(other)
+        return NDArray(self._handle != h)
+
+    def __lt__(self, other: Any) -> 'NDArray':
+        h = other._handle if isinstance(other, NDArray) else float(other)
+        return NDArray(self._handle < h)
+
+    def __le__(self, other: Any) -> 'NDArray':
+        h = other._handle if isinstance(other, NDArray) else float(other)
+        return NDArray(self._handle <= h)
+
+    def __gt__(self, other: Any) -> 'NDArray':
+        h = other._handle if isinstance(other, NDArray) else float(other)
+        return NDArray(self._handle > h)
+
+    def __ge__(self, other: Any) -> 'NDArray':
+        h = other._handle if isinstance(other, NDArray) else float(other)
+        return NDArray(self._handle >= h)
+
+    # Phase 116: Bitwise Operators
+    def __and__(self, other: Any) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            import numpy as np
+            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, bool)) else other, dtype=self.dtype))
+        return NDArray(self._handle & other._handle)
+
+    def __or__(self, other: Any) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            import numpy as np
+            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, bool)) else other, dtype=self.dtype))
+        return NDArray(self._handle | other._handle)
+
+    def __xor__(self, other: Any) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            import numpy as np
+            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, bool)) else other, dtype=self.dtype))
+        return NDArray(self._handle ^ other._handle)
+
+    def __invert__(self) -> 'NDArray':
+        return NDArray(~self._handle)
+
+    def __lshift__(self, other: Any) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            import numpy as np
+            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, bool)) else other, dtype=self.dtype))
+        return NDArray(self._handle << other._handle)
+
+    def __rshift__(self, other: Any) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            import numpy as np
+            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, bool)) else other, dtype=self.dtype))
+        return NDArray(self._handle >> other._handle)
+
+    # Phase 115: Transcendental Math
+    def sin(self) -> 'NDArray': return NDArray(self._handle.sin())
+    def cos(self) -> 'NDArray': return NDArray(self._handle.cos())
+    def tan(self) -> 'NDArray': return NDArray(self._handle.tan())
+    def arcsin(self) -> 'NDArray': return NDArray(self._handle.arcsin())
+    def arccos(self) -> 'NDArray': return NDArray(self._handle.arccos())
+    def arctan(self) -> 'NDArray': return NDArray(self._handle.arctan())
+    def exp(self) -> 'NDArray': return NDArray(self._handle.exp())
+    def log(self) -> 'NDArray': return NDArray(self._handle.log())
+    def log2(self) -> 'NDArray': return NDArray(self._handle.log2())
+    def log10(self) -> 'NDArray': return NDArray(self._handle.log10())
+    def sqrt(self) -> 'NDArray': return NDArray(self._handle.sqrt())
+    def sinh(self) -> 'NDArray': return NDArray(self._handle.sinh())
+    def cosh(self) -> 'NDArray': return NDArray(self._handle.cosh())
+    def tanh(self) -> 'NDArray': return NDArray(self._handle.tanh())
+
+    # Phase 119: In-Place Arithmetic & Aliasing Detection
+    def shares_memory_with(self, other: Any) -> bool:
+        if not isinstance(other, NDArray):
+            return False
+        return self._handle.shares_memory_with(other._handle)
+
+    def __iadd__(self, other: Any) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            import numpy as np
+            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, float, bool)) else other, dtype=self.dtype))
+        self._handle.add_inplace(other._handle)
+        return self
+
+    def __isub__(self, other: Any) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            import numpy as np
+            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, float, bool)) else other, dtype=self.dtype))
+        self._handle.subtract_inplace(other._handle)
+        return self
+
+    def __imul__(self, other: Any) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            import numpy as np
+            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, float, bool)) else other, dtype=self.dtype))
+        self._handle.multiply_inplace(other._handle)
+        return self
+
+    def __itruediv__(self, other: Any) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            import numpy as np
+            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, float, bool)) else other, dtype=self.dtype))
+        self._handle.divide_inplace(other._handle)
+        return self
+
+    # Phase 118: Rounding & Clipping
+    def floor(self) -> 'NDArray': return NDArray(self._handle.floor())
+    def ceil(self) -> 'NDArray': return NDArray(self._handle.ceil())
+    def trunc(self) -> 'NDArray': return NDArray(self._handle.trunc())
+    def round(self) -> 'NDArray': return NDArray(self._handle.round())
+    def clip(self, a_min: float, a_max: float) -> 'NDArray':
+        return NDArray(self._handle.clip(float(a_min), float(a_max)))
+    def copysign(self, other: Any) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            import numpy as np
+            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, float, bool)) else other, dtype=self.dtype))
+        return NDArray(self._handle.copysign(other._handle))
+
+    # Phase 120: Generalized Reductions
+    def sum(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
+        axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
+        return NDArray(self._handle.sum(axes, keepdims))
+
+    def prod(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
+        axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
+        return NDArray(self._handle.prod(axes, keepdims))
+
+    def min(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
+        axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
+        return NDArray(self._handle.min(axes, keepdims))
+
+    def max(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
+        axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
+        return NDArray(self._handle.max(axes, keepdims))
+
+    def mean(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
+        axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
+        return NDArray(self._handle.mean(axes, keepdims))
+
+    def cumsum(self, axis: Any = None) -> 'NDArray':
+        if axis is None:
+            return self.reshape([-1]).cumsum(0)
+        return NDArray(self._handle.cumsum(axis))
+
+    # Phase 121–122: Matrix Multiplication & Contractions
+    def matmul(self, other: Any) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            import numpy as np
+            other = NDArray.from_buffer(np.array(other, dtype=self.dtype))
+        return NDArray(self._handle.matmul(other._handle))
+
+    def __matmul__(self, other: Any) -> 'NDArray':
+        return self.matmul(other)
+
+    def __rmatmul__(self, other: Any) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            import numpy as np
+            other = NDArray.from_buffer(np.array(other, dtype=self.dtype))
+        return other.matmul(self)
+
+    def dot(self, other: Any) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            import numpy as np
+            other = NDArray.from_buffer(np.array(other, dtype=self.dtype))
+        return NDArray(self._handle.dot(other._handle))
+
+    def trace(self, offset: int = 0, axis1: int = 0, axis2: int = 1) -> 'NDArray':
+        return NDArray(self._handle.trace(offset, axis1, axis2))

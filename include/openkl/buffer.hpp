@@ -3,6 +3,7 @@
 #include "types.hpp"
 #include <cstddef>
 #include <memory>
+#include <functional>
 
 namespace openkl {
 
@@ -36,6 +37,7 @@ public:
 
     static std::shared_ptr<Buffer> create(size_t size_in_bytes, DeviceType device = DeviceType::CPU);
     static std::shared_ptr<Buffer> from_data(const void* src, size_t size_in_bytes, DeviceType device = DeviceType::CPU);
+    static std::shared_ptr<Buffer> from_unowned(void* ptr, size_t size_in_bytes, DeviceType device = DeviceType::CPU, std::function<void()> deleter = nullptr);
 
 private:
     void allocate();
@@ -45,6 +47,8 @@ private:
     size_t size_ = 0;
     DeviceType device_ = DeviceType::CPU;
     void* native_handle_ = nullptr; // e.g., id<MTLBuffer> or CUdeviceptr
+    bool is_owned_ = true;
+    std::function<void()> custom_deleter_ = nullptr;
 };
 
 } // namespace openkl
