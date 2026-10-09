@@ -69,7 +69,8 @@ def arange(*args: Any, dtype: Optional[str] = None) -> NDArray:
         st, sp, sk = float(args[0]), float(args[1]), float(args[2])
     else:
         raise ValueError("arange: invalid number of arguments")
-    n = max(0, int(math.ceil((sp - st) / sk)))
+    n_count = int(math.ceil((sp - st) / sk))
+    n = n_count if n_count > 0 else 0
     vals = [st + i * sk for i in range(n)]
     dt = dtype or ("int64" if all(float(x).is_integer() for x in [st, sk]) else "float64")
     return array(vals, dtype=dt)
@@ -262,6 +263,16 @@ def where(condition: Any, x: Any = None, y: Any = None) -> Union[NDArray, Tuple[
     x_arr = asarray(x)
     y_arr = asarray(y)
     return NDArray(_openkl.ndarray_where(cond._handle, x_arr._handle, y_arr._handle))
+
+def maximum(x1: Any, x2: Any) -> NDArray:
+    a1 = asarray(x1)
+    a2 = asarray(x2)
+    return where(a1 >= a2, a1, a2)
+
+def minimum(x1: Any, x2: Any) -> NDArray:
+    a1 = asarray(x1)
+    a2 = asarray(x2)
+    return where(a1 <= a2, a1, a2)
 
 # Phase 117: Custom Function Vectorizer
 class vectorize:

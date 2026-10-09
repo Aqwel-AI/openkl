@@ -2361,26 +2361,74 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("gradient", &gradient, py::arg("f"));
     m.def("interp", &interp, py::arg("x"), py::arg("xp"), py::arg("fp"), py::arg("left") = 0.0, py::arg("right") = 0.0);
 
-    // Module 6: GPU Hardware Rasterization Pipeline (openkl.plot) (Phases 151–160)
+    // Module 6 & 7 & 8 & 9: GPU Hardware Rasterization & Matplotlib Drop-In Pipeline (openkl.plot)
     py::class_<plot::Framebuffer>(m, "Framebuffer")
         .def_property_readonly("width", &plot::Framebuffer::width)
         .def_property_readonly("height", &plot::Framebuffer::height)
         .def_property_readonly("size_bytes", &plot::Framebuffer::size_bytes)
         .def("to_ndarray", &plot::Framebuffer::to_ndarray)
-        .def("save_png", &plot::Framebuffer::save_png, py::arg("filepath"));
+        .def("encode_png", [](const plot::Framebuffer& fb) {
+            auto b = fb.encode_png();
+            return py::bytes(reinterpret_cast<const char*>(b.data()), b.size());
+        })
+        .def("encode_bmp", [](const plot::Framebuffer& fb) {
+            auto b = fb.encode_bmp();
+            return py::bytes(reinterpret_cast<const char*>(b.data()), b.size());
+        })
+        .def("encode_ppm", [](const plot::Framebuffer& fb) {
+            auto b = fb.encode_ppm();
+            return py::bytes(reinterpret_cast<const char*>(b.data()), b.size());
+        })
+        .def("save_png", &plot::Framebuffer::save_png, py::arg("filepath"))
+        .def("save_bmp", &plot::Framebuffer::save_bmp, py::arg("filepath"))
+        .def("save_ppm", &plot::Framebuffer::save_ppm, py::arg("filepath"));
 
     py::class_<plot::Figure>(m, "Figure")
         .def(py::init<int, int, double>(), py::arg("width") = 800, py::arg("height") = 600, py::arg("dpi") = 100.0)
         .def_property_readonly("framebuffer", &plot::Figure::framebuffer, py::return_value_policy::reference)
+        .def_property_readonly("width", &plot::Figure::width)
+        .def_property_readonly("height", &plot::Figure::height)
+        .def_property_readonly("dpi", &plot::Figure::dpi)
         .def("plot", &plot::Figure::plot, py::arg("x"), py::arg("y"), py::arg("label") = "", py::arg("color") = "blue", py::arg("line_width") = 1.5)
-        .def("scatter", &plot::Figure::scatter, py::arg("x"), py::arg("y"), py::arg("s") = 4.0, py::arg("color") = "red", py::arg("alpha") = 1.0)
+        .def("scatter", &plot::Figure::scatter, py::arg("x"), py::arg("y"), py::arg("s") = 4.0, py::arg("color") = "red", py::arg("alpha") = 1.0, py::arg("label") = "")
+        .def("bar", [](plot::Figure& fig, const NDArray& x, const NDArray& height, double width, py::object bottom, const std::string& color, const std::string& label) {
+            const NDArray* b_ptr = bottom.is_none() ? nullptr : &bottom.cast<const NDArray&>();
+            fig.bar(x, height, width, b_ptr, color, label);
+        }, py::arg("x"), py::arg("height"), py::arg("width") = 0.8, py::arg("bottom") = py::none(), py::arg("color") = "blue", py::arg("label") = "")
+        .def("barh", [](plot::Figure& fig, const NDArray& y, const NDArray& width, double height, py::object left, const std::string& color, const std::string& label) {
+            const NDArray* l_ptr = left.is_none() ? nullptr : &left.cast<const NDArray&>();
+            fig.barh(y, width, height, l_ptr, color, label);
+        }, py::arg("y"), py::arg("width"), py::arg("height") = 0.8, py::arg("left") = py::none(), py::arg("color") = "blue", py::arg("label") = "")
+        .def("hist", &plot::Figure::hist, py::arg("x"), py::arg("bins") = 10, py::arg("density") = false, py::arg("cumulative") = false, py::arg("color") = "blue", py::arg("label") = "")
+        .def("hist2d", &plot::Figure::hist2d, py::arg("x"), py::arg("y"), py::arg("bins_x") = 50, py::arg("bins_y") = 50, py::arg("cmap") = "viridis")
+        .def("candlestick", &plot::Figure::candlestick, py::arg("x"), py::arg("open"), py::arg("high"), py::arg("low"), py::arg("close"), py::arg("width") = 0.6)
+        .def("waveform", &plot::Figure::waveform, py::arg("y"), py::arg("color") = "blue")
+        .def("fill_between", &plot::Figure::fill_between, py::arg("x"), py::arg("y1"), py::arg("y2"), py::arg("color") = "blue", py::arg("alpha") = 0.3, py::arg("label") = "")
+        .def("axvline", &plot::Figure::axvline, py::arg("x"), py::arg("color") = "gray", py::arg("width") = 1.0)
+        .def("axhline", &plot::Figure::axhline, py::arg("y"), py::arg("color") = "gray", py::arg("width") = 1.0)
+        .def("axvspan", &plot::Figure::axvspan, py::arg("xmin"), py::arg("xmax"), py::arg("color") = "blue", py::arg("alpha") = 0.2)
+        .def("axhspan", &plot::Figure::axhspan, py::arg("ymin"), py::arg("ymax"), py::arg("color") = "blue", py::arg("alpha") = 0.2)
+        .def("text", &plot::Figure::text, py::arg("x"), py::arg("y"), py::arg("s"), py::arg("color") = "black", py::arg("size") = 12)
+        .def("imshow", &plot::Figure::imshow, py::arg("img"), py::arg("cmap") = "viridis", py::arg("vmin") = 0.0, py::arg("vmax") = 0.0)
         .def("set_title", &plot::Figure::set_title, py::arg("title"))
         .def("set_xlabel", &plot::Figure::set_xlabel, py::arg("label"))
         .def("set_ylabel", &plot::Figure::set_ylabel, py::arg("label"))
+        .def("set_xlim", &plot::Figure::set_xlim, py::arg("min_val"), py::arg("max_val"))
+        .def("set_ylim", &plot::Figure::set_ylim, py::arg("min_val"), py::arg("max_val"))
         .def("grid", &plot::Figure::grid, py::arg("enable") = true)
+        .def("legend", &plot::Figure::legend, py::arg("loc") = "best")
         .def("render", &plot::Figure::render)
         .def("to_numpy", &plot::Figure::to_numpy)
-        .def("savefig", &plot::Figure::savefig, py::arg("filepath"));
+        .def("to_png_bytes", [](plot::Figure& fig) {
+            auto b = fig.to_png_bytes();
+            return py::bytes(reinterpret_cast<const char*>(b.data()), b.size());
+        })
+        .def("to_svg", &plot::Figure::to_svg)
+        .def("savefig", &plot::Figure::savefig, py::arg("filepath"))
+        .def("save_svg", &plot::Figure::save_svg, py::arg("filepath"))
+        .def("save_pdf", &plot::Figure::save_pdf, py::arg("filepath"))
+        .def("save_eps", &plot::Figure::save_eps, py::arg("filepath"))
+        .def("save_html", &plot::Figure::save_html, py::arg("filepath"));
 }
 
 

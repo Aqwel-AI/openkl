@@ -1406,6 +1406,12 @@ class DataFrame:
         from .reshape import ReshapeAccessor
         return ReshapeAccessor(self)
 
+    @property
+    def plot(self):
+        """Hardware-Accelerated OpenKL Visualization Accessor."""
+        from .plot_accessor import PlotAccessor
+        return PlotAccessor(self)
+
 def _parse_agg_type(name):
     name = str(name).lower()
     if name in ("sum", "add"):
