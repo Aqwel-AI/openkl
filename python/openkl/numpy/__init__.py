@@ -59,6 +59,30 @@ def empty(shape: Union[int, Tuple[int, ...], List[int]],
           order: str = "C") -> NDArray:
     return NDArray.create(shape, dtype=dtype, device=device, fortran_order=(order == "F"))
 
+def arange(*args: Any, dtype: Optional[str] = None) -> NDArray:
+    import math
+    if len(args) == 1:
+        st, sp, sk = 0.0, float(args[0]), 1.0
+    elif len(args) == 2:
+        st, sp, sk = float(args[0]), float(args[1]), 1.0
+    elif len(args) == 3:
+        st, sp, sk = float(args[0]), float(args[1]), float(args[2])
+    else:
+        raise ValueError("arange: invalid number of arguments")
+    n = max(0, int(math.ceil((sp - st) / sk)))
+    vals = [st + i * sk for i in range(n)]
+    dt = dtype or ("int64" if all(float(x).is_integer() for x in [st, sk]) else "float64")
+    return array(vals, dtype=dt)
+
+def linspace(start: float, stop: float, num: int = 50, endpoint: bool = True, dtype: Optional[str] = None) -> NDArray:
+    if num <= 0:
+        return empty(0, dtype=dtype or "float64")
+    if num == 1:
+        return array([float(start)], dtype=dtype or "float64")
+    step = (float(stop) - float(start)) / (num - 1 if endpoint else num)
+    vals = [float(start) + i * step for i in range(num)]
+    return array(vals, dtype=dtype or "float64")
+
 def asarray(a: Any, dtype: Optional[str] = None, device: str = "cpu") -> NDArray:
     if isinstance(a, NDArray) and (dtype is None or a.dtype == dtype):
         return a
@@ -337,6 +361,160 @@ def einsum(subscripts: str, *operands: Any) -> NDArray:
     from .. import _openkl
     ops = [asarray(o)._handle for o in operands]
     return NDArray(_openkl.linalg_einsum(subscripts, ops))
+
+# Module 4: Structural, Reductions, Indexing & Sets (Phases 131–140)
+def concatenate(arrays: Any, axis: int = 0) -> NDArray:
+    from .. import _openkl
+    arrs = [asarray(a)._handle for a in arrays]
+    return NDArray(_openkl.ndarray_concatenate(arrs, axis))
+
+def stack(arrays: Any, axis: int = 0) -> NDArray:
+    from .. import _openkl
+    arrs = [asarray(a)._handle for a in arrays]
+    return NDArray(_openkl.ndarray_stack(arrs, axis))
+
+def vstack(arrays: Any) -> NDArray:
+    from .. import _openkl
+    arrs = [asarray(a)._handle for a in arrays]
+    return NDArray(_openkl.ndarray_vstack(arrs))
+
+def hstack(arrays: Any) -> NDArray:
+    from .. import _openkl
+    arrs = [asarray(a)._handle for a in arrays]
+    return NDArray(_openkl.ndarray_hstack(arrs))
+
+def dstack(arrays: Any) -> NDArray:
+    from .. import _openkl
+    arrs = [asarray(a)._handle for a in arrays]
+    return NDArray(_openkl.ndarray_dstack(arrs))
+
+def split(ary: Any, indices_or_sections: Any, axis: int = 0) -> List[NDArray]:
+    arr = asarray(ary)
+    if isinstance(indices_or_sections, int):
+        return [NDArray(h) for h in arr._handle.split_sections(indices_or_sections, axis)]
+    else:
+        cuts = [int(i) for i in indices_or_sections]
+        return [NDArray(h) for h in arr._handle.split_indices(cuts, axis)]
+
+def array_split(ary: Any, indices_or_sections: Any, axis: int = 0) -> List[NDArray]:
+    return split(ary, indices_or_sections, axis)
+
+def unique(ar: Any, return_index: bool = False, return_inverse: bool = False, return_counts: bool = False) -> Any:
+    return asarray(ar).unique(return_index, return_inverse, return_counts)
+
+def intersect1d(ar1: Any, ar2: Any, assume_unique: bool = False) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.ndarray_intersect1d(asarray(ar1)._handle, asarray(ar2)._handle, assume_unique))
+
+def isin(element: Any, test_elements: Any) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.ndarray_isin(asarray(element)._handle, asarray(test_elements)._handle))
+
+def setdiff1d(ar1: Any, ar2: Any, assume_unique: bool = False) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.ndarray_setdiff1d(asarray(ar1)._handle, asarray(ar2)._handle, assume_unique))
+
+def union1d(ar1: Any, ar2: Any) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.ndarray_union1d(asarray(ar1)._handle, asarray(ar2)._handle))
+
+def var(a: Any, axis: Any = None, ddof: int = 0, keepdims: bool = False) -> NDArray:
+    return asarray(a).var(axis, ddof, keepdims)
+
+def std(a: Any, axis: Any = None, ddof: int = 0, keepdims: bool = False) -> NDArray:
+    return asarray(a).std(axis, ddof, keepdims)
+
+def argmin(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).argmin(axis, keepdims)
+
+def argmax(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).argmax(axis, keepdims)
+
+def nanmin(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).nanmin(axis, keepdims)
+
+def nanmax(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).nanmax(axis, keepdims)
+
+def nanargmin(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).nanargmin(axis, keepdims)
+
+def nanargmax(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).nanargmax(axis, keepdims)
+
+def sort(a: Any, axis: int = -1, kind: str = "quicksort") -> NDArray:
+    return asarray(a).sort(axis, kind)
+
+def argsort(a: Any, axis: int = -1, kind: str = "quicksort") -> NDArray:
+    return asarray(a).argsort(axis, kind)
+
+def quantile(a: Any, q: float, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).quantile(q, axis, keepdims)
+
+def percentile(a: Any, q: float, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).percentile(q, axis, keepdims)
+
+def median(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).median(axis, keepdims)
+
+def cumprod(a: Any, axis: Any = None) -> NDArray:
+    return asarray(a).cumprod(axis)
+
+def cummin(a: Any, axis: Any = None) -> NDArray:
+    return asarray(a).cummin(axis)
+
+def cummax(a: Any, axis: Any = None) -> NDArray:
+    return asarray(a).cummax(axis)
+
+def ravel(a: Any) -> NDArray:
+    return asarray(a).ravel()
+
+def squeeze(a: Any, axis: Any = None) -> NDArray:
+    return asarray(a).squeeze(axis)
+
+def expand_dims(a: Any, axis: Any) -> NDArray:
+    return asarray(a).expand_dims(axis)
+
+# Module 5: Numerical & Signal Processing (Phases 146–149)
+def convolve(a: Any, v: Any, mode: str = "full") -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.signal_convolve(asarray(a)._handle, asarray(v)._handle, mode))
+
+def correlate(a: Any, v: Any, mode: str = "valid") -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.signal_correlate(asarray(a)._handle, asarray(v)._handle, mode))
+
+def polyval(p: Any, x: Any) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.polyval(asarray(p)._handle, asarray(x)._handle))
+
+def polyfit(x: Any, y: Any, deg: int) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.polyfit(asarray(x)._handle, asarray(y)._handle, deg))
+
+def roots(p: Any) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.roots(asarray(p)._handle))
+
+def diff(a: Any, n: int = 1, axis: int = -1) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.diff(asarray(a)._handle, n, axis))
+
+def ediff1d(ary: Any) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.ediff1d(asarray(ary)._handle))
+
+def gradient(f: Any) -> List[NDArray]:
+    from .. import _openkl
+    res = _openkl.gradient(asarray(f)._handle)
+    return [NDArray(h) for h in res]
+
+def interp(x: Any, xp: Any, fp: Any, left: float = 0.0, right: float = 0.0) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.interp(asarray(x)._handle, asarray(xp)._handle, asarray(fp)._handle, left, right))
+
+from . import random
+from . import fft
 
 __all__ = [
     "NDArray",

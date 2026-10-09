@@ -176,10 +176,35 @@ class NDArray:
 
     def __getitem__(self, key: Any) -> 'NDArray':
         """
-        Phase 102: Strided Slicing (Sub-microsecond, Zero-Copy View).
+        Phase 102 & 131 & 132: Strided Slicing, Fancy Indexing, and Boolean Masking.
         """
+        if isinstance(key, NDArray):
+            if key.dtype == "bool":
+                return NDArray(self._handle.boolean_mask(key._handle))
+            else:
+                return NDArray(self._handle.take(key._handle, -1))
+        if isinstance(key, (list, tuple)) and any(isinstance(k, NDArray) for k in key):
+            arrs = [k._handle if isinstance(k, NDArray) else NDArray(k)._handle for k in key]
+            return NDArray(self._handle.fancy_index(arrs))
         new_handle = self._handle._slice(key)
         return NDArray(new_handle)
+
+    def __setitem__(self, key: Any, val: Any) -> None:
+        """
+        Phase 131 & 132: In-place scatter assignment and boolean masking mutation.
+        """
+        if isinstance(key, NDArray):
+            if key.dtype == "bool":
+                if isinstance(val, (int, float, bool)):
+                    self._handle.boolean_assign_scalar(key._handle, float(val))
+                else:
+                    vh = val._handle if isinstance(val, NDArray) else NDArray(val)._handle
+                    self._handle.boolean_assign(key._handle, vh)
+                return
+            else:
+                vh = val._handle if isinstance(val, NDArray) else NDArray(val)._handle
+                self._handle.put(key._handle, vh, -1)
+                return
 
     def __repr__(self) -> str:
         return f"openkl.ndarray(shape={list(self.shape)}, dtype='{self.dtype}', device='{self.device}')"
@@ -443,3 +468,104 @@ class NDArray:
 
     def trace(self, offset: int = 0, axis1: int = 0, axis2: int = 1) -> 'NDArray':
         return NDArray(self._handle.trace(offset, axis1, axis2))
+
+    # Phase 131: Advanced Indexing (take, put)
+    def take(self, indices: Any, axis: int = -1) -> 'NDArray':
+        ih = indices._handle if isinstance(indices, NDArray) else NDArray(indices)._handle
+        return NDArray(self._handle.take(ih, axis))
+
+    def put(self, indices: Any, values: Any, axis: int = -1) -> None:
+        ih = indices._handle if isinstance(indices, NDArray) else NDArray(indices)._handle
+        vh = values._handle if isinstance(values, NDArray) else NDArray(values)._handle
+        self._handle.put(ih, vh, axis)
+
+    # Phase 133: Reductions (var, std)
+    def var(self, axis: Any = None, ddof: int = 0, keepdims: bool = False) -> 'NDArray':
+        axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
+        return NDArray(self._handle.var(axes, ddof, keepdims))
+
+    def std(self, axis: Any = None, ddof: int = 0, keepdims: bool = False) -> 'NDArray':
+        axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
+        return NDArray(self._handle.std(axes, ddof, keepdims))
+
+    # Phase 134: Search & Extremum
+    def argmin(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
+        ax = -1 if axis is None else int(axis)
+        return NDArray(self._handle.argmin(ax, keepdims))
+
+    def argmax(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
+        ax = -1 if axis is None else int(axis)
+        return NDArray(self._handle.argmax(ax, keepdims))
+
+    def nanmin(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
+        axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
+        return NDArray(self._handle.nanmin(axes, keepdims))
+
+    def nanmax(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
+        axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
+        return NDArray(self._handle.nanmax(axes, keepdims))
+
+    def nanargmin(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
+        ax = -1 if axis is None else int(axis)
+        return NDArray(self._handle.nanargmin(ax, keepdims))
+
+    def nanargmax(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
+        ax = -1 if axis is None else int(axis)
+        return NDArray(self._handle.nanargmax(ax, keepdims))
+
+    # Phase 135: Sorting
+    def sort(self, axis: int = -1, kind: str = "quicksort") -> 'NDArray':
+        return NDArray(self._handle.sort(axis, kind))
+
+    def argsort(self, axis: int = -1, kind: str = "quicksort") -> 'NDArray':
+        return NDArray(self._handle.argsort(axis, kind))
+
+    # Phase 136: Quantiles
+    def quantile(self, q: float, axis: Any = None, keepdims: bool = False) -> 'NDArray':
+        axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
+        return NDArray(self._handle.quantile(q, axes, keepdims))
+
+    def percentile(self, q: float, axis: Any = None, keepdims: bool = False) -> 'NDArray':
+        axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
+        return NDArray(self._handle.percentile(q, axes, keepdims))
+
+    def median(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
+        axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
+        return NDArray(self._handle.median(axes, keepdims))
+
+    # Phase 137: Cumulative Reductions
+    def cumprod(self, axis: Any = None) -> 'NDArray':
+        ax = -1 if axis is None else int(axis)
+        return NDArray(self._handle.cumprod(ax))
+
+    def cummin(self, axis: Any = None) -> 'NDArray':
+        ax = -1 if axis is None else int(axis)
+        return NDArray(self._handle.cummin(ax))
+
+    def cummax(self, axis: Any = None) -> 'NDArray':
+        ax = -1 if axis is None else int(axis)
+        return NDArray(self._handle.cummax(ax))
+
+    # Phase 138: Flatten, Ravel, Squeeze, Expand Dims
+    def ravel(self) -> 'NDArray':
+        return NDArray(self._handle.ravel())
+
+    def flatten(self) -> 'NDArray':
+        return NDArray(self._handle.flatten())
+
+    def squeeze(self, axis: Any = None) -> 'NDArray':
+        axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
+        return NDArray(self._handle.squeeze(axes))
+
+    def expand_dims(self, axis: Any) -> 'NDArray':
+        axes = [axis] if isinstance(axis, int) else list(axis)
+        return NDArray(self._handle.expand_dims(axes))
+
+    # Phase 140: Unique
+    def unique(self, return_index: bool = False, return_inverse: bool = False, return_counts: bool = False) -> Any:
+        u, idx, inv, cnt = self._handle.unique(return_index, return_inverse, return_counts)
+        res = [NDArray(u)]
+        if return_index: res.append(NDArray(idx))
+        if return_inverse: res.append(NDArray(inv))
+        if return_counts: res.append(NDArray(cnt))
+        return tuple(res) if len(res) > 1 else res[0]

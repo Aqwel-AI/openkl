@@ -108,6 +108,9 @@ set(OPENKL_CORE_SOURCES
     src/core/decimal.cpp
     src/core/ndarray.cpp
     src/core/linalg.cpp
+    src/core/random.cpp
+    src/core/fft.cpp
+    src/core/plot.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS
@@ -131,6 +134,9 @@ endif()
 
 add_library(openkl_core STATIC ${OPENKL_CORE_SOURCES})
 target_include_directories(openkl_core PUBLIC ${OPENKL_INCLUDE_DIRS})
+
+find_package(ZLIB REQUIRED)
+target_link_libraries(openkl_core PUBLIC ZLIB::ZLIB)
 
 if(APPLE)
     target_link_libraries(openkl_core PUBLIC ${ACCELERATE_FRAMEWORK})

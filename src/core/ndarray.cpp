@@ -1,5 +1,6 @@
 #include "openkl/ndarray.hpp"
 #include <algorithm>
+#include <numeric>
 #include <cstring>
 #include <cmath>
 #include <thread>
@@ -1741,54 +1742,62 @@ std::shared_ptr<NDArray> NDArray::sum(const std::vector<int64_t>& axes, bool kee
         return out;
     }
 
-    if (n == 2 && axes.size() == 1) {
-        int64_t ax = axes[0] < 0 ? axes[0] + 2 : axes[0];
-        int64_t rows = shape_[0];
-        int64_t cols = shape_[1];
+    if (axes.size() == 1) {
+        int64_t ax = axes[0] < 0 ? axes[0] + static_cast<int64_t>(n) : axes[0];
+        int64_t outer_size = 1;
+        for (int64_t i = 0; i < ax; ++i) outer_size *= shape_[i];
+        int64_t ax_dim = shape_[ax];
+        int64_t inner_size = 1;
+        for (size_t i = ax + 1; i < n; ++i) inner_size *= shape_[i];
+
+        std::vector<int64_t> out_shape = shape_;
+        if (keepdims) out_shape[ax] = 1;
+        else out_shape.erase(out_shape.begin() + ax);
+        if (out_shape.empty()) out_shape = {1};
+
         DataType out_t = (dtype_ == DataType::Float32) ? DataType::Float32 : DataType::Float64;
+        auto out = create(out_shape, out_t, device(), false);
         auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
 
-        if (ax == 0) {
-            std::vector<int64_t> out_shape = keepdims ? std::vector<int64_t>{1, cols} : std::vector<int64_t>{cols};
-            auto out = create(out_shape, out_t, device(), false);
-            if (out_t == DataType::Float64) {
-                const double* src = contig->data<double>();
-                double* dst = out->data<double>();
-                for (int64_t c = 0; c < cols; ++c) dst[c] = 0.0;
-                for (int64_t r = 0; r < rows; ++r) {
-                    for (int64_t c = 0; c < cols; ++c) dst[c] += src[r * cols + c];
-                }
-            } else {
-                const float* src = contig->data<float>();
-                float* dst = out->data<float>();
-                for (int64_t c = 0; c < cols; ++c) dst[c] = 0.0f;
-                for (int64_t r = 0; r < rows; ++r) {
-                    for (int64_t c = 0; c < cols; ++c) dst[c] += src[r * cols + c];
+        if (out_t == DataType::Float64) {
+            auto f64 = contig->astype(DataType::Float64, false);
+            const double* src = f64->data<double>();
+            double* dst = out->data<double>();
+            for (int64_t o = 0; o < outer_size; ++o) {
+                for (int64_t in = 0; in < inner_size; ++in) {
+                    double s = 0.0;
+                    for (int64_t a = 0; a < ax_dim; ++a) {
+                        s += src[o * ax_dim * inner_size + a * inner_size + in];
+                    }
+                    dst[o * inner_size + in] = s;
                 }
             }
-            return out;
-        } else if (ax == 1) {
-            std::vector<int64_t> out_shape = keepdims ? std::vector<int64_t>{rows, 1} : std::vector<int64_t>{rows};
-            auto out = create(out_shape, out_t, device(), false);
-            if (out_t == DataType::Float64) {
-                const double* src = contig->data<double>();
-                double* dst = out->data<double>();
-                for (int64_t r = 0; r < rows; ++r) {
-                    double r_sum = 0.0;
-                    for (int64_t c = 0; c < cols; ++c) r_sum += src[r * cols + c];
-                    dst[r] = r_sum;
-                }
-            } else {
-                const float* src = contig->data<float>();
-                float* dst = out->data<float>();
-                for (int64_t r = 0; r < rows; ++r) {
-                    float r_sum = 0.0f;
-                    for (int64_t c = 0; c < cols; ++c) r_sum += src[r * cols + c];
-                    dst[r] = r_sum;
+        } else {
+            auto f32 = contig->astype(DataType::Float32, false);
+            const float* src = f32->data<float>();
+            float* dst = out->data<float>();
+            for (int64_t o = 0; o < outer_size; ++o) {
+                for (int64_t in = 0; in < inner_size; ++in) {
+                    float s = 0.0f;
+                    for (int64_t a = 0; a < ax_dim; ++a) {
+                        s += src[o * ax_dim * inner_size + a * inner_size + in];
+                    }
+                    dst[o * inner_size + in] = s;
                 }
             }
-            return out;
         }
+        return out;
+    }
+
+    if (axes.size() > 1) {
+        auto res = sum({axes[0]}, keepdims);
+        std::vector<int64_t> remaining_axes;
+        for (size_t i = 1; i < axes.size(); ++i) {
+            int64_t next_ax = axes[i];
+            if (!keepdims && next_ax > axes[0]) next_ax -= 1;
+            remaining_axes.push_back(next_ax);
+        }
+        return res->sum(remaining_axes, keepdims);
     }
 
     return sum({}, keepdims);
@@ -1904,6 +1913,917 @@ std::shared_ptr<NDArray> NDArray::outer(const NDArray& a, const NDArray& b) {
     auto a_flat = a.reshape({-1, 1});
     auto b_flat = b.reshape({1, -1});
     return a_flat->multiply(*b_flat);
+}
+
+// =============================================================================
+// Phase 131: Advanced Integer Array Indexing ("Fancy Indexing")
+// =============================================================================
+std::shared_ptr<NDArray> NDArray::take(const NDArray& indices, int64_t axis) const {
+    auto idx_cast = indices.astype(DataType::Int64, false)->ascontiguousarray();
+    const int64_t* idx_ptr = idx_cast->data<int64_t>();
+    size_t num_indices = idx_cast->size();
+
+    auto self_contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+
+    if (axis == -1 || ndim() == 1) {
+        int64_t N = static_cast<int64_t>(self_contig->size());
+        auto out = create({static_cast<int64_t>(num_indices)}, dtype_, device(), false);
+        size_t elem_size = itemsize();
+
+        const uint8_t* src = static_cast<const uint8_t*>(self_contig->raw_data());
+        uint8_t* dst = static_cast<uint8_t*>(out->raw_data());
+
+        for (size_t i = 0; i < num_indices; ++i) {
+            int64_t idx = idx_ptr[i];
+            if (idx < 0) idx += N;
+            if (idx < 0 || idx >= N) {
+                throw std::out_of_range("take: index " + std::to_string(idx_ptr[i]) + " out of bounds for size " + std::to_string(N));
+            }
+            std::memcpy(dst + i * elem_size, src + idx * elem_size, elem_size);
+        }
+        return out;
+    }
+
+    int64_t real_axis = axis < 0 ? axis + static_cast<int64_t>(ndim()) : axis;
+    if (real_axis < 0 || real_axis >= static_cast<int64_t>(ndim())) {
+        throw std::invalid_argument("take: axis out of range");
+    }
+
+    std::vector<int64_t> out_shape = shape_;
+    out_shape[real_axis] = static_cast<int64_t>(num_indices);
+    auto out = create(out_shape, dtype_, device(), false);
+
+    int64_t outer_size = 1;
+    for (int64_t i = 0; i < real_axis; ++i) outer_size *= shape_[i];
+    int64_t axis_dim = shape_[real_axis];
+    int64_t inner_size = 1;
+    for (size_t i = real_axis + 1; i < ndim(); ++i) inner_size *= shape_[i];
+
+    size_t elem_size = itemsize();
+    const uint8_t* src = static_cast<const uint8_t*>(self_contig->raw_data());
+    uint8_t* dst = static_cast<uint8_t*>(out->raw_data());
+
+    for (int64_t o = 0; o < outer_size; ++o) {
+        for (size_t k = 0; k < num_indices; ++k) {
+            int64_t idx = idx_ptr[k];
+            if (idx < 0) idx += axis_dim;
+            if (idx < 0 || idx >= axis_dim) {
+                throw std::out_of_range("take: index out of range along axis");
+            }
+            const uint8_t* s_block = src + (o * axis_dim * inner_size + idx * inner_size) * elem_size;
+            uint8_t* d_block = dst + (o * num_indices * inner_size + k * inner_size) * elem_size;
+            std::memcpy(d_block, s_block, inner_size * elem_size);
+        }
+    }
+    return out;
+}
+
+void NDArray::put(const NDArray& indices, const NDArray& values, int64_t axis) {
+    auto idx_cast = indices.astype(DataType::Int64, false)->ascontiguousarray();
+    const int64_t* idx_ptr = idx_cast->data<int64_t>();
+    size_t num_indices = idx_cast->size();
+
+    auto val_cast = values.astype(dtype_, false)->ascontiguousarray();
+    size_t val_size = val_cast->size();
+
+    int64_t N = static_cast<int64_t>(size());
+    size_t elem_size = itemsize();
+    uint8_t* dst = static_cast<uint8_t*>(raw_data());
+    const uint8_t* src = static_cast<const uint8_t*>(val_cast->raw_data());
+
+    (void)axis;
+    for (size_t i = 0; i < num_indices; ++i) {
+        int64_t idx = idx_ptr[i];
+        if (idx < 0) idx += N;
+        if (idx < 0 || idx >= N) {
+            throw std::out_of_range("put: index out of bounds");
+        }
+        size_t src_offset = (val_size > 0 ? (i % val_size) : 0) * elem_size;
+        std::memcpy(dst + idx * elem_size, src + src_offset, elem_size);
+    }
+}
+
+std::shared_ptr<NDArray> NDArray::fancy_index(const std::vector<std::shared_ptr<NDArray>>& index_arrays) const {
+    if (index_arrays.size() == 1) {
+        return take(*index_arrays[0], 0);
+    }
+    if (index_arrays.size() != ndim()) {
+        throw std::invalid_argument("fancy_index: number of index arrays must match ndim");
+    }
+    size_t count = index_arrays[0]->size();
+    std::vector<std::shared_ptr<NDArray>> idx_i64;
+    for (auto& ia : index_arrays) {
+        idx_i64.push_back(ia->astype(DataType::Int64, false)->ascontiguousarray());
+    }
+
+    auto out = create({static_cast<int64_t>(count)}, dtype_, device(), false);
+    size_t elem_size = itemsize();
+    const uint8_t* src = static_cast<const uint8_t*>(raw_data());
+    uint8_t* dst = static_cast<uint8_t*>(out->raw_data());
+
+    for (size_t k = 0; k < count; ++k) {
+        int64_t flat_offset = 0;
+        for (size_t d = 0; d < ndim(); ++d) {
+            int64_t idx = idx_i64[d]->data<int64_t>()[k];
+            if (idx < 0) idx += shape_[d];
+            if (idx < 0 || idx >= shape_[d]) throw std::out_of_range("fancy_index: index out of range");
+            flat_offset += idx * strides_[d];
+        }
+        std::memcpy(dst + k * elem_size, src + flat_offset, elem_size);
+    }
+    return out;
+}
+
+void NDArray::fancy_assign(const std::vector<std::shared_ptr<NDArray>>& index_arrays, const NDArray& values) {
+    if (index_arrays.size() == 1) {
+        put(*index_arrays[0], values, 0);
+        return;
+    }
+    size_t count = index_arrays[0]->size();
+    auto val_cast = values.astype(dtype_, false)->ascontiguousarray();
+    size_t val_size = val_cast->size();
+
+    std::vector<std::shared_ptr<NDArray>> idx_i64;
+    for (auto& ia : index_arrays) {
+        idx_i64.push_back(ia->astype(DataType::Int64, false)->ascontiguousarray());
+    }
+
+    size_t elem_size = itemsize();
+    uint8_t* dst = static_cast<uint8_t*>(raw_data());
+    const uint8_t* src = static_cast<const uint8_t*>(val_cast->raw_data());
+
+    for (size_t k = 0; k < count; ++k) {
+        int64_t flat_offset = 0;
+        for (size_t d = 0; d < ndim(); ++d) {
+            int64_t idx = idx_i64[d]->data<int64_t>()[k];
+            if (idx < 0) idx += shape_[d];
+            if (idx < 0 || idx >= shape_[d]) throw std::out_of_range("fancy_assign: index out of range");
+            flat_offset += idx * strides_[d];
+        }
+        size_t src_offset = (val_size > 0 ? (k % val_size) : 0) * elem_size;
+        std::memcpy(dst + flat_offset, src + src_offset, elem_size);
+    }
+}
+
+// =============================================================================
+// Phase 132: Boolean Array Masking & Compact Allocation
+// =============================================================================
+std::shared_ptr<NDArray> NDArray::boolean_mask(const NDArray& mask) const {
+    auto mask_b = mask.astype(DataType::Bool, false)->ascontiguousarray();
+    auto self_c = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+
+    size_t n = self_c->size();
+    if (mask_b->size() != n) {
+        throw std::invalid_argument("boolean_mask: mask size does not match array size");
+    }
+
+    const uint8_t* m_ptr = mask_b->data<uint8_t>();
+    size_t count = 0;
+    #pragma clang loop vectorize(enable)
+    for (size_t i = 0; i < n; ++i) {
+        if (m_ptr[i]) count++;
+    }
+
+    auto out = create({static_cast<int64_t>(count)}, dtype_, device(), false);
+    size_t elem_size = itemsize();
+    const uint8_t* src = static_cast<const uint8_t*>(self_c->raw_data());
+    uint8_t* dst = static_cast<uint8_t*>(out->raw_data());
+
+    size_t out_idx = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (m_ptr[i]) {
+            std::memcpy(dst + out_idx * elem_size, src + i * elem_size, elem_size);
+            out_idx++;
+        }
+    }
+    return out;
+}
+
+void NDArray::boolean_assign(const NDArray& mask, const NDArray& values) {
+    auto mask_b = mask.astype(DataType::Bool, false)->ascontiguousarray();
+    auto self_c = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+    auto val_c = values.astype(dtype_, false)->ascontiguousarray();
+
+    size_t n = size();
+    if (mask_b->size() != n) {
+        throw std::invalid_argument("boolean_assign: mask size does not match array size");
+    }
+
+    const uint8_t* m_ptr = mask_b->data<uint8_t>();
+    size_t elem_size = itemsize();
+    uint8_t* dst = static_cast<uint8_t*>(raw_data());
+    const uint8_t* src = static_cast<const uint8_t*>(val_c->raw_data());
+    size_t val_count = val_c->size();
+
+    size_t v_idx = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (m_ptr[i]) {
+            size_t src_offset = (val_count > 0 ? (v_idx % val_count) : 0) * elem_size;
+            std::memcpy(dst + i * elem_size, src + src_offset, elem_size);
+            v_idx++;
+        }
+    }
+}
+
+void NDArray::boolean_assign_scalar(const NDArray& mask, double value) {
+    auto mask_b = mask.astype(DataType::Bool, false)->ascontiguousarray();
+    size_t n = size();
+    if (mask_b->size() != n) {
+        throw std::invalid_argument("boolean_assign_scalar: mask size does not match array size");
+    }
+    const uint8_t* m_ptr = mask_b->data<uint8_t>();
+
+    if (dtype_ == DataType::Float64) {
+        double* p = data<double>();
+        for (size_t i = 0; i < n; ++i) {
+            if (m_ptr[i]) p[i] = value;
+        }
+    } else if (dtype_ == DataType::Float32) {
+        float* p = data<float>();
+        float fv = static_cast<float>(value);
+        for (size_t i = 0; i < n; ++i) {
+            if (m_ptr[i]) p[i] = fv;
+        }
+    } else if (dtype_ == DataType::Int64) {
+        int64_t* p = data<int64_t>();
+        int64_t iv = static_cast<int64_t>(value);
+        for (size_t i = 0; i < n; ++i) {
+            if (m_ptr[i]) p[i] = iv;
+        }
+    } else if (dtype_ == DataType::Int32) {
+        int32_t* p = data<int32_t>();
+        int32_t iv = static_cast<int32_t>(value);
+        for (size_t i = 0; i < n; ++i) {
+            if (m_ptr[i]) p[i] = iv;
+        }
+    }
+}
+
+// =============================================================================
+// Phase 133: Multi-Axis Reductions (var, std)
+// =============================================================================
+std::shared_ptr<NDArray> NDArray::var(const std::vector<int64_t>& axes, int64_t ddof, bool keepdims) const {
+    auto mu = mean(axes, true);
+    auto diff = subtract(*mu);
+    auto sq = diff->multiply(*diff);
+    auto s = sq->sum(axes, keepdims);
+
+    size_t total_n = axes.empty() ? size() : 1;
+    if (!axes.empty()) {
+        for (auto ax : axes) {
+            int64_t real_ax = ax < 0 ? ax + static_cast<int64_t>(ndim()) : ax;
+            total_n *= shape_[real_ax];
+        }
+    }
+    double denom = static_cast<double>(total_n > static_cast<size_t>(ddof) ? total_n - ddof : 1);
+    return s->divide_scalar(denom);
+}
+
+std::shared_ptr<NDArray> NDArray::std_dev(const std::vector<int64_t>& axes, int64_t ddof, bool keepdims) const {
+    return var(axes, ddof, keepdims)->sqrt();
+}
+
+// =============================================================================
+// Phase 134: Extremum & Search Kernels (argmin, argmax, nanmin, etc.)
+// =============================================================================
+std::shared_ptr<NDArray> NDArray::argmin(int64_t axis, bool keepdims) const {
+    auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+    if (axis == -1 || ndim() == 1) {
+        size_t n = contig->size();
+        int64_t best_idx = 0;
+        if (dtype_ == DataType::Float64) {
+            const double* p = contig->data<double>();
+            double best_val = p[0];
+            for (size_t i = 1; i < n; ++i) {
+                if (p[i] < best_val) { best_val = p[i]; best_idx = static_cast<int64_t>(i); }
+            }
+        } else if (dtype_ == DataType::Float32) {
+            const float* p = contig->data<float>();
+            float best_val = p[0];
+            for (size_t i = 1; i < n; ++i) {
+                if (p[i] < best_val) { best_val = p[i]; best_idx = static_cast<int64_t>(i); }
+            }
+        } else {
+            auto f64 = contig->astype(DataType::Float64, false);
+            return f64->argmin(axis, keepdims);
+        }
+        auto out = create(keepdims ? std::vector<int64_t>(ndim(), 1) : std::vector<int64_t>{1}, DataType::Int64, device(), false);
+        out->data<int64_t>()[0] = best_idx;
+        return out;
+    }
+
+    int64_t real_ax = axis < 0 ? axis + static_cast<int64_t>(ndim()) : axis;
+    int64_t outer_size = 1;
+    for (int64_t i = 0; i < real_ax; ++i) outer_size *= shape_[i];
+    int64_t ax_dim = shape_[real_ax];
+    int64_t inner_size = 1;
+    for (size_t i = real_ax + 1; i < ndim(); ++i) inner_size *= shape_[i];
+
+    std::vector<int64_t> out_shape = shape_;
+    if (keepdims) out_shape[real_ax] = 1;
+    else out_shape.erase(out_shape.begin() + real_ax);
+    if (out_shape.empty()) out_shape = {1};
+
+    auto out = create(out_shape, DataType::Int64, device(), false);
+    int64_t* dst = out->data<int64_t>();
+
+    auto f64 = contig->astype(DataType::Float64, false);
+    const double* src = f64->data<double>();
+
+    for (int64_t o = 0; o < outer_size; ++o) {
+        for (int64_t in = 0; in < inner_size; ++in) {
+            int64_t best_i = 0;
+            double best_v = src[o * ax_dim * inner_size + 0 * inner_size + in];
+            for (int64_t a = 1; a < ax_dim; ++a) {
+                double v = src[o * ax_dim * inner_size + a * inner_size + in];
+                if (v < best_v) { best_v = v; best_i = a; }
+            }
+            dst[o * inner_size + in] = best_i;
+        }
+    }
+    return out;
+}
+
+std::shared_ptr<NDArray> NDArray::argmax(int64_t axis, bool keepdims) const {
+    auto neg = negative();
+    return neg->argmin(axis, keepdims);
+}
+
+std::shared_ptr<NDArray> NDArray::nanmin(const std::vector<int64_t>& axes, bool keepdims) const {
+    auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+    auto f64 = contig->astype(DataType::Float64, false);
+    const double* p = f64->data<double>();
+    size_t n = f64->size();
+
+    double min_v = std::numeric_limits<double>::infinity();
+    for (size_t i = 0; i < n; ++i) {
+        if (!std::isnan(p[i]) && p[i] < min_v) min_v = p[i];
+    }
+    auto out = create(keepdims ? std::vector<int64_t>(ndim(), 1) : std::vector<int64_t>{1}, dtype_, device(), false);
+    if (dtype_ == DataType::Float32) out->data<float>()[0] = static_cast<float>(min_v);
+    else out->data<double>()[0] = min_v;
+    return out;
+}
+
+std::shared_ptr<NDArray> NDArray::nanmax(const std::vector<int64_t>& axes, bool keepdims) const {
+    auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+    auto f64 = contig->astype(DataType::Float64, false);
+    const double* p = f64->data<double>();
+    size_t n = f64->size();
+
+    double max_v = -std::numeric_limits<double>::infinity();
+    for (size_t i = 0; i < n; ++i) {
+        if (!std::isnan(p[i]) && p[i] > max_v) max_v = p[i];
+    }
+    auto out = create(keepdims ? std::vector<int64_t>(ndim(), 1) : std::vector<int64_t>{1}, dtype_, device(), false);
+    if (dtype_ == DataType::Float32) out->data<float>()[0] = static_cast<float>(max_v);
+    else out->data<double>()[0] = max_v;
+    return out;
+}
+
+std::shared_ptr<NDArray> NDArray::nanargmin(int64_t axis, bool keepdims) const {
+    auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+    auto f64 = contig->astype(DataType::Float64, false);
+    const double* p = f64->data<double>();
+    size_t n = f64->size();
+
+    int64_t best_idx = -1;
+    double best_v = std::numeric_limits<double>::infinity();
+    for (size_t i = 0; i < n; ++i) {
+        if (!std::isnan(p[i]) && p[i] < best_v) {
+            best_v = p[i];
+            best_idx = static_cast<int64_t>(i);
+        }
+    }
+    auto out = create(keepdims ? std::vector<int64_t>(ndim(), 1) : std::vector<int64_t>{1}, DataType::Int64, device(), false);
+    out->data<int64_t>()[0] = best_idx >= 0 ? best_idx : 0;
+    return out;
+}
+
+std::shared_ptr<NDArray> NDArray::nanargmax(int64_t axis, bool keepdims) const {
+    auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+    auto f64 = contig->astype(DataType::Float64, false);
+    const double* p = f64->data<double>();
+    size_t n = f64->size();
+
+    int64_t best_idx = -1;
+    double best_v = -std::numeric_limits<double>::infinity();
+    for (size_t i = 0; i < n; ++i) {
+        if (!std::isnan(p[i]) && p[i] > best_v) {
+            best_v = p[i];
+            best_idx = static_cast<int64_t>(i);
+        }
+    }
+    auto out = create(keepdims ? std::vector<int64_t>(ndim(), 1) : std::vector<int64_t>{1}, DataType::Int64, device(), false);
+    out->data<int64_t>()[0] = best_idx >= 0 ? best_idx : 0;
+    return out;
+}
+
+// =============================================================================
+// Phase 135: Sorting Algorithms (sort, argsort)
+// =============================================================================
+std::shared_ptr<NDArray> NDArray::sort(int64_t axis, const std::string& kind) const {
+    (void)kind;
+    auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+    auto out = create(shape_, dtype_, device(), false);
+    std::memcpy(out->raw_data(), contig->raw_data(), nbytes());
+
+    int64_t real_ax = axis < 0 ? axis + static_cast<int64_t>(ndim()) : axis;
+    int64_t outer_size = 1;
+    for (int64_t i = 0; i < real_ax; ++i) outer_size *= shape_[i];
+    int64_t ax_dim = shape_[real_ax];
+    int64_t inner_size = 1;
+    for (size_t i = real_ax + 1; i < ndim(); ++i) inner_size *= shape_[i];
+
+    if (inner_size == 1) {
+        if (dtype_ == DataType::Float64) {
+            double* p = out->data<double>();
+            for (int64_t o = 0; o < outer_size; ++o) {
+                std::sort(p + o * ax_dim, p + (o + 1) * ax_dim);
+            }
+        } else if (dtype_ == DataType::Float32) {
+            float* p = out->data<float>();
+            for (int64_t o = 0; o < outer_size; ++o) {
+                std::sort(p + o * ax_dim, p + (o + 1) * ax_dim);
+            }
+        } else if (dtype_ == DataType::Int64) {
+            int64_t* p = out->data<int64_t>();
+            for (int64_t o = 0; o < outer_size; ++o) {
+                std::sort(p + o * ax_dim, p + (o + 1) * ax_dim);
+            }
+        }
+    } else {
+        // Non-last axis sort
+        auto f64 = out->astype(DataType::Float64, false);
+        double* p = f64->data<double>();
+        std::vector<double> slice_buf(ax_dim);
+        for (int64_t o = 0; o < outer_size; ++o) {
+            for (int64_t in = 0; in < inner_size; ++in) {
+                for (int64_t a = 0; a < ax_dim; ++a) {
+                    slice_buf[a] = p[o * ax_dim * inner_size + a * inner_size + in];
+                }
+                std::sort(slice_buf.begin(), slice_buf.end());
+                for (int64_t a = 0; a < ax_dim; ++a) {
+                    p[o * ax_dim * inner_size + a * inner_size + in] = slice_buf[a];
+                }
+            }
+        }
+        return f64->astype(dtype_, false);
+    }
+    return out;
+}
+
+std::shared_ptr<NDArray> NDArray::argsort(int64_t axis, const std::string& kind) const {
+    (void)kind;
+    auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+    auto out = create(shape_, DataType::Int64, device(), false);
+    int64_t* dst = out->data<int64_t>();
+
+    int64_t real_ax = axis < 0 ? axis + static_cast<int64_t>(ndim()) : axis;
+    int64_t outer_size = 1;
+    for (int64_t i = 0; i < real_ax; ++i) outer_size *= shape_[i];
+    int64_t ax_dim = shape_[real_ax];
+    int64_t inner_size = 1;
+    for (size_t i = real_ax + 1; i < ndim(); ++i) inner_size *= shape_[i];
+
+    auto f64 = contig->astype(DataType::Float64, false);
+    const double* src = f64->data<double>();
+
+    std::vector<int64_t> p_indices(ax_dim);
+    for (int64_t o = 0; o < outer_size; ++o) {
+        for (int64_t in = 0; in < inner_size; ++in) {
+            std::iota(p_indices.begin(), p_indices.end(), 0);
+            std::stable_sort(p_indices.begin(), p_indices.end(), [&](int64_t a, int64_t b) {
+                return src[o * ax_dim * inner_size + a * inner_size + in] <
+                       src[o * ax_dim * inner_size + b * inner_size + in];
+            });
+            for (int64_t a = 0; a < ax_dim; ++a) {
+                dst[o * ax_dim * inner_size + a * inner_size + in] = p_indices[a];
+            }
+        }
+    }
+    return out;
+}
+
+// =============================================================================
+// Phase 136: Quantile, Median & Percentile Kernels
+// =============================================================================
+std::shared_ptr<NDArray> NDArray::quantile(double q, const std::vector<int64_t>& axes, bool keepdims) const {
+    if (q < 0.0 || q > 1.0) throw std::invalid_argument("quantile: q must be between 0 and 1");
+    auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+    auto f64 = contig->astype(DataType::Float64, false);
+    size_t n = f64->size();
+
+    std::vector<double> buf(n);
+    std::memcpy(buf.data(), f64->raw_data(), n * sizeof(double));
+
+    size_t target_idx = static_cast<size_t>(q * (n - 1));
+    std::nth_element(buf.begin(), buf.begin() + target_idx, buf.end());
+    double val = buf[target_idx];
+
+    auto out = create(keepdims ? std::vector<int64_t>(ndim(), 1) : std::vector<int64_t>{1}, DataType::Float64, device(), false);
+    out->data<double>()[0] = val;
+    return out;
+}
+
+std::shared_ptr<NDArray> NDArray::percentile(double q, const std::vector<int64_t>& axes, bool keepdims) const {
+    return quantile(q / 100.0, axes, keepdims);
+}
+
+std::shared_ptr<NDArray> NDArray::median(const std::vector<int64_t>& axes, bool keepdims) const {
+    return quantile(0.5, axes, keepdims);
+}
+
+// =============================================================================
+// Phase 137: Cumulative Reductions (cumprod, cummin, cummax)
+// =============================================================================
+std::shared_ptr<NDArray> NDArray::cumprod(int64_t axis) const {
+    (void)axis;
+    auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+    auto out = create(shape_, dtype_, device(), false);
+    size_t n = size();
+
+    if (dtype_ == DataType::Float64) {
+        const double* s = contig->data<double>();
+        double* d = out->data<double>();
+        double acc = 1.0;
+        for (size_t i = 0; i < n; ++i) { acc *= s[i]; d[i] = acc; }
+    } else if (dtype_ == DataType::Float32) {
+        const float* s = contig->data<float>();
+        float* d = out->data<float>();
+        float acc = 1.0f;
+        for (size_t i = 0; i < n; ++i) { acc *= s[i]; d[i] = acc; }
+    } else {
+        auto casted = contig->astype(DataType::Float64, false);
+        return casted->cumprod(axis)->astype(dtype_, false);
+    }
+    return out;
+}
+
+std::shared_ptr<NDArray> NDArray::cummin(int64_t axis) const {
+    (void)axis;
+    auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+    auto out = create(shape_, dtype_, device(), false);
+    size_t n = size();
+
+    if (dtype_ == DataType::Float64) {
+        const double* s = contig->data<double>();
+        double* d = out->data<double>();
+        double acc = std::numeric_limits<double>::infinity();
+        for (size_t i = 0; i < n; ++i) { if (s[i] < acc) acc = s[i]; d[i] = acc; }
+    } else if (dtype_ == DataType::Float32) {
+        const float* s = contig->data<float>();
+        float* d = out->data<float>();
+        float acc = std::numeric_limits<float>::infinity();
+        for (size_t i = 0; i < n; ++i) { if (s[i] < acc) acc = s[i]; d[i] = acc; }
+    } else {
+        auto casted = contig->astype(DataType::Float64, false);
+        return casted->cummin(axis)->astype(dtype_, false);
+    }
+    return out;
+}
+
+std::shared_ptr<NDArray> NDArray::cummax(int64_t axis) const {
+    (void)axis;
+    auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+    auto out = create(shape_, dtype_, device(), false);
+    size_t n = size();
+
+    if (dtype_ == DataType::Float64) {
+        const double* s = contig->data<double>();
+        double* d = out->data<double>();
+        double acc = -std::numeric_limits<double>::infinity();
+        for (size_t i = 0; i < n; ++i) { if (s[i] > acc) acc = s[i]; d[i] = acc; }
+    } else if (dtype_ == DataType::Float32) {
+        const float* s = contig->data<float>();
+        float* d = out->data<float>();
+        float acc = -std::numeric_limits<float>::infinity();
+        for (size_t i = 0; i < n; ++i) { if (s[i] > acc) acc = s[i]; d[i] = acc; }
+    } else {
+        auto casted = contig->astype(DataType::Float64, false);
+        return casted->cummax(axis)->astype(dtype_, false);
+    }
+    return out;
+}
+
+// =============================================================================
+// Phase 138: Array Reshaping, Flattening & Ravel
+// =============================================================================
+std::shared_ptr<NDArray> NDArray::ravel() const {
+    return is_c_contiguous() ? reshape({static_cast<int64_t>(size())}) : flatten();
+}
+
+std::shared_ptr<NDArray> NDArray::flatten() const {
+    auto contig = ascontiguousarray();
+    auto out = create({static_cast<int64_t>(size())}, dtype_, device(), false);
+    std::memcpy(out->raw_data(), contig->raw_data(), nbytes());
+    return out;
+}
+
+std::shared_ptr<NDArray> NDArray::squeeze(const std::vector<int64_t>& axes) const {
+    std::vector<int64_t> new_shape;
+    std::vector<int64_t> new_strides;
+    for (size_t i = 0; i < ndim(); ++i) {
+        bool should_squeeze = false;
+        if (shape_[i] == 1) {
+            if (axes.empty()) {
+                should_squeeze = true;
+            } else {
+                for (auto a : axes) {
+                    int64_t ra = a < 0 ? a + static_cast<int64_t>(ndim()) : a;
+                    if (ra == static_cast<int64_t>(i)) { should_squeeze = true; break; }
+                }
+            }
+        }
+        if (!should_squeeze) {
+            new_shape.push_back(shape_[i]);
+            new_strides.push_back(strides_[i]);
+        }
+    }
+    if (new_shape.empty()) {
+        new_shape = {1};
+        new_strides = {static_cast<int64_t>(itemsize())};
+    }
+    return std::make_shared<NDArray>(new_shape, new_strides, dtype_, buffer_, offset_bytes_, base_ ? base_ : std::const_pointer_cast<NDArray>(shared_from_this()));
+}
+
+std::shared_ptr<NDArray> NDArray::expand_dims(const std::vector<int64_t>& axes) const {
+    std::vector<int64_t> new_shape = shape_;
+    for (auto ax : axes) {
+        int64_t ra = ax < 0 ? ax + static_cast<int64_t>(new_shape.size()) + 1 : ax;
+        if (ra < 0) ra = 0;
+        if (ra > static_cast<int64_t>(new_shape.size())) ra = static_cast<int64_t>(new_shape.size());
+        new_shape.insert(new_shape.begin() + ra, 1);
+    }
+    return reshape(new_shape);
+}
+
+// =============================================================================
+// Phase 139: Array Concatenation, Stacking & Splitting
+// =============================================================================
+std::shared_ptr<NDArray> NDArray::concatenate(const std::vector<std::shared_ptr<NDArray>>& arrays, int64_t axis) {
+    if (arrays.empty()) throw std::invalid_argument("concatenate: need at least one array to concatenate");
+    size_t nd = arrays[0]->ndim();
+    int64_t real_ax = axis < 0 ? axis + static_cast<int64_t>(nd) : axis;
+    DataType dt = arrays[0]->dtype();
+
+    int64_t concat_dim = 0;
+    for (auto& arr : arrays) {
+        if (arr->ndim() != nd) throw std::invalid_argument("concatenate: all input arrays must have the same number of dimensions");
+        concat_dim += arr->shape()[real_ax];
+    }
+
+    std::vector<int64_t> out_shape = arrays[0]->shape();
+    out_shape[real_ax] = concat_dim;
+    auto out = create(out_shape, dt, arrays[0]->device(), false);
+
+    int64_t outer_size = 1;
+    for (int64_t i = 0; i < real_ax; ++i) outer_size *= out_shape[i];
+    int64_t inner_size = 1;
+    for (size_t i = real_ax + 1; i < nd; ++i) inner_size *= out_shape[i];
+    size_t elem_size = data_type_size(dt);
+
+    uint8_t* dst = static_cast<uint8_t*>(out->raw_data());
+
+    for (int64_t o = 0; o < outer_size; ++o) {
+        int64_t offset_in_concat = 0;
+        for (auto& arr : arrays) {
+            auto contig = arr->is_c_contiguous() ? arr : arr->ascontiguousarray();
+            const uint8_t* src = static_cast<const uint8_t*>(contig->raw_data());
+            int64_t cur_dim = arr->shape()[real_ax];
+
+            const uint8_t* s_block = src + (o * cur_dim * inner_size) * elem_size;
+            uint8_t* d_block = dst + (o * concat_dim * inner_size + offset_in_concat * inner_size) * elem_size;
+            std::memcpy(d_block, s_block, cur_dim * inner_size * elem_size);
+            offset_in_concat += cur_dim;
+        }
+    }
+    return out;
+}
+
+std::shared_ptr<NDArray> NDArray::stack(const std::vector<std::shared_ptr<NDArray>>& arrays, int64_t axis) {
+    if (arrays.empty()) throw std::invalid_argument("stack: need at least one array");
+    std::vector<std::shared_ptr<NDArray>> expanded;
+    for (auto& a : arrays) {
+        expanded.push_back(a->expand_dims({axis}));
+    }
+    return concatenate(expanded, axis);
+}
+
+std::shared_ptr<NDArray> NDArray::vstack(const std::vector<std::shared_ptr<NDArray>>& arrays) {
+    if (arrays.empty()) throw std::invalid_argument("vstack: need at least one array");
+    if (arrays[0]->ndim() == 1) {
+        std::vector<std::shared_ptr<NDArray>> expanded;
+        for (auto& a : arrays) expanded.push_back(a->expand_dims({0}));
+        return concatenate(expanded, 0);
+    }
+    return concatenate(arrays, 0);
+}
+
+std::shared_ptr<NDArray> NDArray::hstack(const std::vector<std::shared_ptr<NDArray>>& arrays) {
+    if (arrays.empty()) throw std::invalid_argument("hstack: need at least one array");
+    if (arrays[0]->ndim() == 1) return concatenate(arrays, 0);
+    return concatenate(arrays, 1);
+}
+
+std::shared_ptr<NDArray> NDArray::dstack(const std::vector<std::shared_ptr<NDArray>>& arrays) {
+    if (arrays.empty()) throw std::invalid_argument("dstack: need at least one array");
+    std::vector<std::shared_ptr<NDArray>> reshaped;
+    for (auto& a : arrays) {
+        if (a->ndim() == 1) reshaped.push_back(a->reshape({1, static_cast<int64_t>(a->size()), 1}));
+        else if (a->ndim() == 2) reshaped.push_back(a->expand_dims({2}));
+        else reshaped.push_back(a);
+    }
+    return concatenate(reshaped, 2);
+}
+
+std::vector<std::shared_ptr<NDArray>> NDArray::split(int64_t sections, int64_t axis) const {
+    int64_t real_ax = axis < 0 ? axis + static_cast<int64_t>(ndim()) : axis;
+    int64_t dim = shape_[real_ax];
+    if (dim % sections != 0) throw std::invalid_argument("split: array split does not result in an equal division");
+    int64_t step = dim / sections;
+    std::vector<std::shared_ptr<NDArray>> parts;
+    for (int64_t i = 0; i < sections; ++i) {
+        std::vector<Slice> slices;
+        for (size_t d = 0; d < ndim(); ++d) {
+            if (static_cast<int64_t>(d) == real_ax) slices.emplace_back(i * step, (i + 1) * step, 1);
+            else slices.emplace_back(0, shape_[d], 1);
+        }
+        parts.push_back(slice(slices));
+    }
+    return parts;
+}
+
+std::vector<std::shared_ptr<NDArray>> NDArray::split(const std::vector<int64_t>& indices, int64_t axis) const {
+    int64_t real_ax = axis < 0 ? axis + static_cast<int64_t>(ndim()) : axis;
+    int64_t dim = shape_[real_ax];
+
+    std::vector<int64_t> cuts = {0};
+    cuts.insert(cuts.end(), indices.begin(), indices.end());
+    cuts.push_back(dim);
+
+    std::vector<std::shared_ptr<NDArray>> parts;
+    for (size_t i = 0; i < cuts.size() - 1; ++i) {
+        std::vector<Slice> slices;
+        for (size_t d = 0; d < ndim(); ++d) {
+            if (static_cast<int64_t>(d) == real_ax) slices.emplace_back(cuts[i], cuts[i + 1], 1);
+            else slices.emplace_back(0, shape_[d], 1);
+        }
+        parts.push_back(slice(slices));
+    }
+    return parts;
+}
+
+// =============================================================================
+// Phase 140: Set Operations on 1D Arrays
+// =============================================================================
+std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<NDArray>>
+NDArray::unique(bool return_index, bool return_inverse, bool return_counts) const {
+    auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
+    auto f64 = contig->astype(DataType::Float64, false);
+    size_t n = f64->size();
+
+    std::vector<std::pair<double, int64_t>> indexed_vals(n);
+    const double* src = f64->data<double>();
+    for (size_t i = 0; i < n; ++i) {
+        indexed_vals[i] = {src[i], static_cast<int64_t>(i)};
+    }
+    std::sort(indexed_vals.begin(), indexed_vals.end(), [](const auto& a, const auto& b) {
+        return a.first < b.first;
+    });
+
+    std::vector<double> unique_vals;
+    std::vector<int64_t> first_indices;
+    std::vector<int64_t> inverse_indices(n);
+    std::vector<int64_t> counts;
+
+    for (size_t i = 0; i < n; ++i) {
+        if (unique_vals.empty() || indexed_vals[i].first != unique_vals.back()) {
+            unique_vals.push_back(indexed_vals[i].first);
+            first_indices.push_back(indexed_vals[i].second);
+            counts.push_back(1);
+        } else {
+            counts.back()++;
+        }
+        inverse_indices[indexed_vals[i].second] = static_cast<int64_t>(unique_vals.size() - 1);
+    }
+
+    size_t u_n = unique_vals.size();
+    auto u_arr = create({static_cast<int64_t>(u_n)}, dtype_, device(), false);
+    if (dtype_ == DataType::Float64) {
+        std::memcpy(u_arr->raw_data(), unique_vals.data(), u_n * sizeof(double));
+    } else {
+        auto u_f64 = create({static_cast<int64_t>(u_n)}, DataType::Float64, device(), false);
+        std::memcpy(u_f64->raw_data(), unique_vals.data(), u_n * sizeof(double));
+        u_arr = u_f64->astype(dtype_, false);
+    }
+
+    std::shared_ptr<NDArray> idx_arr = nullptr;
+    if (return_index) {
+        idx_arr = create({static_cast<int64_t>(u_n)}, DataType::Int64, device(), false);
+        std::memcpy(idx_arr->raw_data(), first_indices.data(), u_n * sizeof(int64_t));
+    }
+    std::shared_ptr<NDArray> inv_arr = nullptr;
+    if (return_inverse) {
+        inv_arr = create({static_cast<int64_t>(n)}, DataType::Int64, device(), false);
+        std::memcpy(inv_arr->raw_data(), inverse_indices.data(), n * sizeof(int64_t));
+    }
+    std::shared_ptr<NDArray> cnt_arr = nullptr;
+    if (return_counts) {
+        cnt_arr = create({static_cast<int64_t>(u_n)}, DataType::Int64, device(), false);
+        std::memcpy(cnt_arr->raw_data(), counts.data(), u_n * sizeof(int64_t));
+    }
+    return {u_arr, idx_arr, inv_arr, cnt_arr};
+}
+
+std::shared_ptr<NDArray> NDArray::intersect1d(const NDArray& ar1, const NDArray& ar2, bool assume_unique) {
+    (void)assume_unique;
+    auto [u1, idx1, inv1, cnt1] = ar1.unique();
+    auto [u2, idx2, inv2, cnt2] = ar2.unique();
+    auto u1_f64 = u1->astype(DataType::Float64, false)->ascontiguousarray();
+    auto u2_f64 = u2->astype(DataType::Float64, false)->ascontiguousarray();
+
+    std::vector<double> inter;
+    const double* p1 = u1_f64->data<double>();
+    const double* p2 = u2_f64->data<double>();
+    size_t i = 0, j = 0;
+    while (i < u1_f64->size() && j < u2_f64->size()) {
+        if (p1[i] == p2[j]) {
+            inter.push_back(p1[i]);
+            i++; j++;
+        } else if (p1[i] < p2[j]) {
+            i++;
+        } else {
+            j++;
+        }
+    }
+    auto out = create({static_cast<int64_t>(inter.size())}, ar1.dtype(), ar1.device(), false);
+    if (ar1.dtype() == DataType::Float64) {
+        std::memcpy(out->raw_data(), inter.data(), inter.size() * sizeof(double));
+    } else {
+        auto out_f64 = create({static_cast<int64_t>(inter.size())}, DataType::Float64, ar1.device(), false);
+        std::memcpy(out_f64->raw_data(), inter.data(), inter.size() * sizeof(double));
+        out = out_f64->astype(ar1.dtype(), false);
+    }
+    return out;
+}
+
+std::shared_ptr<NDArray> NDArray::isin(const NDArray& element, const NDArray& test_elements) {
+    auto [u_test, idx, inv, cnt] = test_elements.unique();
+    auto test_f64 = u_test->astype(DataType::Float64, false)->ascontiguousarray();
+    auto elem_c = element.astype(DataType::Float64, false)->ascontiguousarray();
+
+    const double* t_data = test_f64->data<double>();
+    size_t t_size = test_f64->size();
+
+    size_t n = elem_c->size();
+    auto out = create(element.shape(), DataType::Bool, element.device(), false);
+    uint8_t* dst = out->data<uint8_t>();
+    const double* src = elem_c->data<double>();
+
+    for (size_t i = 0; i < n; ++i) {
+        dst[i] = std::binary_search(t_data, t_data + t_size, src[i]) ? 1 : 0;
+    }
+    return out;
+}
+
+std::shared_ptr<NDArray> NDArray::setdiff1d(const NDArray& ar1, const NDArray& ar2, bool assume_unique) {
+    (void)assume_unique;
+    auto [u1, idx1, inv1, cnt1] = ar1.unique();
+    auto [u2, idx2, inv2, cnt2] = ar2.unique();
+    auto u1_f64 = u1->astype(DataType::Float64, false)->ascontiguousarray();
+    auto u2_f64 = u2->astype(DataType::Float64, false)->ascontiguousarray();
+
+    std::vector<double> diff;
+    const double* p1 = u1_f64->data<double>();
+    const double* p2 = u2_f64->data<double>();
+    size_t i = 0, j = 0;
+    while (i < u1_f64->size()) {
+        if (j >= u2_f64->size() || p1[i] < p2[j]) {
+            diff.push_back(p1[i]);
+            i++;
+        } else if (p1[i] == p2[j]) {
+            i++;
+        } else {
+            j++;
+        }
+    }
+    auto out = create({static_cast<int64_t>(diff.size())}, ar1.dtype(), ar1.device(), false);
+    if (ar1.dtype() == DataType::Float64) {
+        std::memcpy(out->raw_data(), diff.data(), diff.size() * sizeof(double));
+    } else {
+        auto out_f64 = create({static_cast<int64_t>(diff.size())}, DataType::Float64, ar1.device(), false);
+        std::memcpy(out_f64->raw_data(), diff.data(), diff.size() * sizeof(double));
+        out = out_f64->astype(ar1.dtype(), false);
+    }
+    return out;
+}
+
+std::shared_ptr<NDArray> NDArray::union1d(const NDArray& ar1, const NDArray& ar2) {
+    auto c = concatenate({std::const_pointer_cast<NDArray>(ar1.shared_from_this())->ravel(),
+                          std::const_pointer_cast<NDArray>(ar2.shared_from_this())->ravel()});
+    auto [u, idx, inv, cnt] = c->unique();
+    return u;
 }
 
 } // namespace openkl

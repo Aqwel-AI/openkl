@@ -1039,6 +1039,12 @@ def backend_info() -> dict:
 from .ndarray import NDArray
 from . import numpy
 from .numpy import array, zeros, ones, empty, asarray, ascontiguousarray
+from .numpy import random
+from .numpy import fft
+
+# 60. Hardware-Accelerated Visual Analytics (Phases 151–200)
+from . import plot
+from . import pyplot
 
 
 

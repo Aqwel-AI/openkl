@@ -5,6 +5,9 @@
 
 #include "openkl/openkl.hpp"
 #include "openkl/linalg.hpp"
+#include "openkl/random.hpp"
+#include "openkl/fft.hpp"
+#include "openkl/plot.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -2129,6 +2132,49 @@ PYBIND11_MODULE(_openkl, m) {
         .def("dot", &NDArray::dot, py::arg("other"))
         .def("trace", &NDArray::trace, py::arg("offset") = 0, py::arg("axis1") = 0, py::arg("axis2") = 1)
         .def("__matmul__", [](const NDArray& a, const NDArray& b) { return a.matmul(b); })
+        // Phase 131: Fancy Indexing & Take / Put
+        .def("take", &NDArray::take, py::arg("indices"), py::arg("axis") = -1)
+        .def("put", &NDArray::put, py::arg("indices"), py::arg("values"), py::arg("axis") = -1)
+        .def("fancy_index", &NDArray::fancy_index, py::arg("index_arrays"))
+        .def("fancy_assign", &NDArray::fancy_assign, py::arg("index_arrays"), py::arg("values"))
+        // Phase 132: Boolean Masking
+        .def("boolean_mask", &NDArray::boolean_mask, py::arg("mask"))
+        .def("boolean_assign", &NDArray::boolean_assign, py::arg("mask"), py::arg("values"))
+        .def("boolean_assign_scalar", &NDArray::boolean_assign_scalar, py::arg("mask"), py::arg("value"))
+        // Phase 133: Multi-Axis Reductions
+        .def("var", &NDArray::var, py::arg("axes") = std::vector<int64_t>{}, py::arg("ddof") = 0, py::arg("keepdims") = false)
+        .def("std", &NDArray::std_dev, py::arg("axes") = std::vector<int64_t>{}, py::arg("ddof") = 0, py::arg("keepdims") = false)
+        // Phase 134: Extremum & Search Kernels
+        .def("argmin", &NDArray::argmin, py::arg("axis") = -1, py::arg("keepdims") = false)
+        .def("argmax", &NDArray::argmax, py::arg("axis") = -1, py::arg("keepdims") = false)
+        .def("nanmin", &NDArray::nanmin, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        .def("nanmax", &NDArray::nanmax, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        .def("nanargmin", &NDArray::nanargmin, py::arg("axis") = -1, py::arg("keepdims") = false)
+        .def("nanargmax", &NDArray::nanargmax, py::arg("axis") = -1, py::arg("keepdims") = false)
+        // Phase 135: Sorting
+        .def("sort", &NDArray::sort, py::arg("axis") = -1, py::arg("kind") = "quicksort")
+        .def("argsort", &NDArray::argsort, py::arg("axis") = -1, py::arg("kind") = "quicksort")
+        // Phase 136: Quantiles
+        .def("quantile", &NDArray::quantile, py::arg("q"), py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        .def("percentile", &NDArray::percentile, py::arg("q"), py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        .def("median", &NDArray::median, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        // Phase 137: Cumulative
+        .def("cumprod", &NDArray::cumprod, py::arg("axis") = -1)
+        .def("cummin", &NDArray::cummin, py::arg("axis") = -1)
+        .def("cummax", &NDArray::cummax, py::arg("axis") = -1)
+        // Phase 138: Reshaping & Squeezing
+        .def("ravel", &NDArray::ravel)
+        .def("flatten", &NDArray::flatten)
+        .def("squeeze", &NDArray::squeeze, py::arg("axes") = std::vector<int64_t>{})
+        .def("expand_dims", &NDArray::expand_dims, py::arg("axes"))
+        // Phase 139: Splitting
+        .def("split_sections", py::overload_cast<int64_t, int64_t>(&NDArray::split, py::const_), py::arg("sections"), py::arg("axis") = 0)
+        .def("split_indices", py::overload_cast<const std::vector<int64_t>&, int64_t>(&NDArray::split, py::const_), py::arg("indices"), py::arg("axis") = 0)
+        // Phase 140: Unique
+        .def("unique", [](const NDArray& self, bool return_index, bool return_inverse, bool return_counts) {
+            auto [u, idx, inv, cnt] = self.unique(return_index, return_inverse, return_counts);
+            return py::make_tuple(u, idx, inv, cnt);
+        }, py::arg("return_index") = false, py::arg("return_inverse") = false, py::arg("return_counts") = false)
         .def("__repr__", &NDArray::to_string, py::arg("max_elements") = 20);
 
     m.def("ndarray_create", [parse_ndarray_dtype, parse_ndarray_device](
@@ -2261,6 +2307,80 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("linalg_lstsq", &linalg::lstsq, py::arg("a"), py::arg("b"), py::arg("rcond") = -1.0);
     m.def("linalg_norm", &linalg::norm, py::arg("a"), py::arg("ord") = "fro", py::arg("axis") = std::vector<int64_t>{}, py::arg("keepdims") = false);
     m.def("linalg_einsum", &linalg::einsum, py::arg("subscripts"), py::arg("operands"));
+
+    // Module 4: Structural Array Functions (Phases 131–140)
+    m.def("ndarray_concatenate", &NDArray::concatenate, py::arg("arrays"), py::arg("axis") = 0);
+    m.def("ndarray_stack", &NDArray::stack, py::arg("arrays"), py::arg("axis") = 0);
+    m.def("ndarray_vstack", &NDArray::vstack, py::arg("arrays"));
+    m.def("ndarray_hstack", &NDArray::hstack, py::arg("arrays"));
+    m.def("ndarray_dstack", &NDArray::dstack, py::arg("arrays"));
+    m.def("ndarray_intersect1d", &NDArray::intersect1d, py::arg("ar1"), py::arg("ar2"), py::arg("assume_unique") = false);
+    m.def("ndarray_isin", &NDArray::isin, py::arg("element"), py::arg("test_elements"));
+    m.def("ndarray_setdiff1d", &NDArray::setdiff1d, py::arg("ar1"), py::arg("ar2"), py::arg("assume_unique") = false);
+    m.def("ndarray_union1d", &NDArray::union1d, py::arg("ar1"), py::arg("ar2"));
+
+    // Module 5: Random, FFT & Signal Processing (Phases 141–150)
+    m.def("random_seed", &random::seed, py::arg("seed"));
+    m.def("random_uniform", [parse_ndarray_dtype](double low, double high, const std::vector<int64_t>& size, const std::string& dtype_str) {
+        return random::uniform(low, high, size, parse_ndarray_dtype(dtype_str));
+    }, py::arg("low") = 0.0, py::arg("high") = 1.0, py::arg("size") = std::vector<int64_t>{}, py::arg("dtype") = "float64");
+    m.def("random_random", &random::random, py::arg("size") = std::vector<int64_t>{});
+    m.def("random_randn", &random::randn, py::arg("size") = std::vector<int64_t>{});
+    m.def("random_normal", &random::normal, py::arg("loc") = 0.0, py::arg("scale") = 1.0, py::arg("size") = std::vector<int64_t>{});
+    m.def("random_randint", [parse_ndarray_dtype](int64_t low, int64_t high, const std::vector<int64_t>& size, const std::string& dtype_str) {
+        return random::randint(low, high, size, parse_ndarray_dtype(dtype_str));
+    }, py::arg("low"), py::arg("high"), py::arg("size") = std::vector<int64_t>{}, py::arg("dtype") = "int64");
+    m.def("random_poisson", &random::poisson, py::arg("lam") = 1.0, py::arg("size") = std::vector<int64_t>{});
+    m.def("random_binomial", &random::binomial, py::arg("n"), py::arg("p"), py::arg("size") = std::vector<int64_t>{});
+    m.def("random_exponential", &random::exponential, py::arg("scale") = 1.0, py::arg("size") = std::vector<int64_t>{});
+    m.def("random_gamma", &random::gamma, py::arg("shape"), py::arg("scale") = 1.0, py::arg("size") = std::vector<int64_t>{});
+    m.def("random_geometric", &random::geometric, py::arg("p"), py::arg("size") = std::vector<int64_t>{});
+    m.def("random_permutation_n", py::overload_cast<int64_t>(&random::permutation), py::arg("n"));
+    m.def("random_permutation_arr", py::overload_cast<const NDArray&>(&random::permutation), py::arg("x"));
+    m.def("random_shuffle", &random::shuffle, py::arg("x"));
+    m.def("random_choice", &random::choice, py::arg("a"), py::arg("size"), py::arg("replace") = true, py::arg("p") = nullptr);
+
+    // FFT
+    m.def("fft_fft", &fft::fft, py::arg("a"), py::arg("n") = -1, py::arg("axis") = -1);
+    m.def("fft_ifft", &fft::ifft, py::arg("a"), py::arg("n") = -1, py::arg("axis") = -1);
+    m.def("fft_rfft", &fft::rfft, py::arg("a"), py::arg("n") = -1, py::arg("axis") = -1);
+    m.def("fft_irfft", &fft::irfft, py::arg("a"), py::arg("n") = -1, py::arg("axis") = -1);
+    m.def("fft_fft2", &fft::fft2, py::arg("a"));
+    m.def("fft_ifft2", &fft::ifft2, py::arg("a"));
+    m.def("fft_fftshift", &fft::fftshift, py::arg("x"), py::arg("axes") = std::vector<int64_t>{});
+    m.def("fft_ifftshift", &fft::ifftshift, py::arg("x"), py::arg("axes") = std::vector<int64_t>{});
+
+    // Numerical, Signal & Stencils
+    m.def("signal_convolve", &convolve, py::arg("a"), py::arg("v"), py::arg("mode") = "full");
+    m.def("signal_correlate", &correlate, py::arg("a"), py::arg("v"), py::arg("mode") = "valid");
+    m.def("polyval", &polyval, py::arg("p"), py::arg("x"));
+    m.def("polyfit", &polyfit, py::arg("x"), py::arg("y"), py::arg("deg"));
+    m.def("roots", &roots, py::arg("p"));
+    m.def("diff", &diff, py::arg("a"), py::arg("n") = 1, py::arg("axis") = -1);
+    m.def("ediff1d", &ediff1d, py::arg("ary"));
+    m.def("gradient", &gradient, py::arg("f"));
+    m.def("interp", &interp, py::arg("x"), py::arg("xp"), py::arg("fp"), py::arg("left") = 0.0, py::arg("right") = 0.0);
+
+    // Module 6: GPU Hardware Rasterization Pipeline (openkl.plot) (Phases 151–160)
+    py::class_<plot::Framebuffer>(m, "Framebuffer")
+        .def_property_readonly("width", &plot::Framebuffer::width)
+        .def_property_readonly("height", &plot::Framebuffer::height)
+        .def_property_readonly("size_bytes", &plot::Framebuffer::size_bytes)
+        .def("to_ndarray", &plot::Framebuffer::to_ndarray)
+        .def("save_png", &plot::Framebuffer::save_png, py::arg("filepath"));
+
+    py::class_<plot::Figure>(m, "Figure")
+        .def(py::init<int, int, double>(), py::arg("width") = 800, py::arg("height") = 600, py::arg("dpi") = 100.0)
+        .def_property_readonly("framebuffer", &plot::Figure::framebuffer, py::return_value_policy::reference)
+        .def("plot", &plot::Figure::plot, py::arg("x"), py::arg("y"), py::arg("label") = "", py::arg("color") = "blue", py::arg("line_width") = 1.5)
+        .def("scatter", &plot::Figure::scatter, py::arg("x"), py::arg("y"), py::arg("s") = 4.0, py::arg("color") = "red", py::arg("alpha") = 1.0)
+        .def("set_title", &plot::Figure::set_title, py::arg("title"))
+        .def("set_xlabel", &plot::Figure::set_xlabel, py::arg("label"))
+        .def("set_ylabel", &plot::Figure::set_ylabel, py::arg("label"))
+        .def("grid", &plot::Figure::grid, py::arg("enable") = true)
+        .def("render", &plot::Figure::render)
+        .def("to_numpy", &plot::Figure::to_numpy)
+        .def("savefig", &plot::Figure::savefig, py::arg("filepath"));
 }
 
 
