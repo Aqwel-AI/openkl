@@ -23,6 +23,28 @@ uint16 = "uint16"
 uint8 = "uint8"
 bool_ = "bool"
 
+import array as _py_array
+
+def _shape_and_flatten(obj: Any) -> Tuple[Tuple[int, ...], List[Any]]:
+    if not isinstance(obj, (list, tuple, range)):
+        return (), [obj]
+    if len(obj) == 0:
+        return (0,), []
+    shape = [len(obj)]
+    first_sub = obj[0]
+    if isinstance(first_sub, (list, tuple, range)):
+        sub_shape, _ = _shape_and_flatten(first_sub)
+        shape.extend(sub_shape)
+    flat: List[Any] = []
+    def _flat_rec(o: Any) -> None:
+        for item in o:
+            if isinstance(item, (list, tuple, range)):
+                _flat_rec(item)
+            else:
+                flat.append(item)
+    _flat_rec(obj)
+    return tuple(shape), flat
+
 def array(object: Any, 
           dtype: Optional[str] = None, 
           copy: bool = True, 
@@ -30,6 +52,7 @@ def array(object: Any,
           order: str = "C") -> NDArray:
     """
     Create an OpenKL NDArray from any sequence, buffer, or array.
+    100% standalone implementation with zero runtime dependency on NumPy.
     """
     if isinstance(object, NDArray):
         if copy:
@@ -39,9 +62,54 @@ def array(object: Any,
     if hasattr(object, "__array_interface__") or isinstance(object, (bytes, bytearray, memoryview)):
         return NDArray.from_buffer(object, dtype=dtype or "", device=device, copy=copy)
 
-    import numpy as np
-    np_arr = np.array(object, dtype=dtype)
-    return NDArray.from_buffer(np_arr, dtype=dtype or str(np_arr.dtype), device=device, copy=copy)
+    shape, flat = _shape_and_flatten(object)
+    if len(flat) == 0:
+        return empty(shape, dtype=dtype or "float64", device=device, order=order)
+
+    if dtype is None:
+        if all(isinstance(x, bool) for x in flat):
+            target_dt = "bool"
+        elif all(isinstance(x, int) and not isinstance(x, bool) for x in flat):
+            target_dt = "int64"
+        elif any(isinstance(x, float) for x in flat):
+            target_dt = "float64"
+        else:
+            target_dt = "float64"
+    else:
+        target_dt = str(dtype).lower()
+
+    if target_dt == "float64":
+        buf = _py_array.array('d', [float(x) for x in flat])
+    elif target_dt == "float32":
+        buf = _py_array.array('f', [float(x) for x in flat])
+    elif target_dt == "int64":
+        buf = _py_array.array('q', [int(x) for x in flat])
+    elif target_dt == "int32":
+        buf = _py_array.array('i', [int(x) for x in flat])
+    elif target_dt == "int16":
+        buf = _py_array.array('h', [int(x) for x in flat])
+    elif target_dt == "int8":
+        buf = _py_array.array('b', [int(x) for x in flat])
+    elif target_dt == "uint64":
+        buf = _py_array.array('Q', [int(x) for x in flat])
+    elif target_dt == "uint32":
+        buf = _py_array.array('I', [int(x) for x in flat])
+    elif target_dt == "uint16":
+        buf = _py_array.array('H', [int(x) for x in flat])
+    elif target_dt == "uint8":
+        buf = _py_array.array('B', [int(x) for x in flat])
+    elif target_dt in ("bool", "bool_"):
+        buf = _py_array.array('B', [1 if x else 0 for x in flat])
+        target_dt = "bool"
+    else:
+        buf = _py_array.array('d', [float(x) for x in flat])
+
+    arr = NDArray.from_buffer(buf, dtype=target_dt, device=device, copy=True)
+    if len(shape) > 1 or shape == ():
+        arr = arr.reshape(shape)
+    if order == "F":
+        arr = arr.asfortranarray()
+    return arr
 
 def zeros(shape: Union[int, Tuple[int, ...], List[int]], 
           dtype: str = "float64", 
@@ -254,12 +322,39 @@ def bitwise_not(x: Any) -> NDArray: return ~asarray(x)
 def left_shift(x1: Any, x2: Any) -> NDArray: return asarray(x1) << x2
 def right_shift(x1: Any, x2: Any) -> NDArray: return asarray(x1) >> x2
 
+def nonzero(a: Any) -> Tuple[NDArray, ...]:
+    """
+    Return the indices of the elements that are non-zero.
+    Zero dependency on NumPy.
+    """
+    arr = asarray(a)
+    shape = arr.shape
+    ndim = len(shape)
+    if ndim == 0:
+        val = bool(memoryview(arr._handle).tolist())
+        return (array([0], dtype="int64"),) if val else (array([], dtype="int64"),)
+
+    flat_arr = arr.ravel()
+    flat_list = memoryview(flat_arr._handle).tolist()
+    nz_indices = [i for i, x in enumerate(flat_list) if x != 0 and x is not False]
+
+    if ndim == 1:
+        return (array(nz_indices, dtype="int64"),)
+
+    coords: List[List[int]] = [[] for _ in range(ndim)]
+    for idx in nz_indices:
+        rem = idx
+        for d in range(ndim - 1, -1, -1):
+            dim_size = shape[d]
+            coords[d].append(rem % dim_size)
+            rem //= dim_size
+    return tuple(array(c, dtype="int64") for c in coords)
+
 def where(condition: Any, x: Any = None, y: Any = None) -> Union[NDArray, Tuple[NDArray, ...]]:
     from .. import _openkl
     cond = asarray(condition)
     if x is None and y is None:
-        import numpy as np
-        return tuple(asarray(idx) for idx in np.where(cond.to_numpy()))
+        return nonzero(cond)
     x_arr = asarray(x)
     y_arr = asarray(y)
     return NDArray(_openkl.ndarray_where(cond._handle, x_arr._handle, y_arr._handle))
@@ -298,11 +393,10 @@ class vectorize:
             pass
         # Fallback elementwise iteration
         bc_args = broadcast_arrays(*[asarray(a) for a in converted_args])
-        flat_arrays = [a.to_numpy().ravel() for a in bc_args]
+        flat_arrays = [memoryview(a.ravel()._handle).tolist() for a in bc_args]
         out = [self.pyfunc(*elems) for elems in zip(*flat_arrays)]
-        import numpy as np
-        out_np = np.array(out).reshape(bc_args[0].shape)
-        return asarray(out_np)
+        out_arr = array(out)
+        return out_arr.reshape(bc_args[0].shape)
 
 # Phase 118: Floating-Point Rounding & Clipping
 def floor(x: Any) -> NDArray: return asarray(x).floor()
@@ -585,6 +679,7 @@ __all__ = [
     "left_shift",
     "right_shift",
     "where",
+    "nonzero",
     "vectorize",
     "floor",
     "ceil",

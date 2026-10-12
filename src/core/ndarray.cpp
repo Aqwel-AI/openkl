@@ -2417,9 +2417,16 @@ std::shared_ptr<NDArray> NDArray::quantile(double q, const std::vector<int64_t>&
     std::vector<double> buf(n);
     std::memcpy(buf.data(), f64->raw_data(), n * sizeof(double));
 
-    size_t target_idx = static_cast<size_t>(q * (n - 1));
-    std::nth_element(buf.begin(), buf.begin() + target_idx, buf.end());
-    double val = buf[target_idx];
+    double real_idx = q * (n - 1);
+    size_t i = static_cast<size_t>(real_idx);
+    double fraction = real_idx - static_cast<double>(i);
+
+    std::nth_element(buf.begin(), buf.begin() + i, buf.end());
+    double val = buf[i];
+    if (fraction > 0.0 && i + 1 < n) {
+        double val_next = *std::min_element(buf.begin() + i + 1, buf.end());
+        val = val + fraction * (val_next - val);
+    }
 
     auto out = create(keepdims ? std::vector<int64_t>(ndim(), 1) : std::vector<int64_t>{1}, DataType::Float64, device(), false);
     out->data<double>()[0] = val;

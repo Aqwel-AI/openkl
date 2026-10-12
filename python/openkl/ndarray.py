@@ -5,7 +5,29 @@ sub-microsecond strided slicing, and zero-copy Python Buffer Protocol.
 """
 
 from typing import Tuple, List, Union, Optional, Any
+import array as _py_array
 from . import _openkl
+
+def _wrap_operand(val: Any, target_dtype: str = "float64") -> 'NDArray':
+    if isinstance(val, NDArray):
+        return val
+    if hasattr(val, "_handle"):
+        return NDArray(val._handle)
+    if hasattr(val, "__array_interface__") or isinstance(val, (bytes, bytearray, memoryview)):
+        return NDArray.from_buffer(val, dtype=target_dtype, copy=False)
+    if isinstance(val, (int, float, bool)):
+        dt = target_dtype
+        if dt.startswith("float"):
+            buf = _py_array.array('d', [float(val)])
+        elif dt.startswith("int") or dt.startswith("uint"):
+            buf = _py_array.array('q', [int(val)])
+        elif dt.startswith("bool"):
+            buf = _py_array.array('B', [1 if val else 0])
+        else:
+            buf = _py_array.array('d', [float(val)])
+        return NDArray.from_buffer(buf, dtype=dt, copy=True)
+    from .numpy import array as _array
+    return _array(val, dtype=target_dtype)
 
 class NDArray:
     """
@@ -230,6 +252,13 @@ class NDArray:
         import numpy as np
         return np.asarray(self._handle)
 
+    def tolist(self) -> Any:
+        """
+        Convert OpenKL NDArray to a nested Python list via Python buffer protocol.
+        Zero dependency on NumPy.
+        """
+        return memoryview(self._handle).tolist()
+
     def broadcast_to(self, shape: Any) -> 'NDArray':
         """
         Phase 111: Broadcast array to a new shape with zero memory copy.
@@ -324,20 +353,17 @@ class NDArray:
     # Phase 116: Bitwise Operators
     def __and__(self, other: Any) -> 'NDArray':
         if not isinstance(other, NDArray):
-            import numpy as np
-            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, bool)) else other, dtype=self.dtype))
+            other = _wrap_operand(other, self.dtype)
         return NDArray(self._handle & other._handle)
 
     def __or__(self, other: Any) -> 'NDArray':
         if not isinstance(other, NDArray):
-            import numpy as np
-            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, bool)) else other, dtype=self.dtype))
+            other = _wrap_operand(other, self.dtype)
         return NDArray(self._handle | other._handle)
 
     def __xor__(self, other: Any) -> 'NDArray':
         if not isinstance(other, NDArray):
-            import numpy as np
-            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, bool)) else other, dtype=self.dtype))
+            other = _wrap_operand(other, self.dtype)
         return NDArray(self._handle ^ other._handle)
 
     def __invert__(self) -> 'NDArray':
@@ -345,14 +371,12 @@ class NDArray:
 
     def __lshift__(self, other: Any) -> 'NDArray':
         if not isinstance(other, NDArray):
-            import numpy as np
-            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, bool)) else other, dtype=self.dtype))
+            other = _wrap_operand(other, self.dtype)
         return NDArray(self._handle << other._handle)
 
     def __rshift__(self, other: Any) -> 'NDArray':
         if not isinstance(other, NDArray):
-            import numpy as np
-            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, bool)) else other, dtype=self.dtype))
+            other = _wrap_operand(other, self.dtype)
         return NDArray(self._handle >> other._handle)
 
     # Phase 115: Transcendental Math
@@ -379,29 +403,25 @@ class NDArray:
 
     def __iadd__(self, other: Any) -> 'NDArray':
         if not isinstance(other, NDArray):
-            import numpy as np
-            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, float, bool)) else other, dtype=self.dtype))
+            other = _wrap_operand(other, self.dtype)
         self._handle.add_inplace(other._handle)
         return self
 
     def __isub__(self, other: Any) -> 'NDArray':
         if not isinstance(other, NDArray):
-            import numpy as np
-            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, float, bool)) else other, dtype=self.dtype))
+            other = _wrap_operand(other, self.dtype)
         self._handle.subtract_inplace(other._handle)
         return self
 
     def __imul__(self, other: Any) -> 'NDArray':
         if not isinstance(other, NDArray):
-            import numpy as np
-            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, float, bool)) else other, dtype=self.dtype))
+            other = _wrap_operand(other, self.dtype)
         self._handle.multiply_inplace(other._handle)
         return self
 
     def __itruediv__(self, other: Any) -> 'NDArray':
         if not isinstance(other, NDArray):
-            import numpy as np
-            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, float, bool)) else other, dtype=self.dtype))
+            other = _wrap_operand(other, self.dtype)
         self._handle.divide_inplace(other._handle)
         return self
 
@@ -414,8 +434,7 @@ class NDArray:
         return NDArray(self._handle.clip(float(a_min), float(a_max)))
     def copysign(self, other: Any) -> 'NDArray':
         if not isinstance(other, NDArray):
-            import numpy as np
-            other = NDArray.from_buffer(np.array([other] if isinstance(other, (int, float, bool)) else other, dtype=self.dtype))
+            other = _wrap_operand(other, self.dtype)
         return NDArray(self._handle.copysign(other._handle))
 
     # Phase 120: Generalized Reductions
@@ -447,8 +466,7 @@ class NDArray:
     # Phase 121–122: Matrix Multiplication & Contractions
     def matmul(self, other: Any) -> 'NDArray':
         if not isinstance(other, NDArray):
-            import numpy as np
-            other = NDArray.from_buffer(np.array(other, dtype=self.dtype))
+            other = _wrap_operand(other, self.dtype)
         return NDArray(self._handle.matmul(other._handle))
 
     def __matmul__(self, other: Any) -> 'NDArray':
@@ -456,14 +474,12 @@ class NDArray:
 
     def __rmatmul__(self, other: Any) -> 'NDArray':
         if not isinstance(other, NDArray):
-            import numpy as np
-            other = NDArray.from_buffer(np.array(other, dtype=self.dtype))
+            other = _wrap_operand(other, self.dtype)
         return other.matmul(self)
 
     def dot(self, other: Any) -> 'NDArray':
         if not isinstance(other, NDArray):
-            import numpy as np
-            other = NDArray.from_buffer(np.array(other, dtype=self.dtype))
+            other = _wrap_operand(other, self.dtype)
         return NDArray(self._handle.dot(other._handle))
 
     def trace(self, offset: int = 0, axis1: int = 0, axis2: int = 1) -> 'NDArray':
