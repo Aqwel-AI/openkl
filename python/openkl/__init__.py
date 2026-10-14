@@ -1041,10 +1041,19 @@ from . import numpy
 from .numpy import array, zeros, ones, empty, asarray, ascontiguousarray
 from .numpy import random
 from .numpy import fft
+from .numpy import linalg
 
 # 60. Hardware-Accelerated Visual Analytics (Phases 151–200)
 from . import plot
 from . import pyplot
+from .pyplot import figure, subplots
+
+# 70. Unified 3-in-1 Ecosystem Drop-in Aliases (Pandas + NumPy + Matplotlib)
+from . import pandas
+pd = pandas
+np = numpy
+plt = pyplot
+
 
 
 
