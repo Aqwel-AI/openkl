@@ -59,6 +59,12 @@ def array(object: Any,
             return NDArray.from_buffer(object._handle, dtype=dtype or object.dtype, device=device, copy=True)
         return object
 
+    if hasattr(object, "_col"):
+        arr = NDArray.from_column(object._col)
+        if dtype and arr.dtype != dtype:
+            arr = arr.astype(dtype)
+        return arr
+
     if hasattr(object, "__array_interface__") or isinstance(object, (bytes, bytearray, memoryview)):
         return NDArray.from_buffer(object, dtype=dtype or "", device=device, copy=copy)
 
