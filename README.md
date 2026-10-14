@@ -93,6 +93,7 @@ fig.savefig("output.png")
 ## 📖 Documentation & Guides
 
 * **[API Reference](docs/API_REFERENCE.md)**: Full method signatures and documentation.
+* **[Modules & Phases Roadmap (Phases 1–400)](MODULES_AND_PHASES_ROADMAP.md)**: Engineering breakdown of completed phases, active deep learning features, and future distributed/quantized milestones.
 * **[Pandas Compatibility Matrix](docs/COMPATIBILITY_MATRIX.md)**: Complete coverage and conversion guide.
 * **[API Stability Policy](docs/API_STABILITY_POLICY.md)**: SemVer governance and deprecation rules.
 * **[Benchmark Methodology](docs/BENCHMARK_AUDIT.md)**: Audited benchmark telemetry and reproduction scripts.

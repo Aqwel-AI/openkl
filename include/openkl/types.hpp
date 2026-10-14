@@ -6,6 +6,14 @@
 
 namespace openkl {
 
+#if defined(__FLT16_MANT_DIG__) || defined(__ARM_FP16_FORMAT_IEEE) || (defined(__clang__) && defined(__aarch64__))
+typedef _Float16 fp16_t;
+#define OPENKL_HAS_NATIVE_FP16 1
+#else
+typedef uint16_t fp16_t;
+#define OPENKL_HAS_NATIVE_FP16 0
+#endif
+
 enum class DataType {
     Float32,
     Float64,

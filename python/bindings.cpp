@@ -170,6 +170,41 @@ static py::list column_to_list(const Column& col) {
             }
             break;
         }
+        case DataType::Float16: {
+#if OPENKL_HAS_NATIVE_FP16
+            const fp16_t* p = col.data<fp16_t>();
+            for (size_t i = 0; i < n; ++i) l.append(static_cast<float>(p[i]));
+#else
+            const uint16_t* p = col.data<uint16_t>();
+            for (size_t i = 0; i < n; ++i) l.append(static_cast<float>(p[i]));
+#endif
+            break;
+        }
+        case DataType::Int8: {
+            const int8_t* p = col.data<int8_t>();
+            for (size_t i = 0; i < n; ++i) l.append(p[i]);
+            break;
+        }
+        case DataType::Int16: {
+            const int16_t* p = col.data<int16_t>();
+            for (size_t i = 0; i < n; ++i) l.append(p[i]);
+            break;
+        }
+        case DataType::UInt16: {
+            const uint16_t* p = col.data<uint16_t>();
+            for (size_t i = 0; i < n; ++i) l.append(p[i]);
+            break;
+        }
+        case DataType::UInt32: {
+            const uint32_t* p = col.data<uint32_t>();
+            for (size_t i = 0; i < n; ++i) l.append(p[i]);
+            break;
+        }
+        case DataType::UInt64: {
+            const uint64_t* p = col.data<uint64_t>();
+            for (size_t i = 0; i < n; ++i) l.append(p[i]);
+            break;
+        }
         case DataType::Decimal128: {
             const __int128_t* p = col.data<__int128_t>();
             for (size_t i = 0; i < n; ++i) {
@@ -2276,6 +2311,7 @@ PYBIND11_MODULE(_openkl, m) {
         } else {
             if (info.format == "d") dt = DataType::Float64;
             else if (info.format == "f") dt = DataType::Float32;
+            else if (info.format == "e") dt = DataType::Float16;
             else if (info.format == "q" || info.format == "l") dt = DataType::Int64;
             else if (info.format == "i") dt = DataType::Int32;
             else if (info.format == "h") dt = DataType::Int16;

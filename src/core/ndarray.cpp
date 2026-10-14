@@ -116,6 +116,16 @@ std::shared_ptr<NDArray> NDArray::ones(const std::vector<int64_t>& shape,
             std::fill_n(p, n, 1.0f);
             break;
         }
+        case DataType::Float16: {
+#if OPENKL_HAS_NATIVE_FP16
+            fp16_t* p = static_cast<fp16_t*>(ptr);
+            std::fill_n(p, n, static_cast<fp16_t>(1.0f));
+#else
+            uint16_t* p = static_cast<uint16_t*>(ptr);
+            std::fill_n(p, n, uint16_t(0x3C00));
+#endif
+            break;
+        }
         case DataType::Int64: {
             int64_t* p = static_cast<int64_t*>(ptr);
             std::fill_n(p, n, int64_t(1));
@@ -510,6 +520,9 @@ DataType NDArray::promote_types(DataType t1, DataType t2) {
         return DataType::Float64;
     }
 
+    if (t1 == DataType::Float16 && t2 == DataType::Float16) {
+        return DataType::Float16;
+    }
     if (t1 == DataType::Float16 || t2 == DataType::Float16) {
         return DataType::Float32;
     }
@@ -589,6 +602,9 @@ static void cast_buffer_elements(const void* src, void* dst, size_t count) {
 template<typename FromT>
 static void dispatch_to_type(const void* src, void* dst, DataType to, size_t count) {
     switch (to) {
+#if OPENKL_HAS_NATIVE_FP16
+        case DataType::Float16: cast_buffer_elements<FromT, fp16_t>(src, dst, count); break;
+#endif
         case DataType::Float64: cast_buffer_elements<FromT, double>(src, dst, count); break;
         case DataType::Float32: cast_buffer_elements<FromT, float>(src, dst, count); break;
         case DataType::Int64:   cast_buffer_elements<FromT, int64_t>(src, dst, count); break;
@@ -626,6 +642,9 @@ std::shared_ptr<NDArray> NDArray::astype(DataType new_dtype, bool copy, const st
         size_t n = total_elements_;
 
         switch (dtype_) {
+#if OPENKL_HAS_NATIVE_FP16
+            case DataType::Float16: dispatch_to_type<fp16_t>(s_ptr, d_ptr, new_dtype, n); break;
+#endif
             case DataType::Float64: dispatch_to_type<double>(s_ptr, d_ptr, new_dtype, n); break;
             case DataType::Float32: dispatch_to_type<float>(s_ptr, d_ptr, new_dtype, n); break;
             case DataType::Int64:   dispatch_to_type<int64_t>(s_ptr, d_ptr, new_dtype, n); break;
@@ -919,6 +938,16 @@ std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> NDArray::broadcast
 // Phase 112–114: Arithmetic Operations and Kernels
 namespace {
 
+template<typename T>
+struct is_fp : std::integral_constant<bool, std::is_floating_point_v<T>
+#if OPENKL_HAS_NATIVE_FP16
+    || std::is_same_v<T, fp16_t>
+#endif
+> {};
+
+template<typename T>
+inline constexpr bool is_fp_v = is_fp<T>::value;
+
 struct OpAdd {
     template<typename T> T operator()(T a, T b) const { return a + b; }
 };
@@ -930,7 +959,7 @@ struct OpMul {
 };
 struct OpDiv {
     template<typename T> T operator()(T a, T b) const {
-        if constexpr (std::is_floating_point_v<T>) {
+        if constexpr (is_fp_v<T>) {
             return a / b;
         } else {
             return b == 0 ? 0 : a / b;
@@ -939,8 +968,8 @@ struct OpDiv {
 };
 struct OpFloorDiv {
     template<typename T> T operator()(T a, T b) const {
-        if constexpr (std::is_floating_point_v<T>) {
-            return std::floor(a / b);
+        if constexpr (is_fp_v<T>) {
+            return static_cast<T>(std::floor(static_cast<double>(a) / static_cast<double>(b)));
         } else {
             return b == 0 ? 0 : static_cast<T>(std::floor(static_cast<double>(a) / static_cast<double>(b)));
         }
@@ -948,9 +977,9 @@ struct OpFloorDiv {
 };
 struct OpMod {
     template<typename T> T operator()(T a, T b) const {
-        if constexpr (std::is_floating_point_v<T>) {
+        if constexpr (is_fp_v<T>) {
             double rem = std::fmod(static_cast<double>(a), static_cast<double>(b));
-            if ((rem < 0 && b > 0) || (rem > 0 && b < 0)) rem += b;
+            if ((rem < 0 && b > 0) || (rem > 0 && b < 0)) rem += static_cast<double>(b);
             return static_cast<T>(rem);
         } else {
             if (b == 0) return 0;
@@ -1081,6 +1110,9 @@ static std::shared_ptr<NDArray> apply_binary_op(const NDArray& a_in, const NDArr
 #endif
 
     switch (target_dtype) {
+#if OPENKL_HAS_NATIVE_FP16
+        case DataType::Float16: run_binary_dispatch<fp16_t>(*a_cast, *b_cast, *out, op); break;
+#endif
         case DataType::Float64: run_binary_dispatch<double>(*a_cast, *b_cast, *out, op); break;
         case DataType::Float32: run_binary_dispatch<float>(*a_cast, *b_cast, *out, op); break;
         case DataType::Int64:   run_binary_dispatch<int64_t>(*a_cast, *b_cast, *out, op); break;
@@ -1114,6 +1146,9 @@ std::shared_ptr<NDArray> NDArray::multiply(const NDArray& other) const {
 std::shared_ptr<NDArray> NDArray::divide(const NDArray& other) const {
     DataType dt1 = dtype();
     DataType dt2 = other.dtype();
+    if (dt1 == DataType::Float16 && dt2 == DataType::Float16) {
+        return apply_binary_op(*this, other, OpDiv{}, DataType::Float16, true);
+    }
     bool is_float = (dt1 == DataType::Float32 && dt2 == DataType::Float32);
     DataType out_type = is_float ? DataType::Float32 : DataType::Float64;
     return apply_binary_op(*this, other, OpDiv{}, out_type, true);

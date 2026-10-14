@@ -96,6 +96,11 @@ def array(object: Any,
 
     if target_dt == "float64":
         buf = _py_array.array('d', [float(x) for x in flat])
+    elif target_dt in ("float16", "f2", "half"):
+        import struct as _py_struct
+        raw_bytes = _py_struct.pack(f"{len(flat)}e", *[float(x) for x in flat])
+        buf = memoryview(raw_bytes).cast("e")
+        target_dt = "float16"
     elif target_dt == "float32":
         buf = _py_array.array('f', [float(x) for x in flat])
     elif target_dt == "int64":
