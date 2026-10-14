@@ -1,5 +1,5 @@
-#include "openkl/vector_engine.hpp"
-#include "openkl/engine.hpp"
+#include "openkl/ai/vector_engine.hpp"
+#include "openkl/compute/engine.hpp"
 #include <cmath>
 #include <queue>
 #include <algorithm>

@@ -1,5 +1,5 @@
-#include "openkl/io.hpp"
-#include "openkl/column.hpp"
+#include "openkl/storage/io.hpp"
+#include "openkl/core/column.hpp"
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN

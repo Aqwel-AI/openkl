@@ -1,4 +1,4 @@
-#include "openkl/geo_engine.hpp"
+#include "openkl/extensions/geo_engine.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>

@@ -1,5 +1,5 @@
-#include "openkl/expr.hpp"
-#include "openkl/relational.hpp"
+#include "openkl/analytics/expr.hpp"
+#include "openkl/analytics/relational.hpp"
 #include <cmath>
 #include <sstream>
 #include <algorithm>

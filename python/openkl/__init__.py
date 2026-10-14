@@ -63,8 +63,8 @@ from ._openkl import (
 )
 
 # 2. Load Python Series and DataFrame wrappers
-from .series import Series, Categorical, StringAccessor
-from .dataframe import DataFrame, DataFrameGroupBy, SeriesGroupBy
+from .core.series import Series, Categorical, StringAccessor
+from .core.dataframe import DataFrame, DataFrameGroupBy, SeriesGroupBy
 
 def merge(left, right, on=None, left_on=None, right_on=None, how="inner", suffixes=("_x", "_y")):
     """Merge DataFrame or Table objects with database-style join."""
@@ -74,7 +74,7 @@ def merge(left, right, on=None, left_on=None, right_on=None, how="inner", suffix
 
 
 # 3. Load High-Performance Streaming File I/O
-from .io import (
+from .storage.io import (
     read_csv,
     to_csv,
     read_parquet,
@@ -84,14 +84,14 @@ from .io import (
 )
 
 # 4. Load Embedded SQL Query Engine & Database Interoperability
-from .sql import (
+from .analytics.sql import (
     sql,
     read_sql,
     to_sql
 )
 
 # 5. Load Lazy Evaluation & Symbolic Expression Engine
-from .expr import (
+from .analytics.expr import (
     Expr,
     col,
     lit,
@@ -100,18 +100,18 @@ from .expr import (
     with_columns
 )
 
-from .lazy import (
+from .analytics.lazy import (
     LazyFrame,
     LazyGroupBy,
     scan_csv,
     scan_parquet
 )
-from .scan import (
+from .analytics.scan import (
     ParquetScanner
 )
 
 # 6. Load Out-of-Core Spill-to-Disk & Streaming Pipeline
-from .spill import (
+from .storage.spill import (
     read_spill,
     to_spill,
     concat,
@@ -120,19 +120,19 @@ from .spill import (
 )
 
 # 7. Load Temporal Engine & Time-Series Analytics
-from .temporal import (
+from .analytics.temporal import (
     to_datetime,
     merge_asof,
     DatetimeProperties,
     parse_duration_to_nanos
 )
-from .resample import (
+from .analytics.resample import (
     Resampler,
     TimeRolling
 )
 
 # 8. Load Core Partitioning Engine (no external deps)
-from .partitioning import (
+from .distributed.partitioning import (
     Partition,
     PartitionSet,
     row_slice_partition,
@@ -141,7 +141,7 @@ from .partitioning import (
 )
 
 # 9. JIT Compilation & Custom Python UDF Execution
-from .jit import (
+from .compute.jit import (
     jit,
     transpile_to_msl,
     apply_series_udf,
@@ -152,7 +152,7 @@ from .jit import (
 #     Usage: from openkl.distributed import DistributedDataFrame, init_cluster
 
 # 11. Modern Cloud Lakehouse Connectors (Delta Lake & Apache Iceberg)
-from .lakehouse import (
+from .storage.lakehouse import (
     read_delta,
     scan_delta,
     to_delta,
@@ -161,7 +161,7 @@ from .lakehouse import (
 )
 
 # 12. Multi-GPU Parallelism & Hardware Device Orchestration
-from .multi_gpu import (
+from .compute.multi_gpu import (
     get_available_devices,
     get_accelerator_count,
     multi_gpu_sum,
@@ -171,7 +171,7 @@ from .multi_gpu import (
 )
 
 # 13. GPUDirect Storage & NVMe Direct Streaming (Phase 18)
-from .nvme_stream import (
+from .storage.nvme_stream import (
     NVMeStreamReader,
     stream_nvme,
     write_nvme,
@@ -180,14 +180,14 @@ from .nvme_stream import (
 )
 
 # 14. AI & LLM Native Vector Analytics (Phase 19)
-from .vector import (
+from .ai.vector import (
     from_vectors,
     VectorIndex,
     VectorAccessor,
 )
 
 # 15. Enterprise Drop-In Pandas API Compatibility (Phase 17)
-from .pandas_compat import (
+from .analytics.pandas_compat import (
     enable_pandas_compat,
     disable_pandas_compat,
     is_pandas_compat_enabled,
@@ -201,7 +201,7 @@ from .pandas_compat import (
 )
 
 # 16. Enterprise Lakehouse Catalogs & ACID Merge (Phase 20)
-from .catalog import (
+from .storage.catalog import (
     CatalogTable,
     BaseCatalog,
     UnityCatalog,
@@ -212,7 +212,7 @@ from .catalog import (
 )
 
 # 17. Apache Arrow Flight SQL Remote Server (Phase 21)
-from .flight import (
+from .storage.flight import (
     FlightSQLServer,
     FlightSQLClient,
     MemoryGovernor,
@@ -220,7 +220,7 @@ from .flight import (
 )
 
 # 18. Real-Time Event Streaming & Kafka Micro-Batching (Phase 22)
-from .streaming import (
+from .storage.streaming import (
     StreamEvent,
     StreamingTable,
     StreamWindowGroup,
@@ -228,7 +228,7 @@ from .streaming import (
 )
 
 # 19. High-Performance GeoSpatial & GIS Columnar Engine (Phase 23)
-from .geo import (
+from .extensions.geo import (
     GeoAccessor,
     points_from_xy,
     spatial_join,
@@ -238,7 +238,7 @@ from .geo import (
 )
 
 # 20. GPU-Accelerated Machine Learning & Feature Engineering (Phase 24)
-from .ml import (
+from .ai.ml import (
     StandardScaler,
     MinMaxScaler,
     OneHotEncoder,
@@ -254,37 +254,37 @@ from .ml import (
 )
 
 # 21. Columnar Graph Analytics (Phase 25)
-from .graph import (
+from .extensions.graph import (
     Graph,
     GraphAccessor,
 )
 
 # 22. Federated Query Engine (Phase 26)
-from .federated import (
+from .distributed.federated import (
     FederatedEngine,
     federated_sql,
 )
 
 # 23. Zero-Copy Inter-Process Shared Memory (Phase 27)
-from .ipc import (
+from .storage.ipc import (
     SharedMemoryTable,
     SharedMemoryRingBuffer,
 )
 
 # 24. WebAssembly (Wasm) Engine (Phase 28)
-from .wasm import (
+from .extensions.wasm import (
     WasmEngine,
 )
 
 # 25. Distributed Shuffle & Fault-Tolerant Lineage Recovery (Phase 29)
-from .distributed import (
+from .distributed.cluster import (
     ShufflePartition,
     ShuffleBucketManager,
     LineageGraph,
 )
 
 # 26. Adaptive Query Optimization & CBO (Phase 30)
-from .cbo import (
+from .analytics.cbo import (
     HyperLogLog,
     CountMinSketch,
     DynamicBloomFilter,
@@ -292,7 +292,7 @@ from .cbo import (
 )
 
 # 27. Hardware-Accelerated Encrypted & Differential Privacy Analytics (Phase 31)
-from .crypto import (
+from .extensions.crypto import (
     AESGCMColumnCrypto,
     HomomorphicColumnVector,
     DifferentialPrivacyEngine,
@@ -300,7 +300,7 @@ from .crypto import (
 )
 
 # 28. GPU Time-Series Forecasting & Anomaly Detection (Phase 32)
-from .ts import (
+from .extensions.ts import (
     HoltWinters,
     ARIMA,
     rolling_zscore,
@@ -311,14 +311,14 @@ from .ts import (
 )
 
 # 29. Multi-Modal Columnar Engine (Phase 33)
-from .media import (
+from .extensions.media import (
     MediaDecoder,
     MediaFeatureExtractor,
     MediaAccessor,
 )
 
 # 30. LLM Natural Language to GPU SQL (Phase 34)
-from .nlq import (
+from .extensions.nlq import (
     nlq,
     NLQTranslator,
     SchemaContext,
@@ -326,7 +326,7 @@ from .nlq import (
 )
 
 # 31. Continuous Real-Time Materialized Views & IVM (Phase 35)
-from .ivm import (
+from .extensions.ivm import (
     DeltaKind,
     AggSpec,
     MaterializedViewSpec,
@@ -337,14 +337,14 @@ from .ivm import (
 )
 
 # 32. Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader (Phase 36)
-from .dl import (
+from .ai.dl import (
     BatchTensor,
     DataLoader,
     DLAccessor,
 )
 
 # 33. Cloud Object Storage Acceleration (Phase 37)
-from .cloud import (
+from .storage.cloud import (
     ObjectStoreURI,
     ByteRange,
     coalesce_ranges,
@@ -354,7 +354,7 @@ from .cloud import (
 )
 
 # 34. JIT Dynamic Shader & Kernel Code Generation (Phase 38)
-from .codegen import (
+from .compute.codegen import (
     ShaderTarget,
     AggOp,
     ASTNode,
@@ -377,7 +377,7 @@ from .codegen import (
 )
 
 # 35. Zero-Copy WebGPU & WebAssembly Lakehouse Engine (Phase 39)
-from .web import (
+from .extensions.web import (
     WebGPUWorkgroupSize,
     WGSLShaderGenerator,
     WebQueryTelemetry,
@@ -388,7 +388,7 @@ from .web import (
 )
 
 # 36. Distributed Consensus & Multi-Master ACID Metadata Coordinator (Phase 40)
-from .consensus import (
+from .distributed.consensus import (
     RaftRole,
     TxStatus,
     LogEntry,
@@ -404,7 +404,7 @@ from .consensus import (
 )
 
 # 37. Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing (Phase 41)
-from .h3 import (
+from .extensions.h3 import (
     geo_to_h3,
     h3_to_geo,
     is_valid_h3,
@@ -424,7 +424,7 @@ from .h3 import (
 )
 
 # 38. Hardware-Accelerated Dynamic Codec & Compressed Execution (Phase 42)
-from .codec import (
+from .extensions.codec import (
     CompressionType,
     compression_type_to_string,
     string_to_compression_type,
@@ -436,7 +436,7 @@ from .codec import (
 )
 
 # 39. Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices (Phase 43)
-from .tuner import (
+from .analytics.tuner import (
     IndexType,
     index_type_to_string,
     string_to_index_type,
@@ -454,7 +454,7 @@ from .tuner import (
 )
 
 # 40. Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing (Phase 44)
-from .rag import (
+from .ai.rag import (
     HybridFusionMode,
     BM25Config,
     HybridSearchConfig,
@@ -468,7 +468,7 @@ from .rag import (
 )
 
 # 41. Zero-Copy Arrow Database Connectivity (ADBC) (Phase 45)
-from .adbc import (
+from .storage.adbc import (
     AdbcDriverType,
     AdbcIngestMode,
     AdbcTableStats,
@@ -481,7 +481,7 @@ from .adbc import (
 )
 
 # 42. High-Performance Data Reshaping, Pivoting & Unpivoting Engine (Phase 46)
-from .reshape import (
+from .analytics.reshape import (
     melt,
     unpivot,
     pivot,
@@ -492,7 +492,7 @@ from .reshape import (
 )
 
 # 43. Native Nested & Semi-Structured Columnar Engine (Phase 47)
-from .nested import (
+from .core.nested import (
     ListColumn,
     StructColumn,
     ListAccessor,
@@ -502,22 +502,22 @@ from .nested import (
     read_ndjson,
     unnest,
 )
-from .categorical import (
+from .core.categorical import (
     Categorical,
     CategoricalDtype,
     CategoricalAccessor,
 )
-from .join import (
+from .analytics.join import (
     join_asof,
     cross_join,
     semi_join,
     anti_join,
     merge_sorted,
 )
-from . import join
-from .series import ExponentialMovingWindow
-from .dataframe import DataFrameExponentialMovingWindow
-from .interop import (
+from .analytics import join
+from .core.series import ExponentialMovingWindow
+from .core.dataframe import DataFrameExponentialMovingWindow
+from .core.interop import (
     to_polars,
     from_polars,
     to_pandas,
@@ -527,27 +527,27 @@ from .interop import (
     read_feather,
     to_feather,
 )
-from . import interop
-from .nulls import (
+from .core import interop
+from .core.nulls import (
     is_null,
     is_not_null,
     null_count,
     fill_null,
     drop_nulls,
 )
-from . import nulls
-from .groupby_spill import (
+from .core import nulls
+from .analytics.groupby_spill import (
     groupby_spill,
 )
-from . import groupby_spill as groupby_spill_module
-from .multiindex import (
+from .analytics import groupby_spill as groupby_spill_module
+from .core.multiindex import (
     MultiIndex,
     xs,
     unstack,
     stack,
 )
-from . import multiindex
-from .c_data import (
+from .core import multiindex
+from .core.c_data import (
     to_c_array,
     from_c_array,
     to_c_stream,
@@ -555,21 +555,104 @@ from .c_data import (
     from_arrow,
     to_arrow,
 )
-from . import c_data
+from .core import c_data
 # Phase 60: Vectorized Fixed-Point Decimal & Currency Analytics Engine
-from .decimal import (
+from .core.decimal import (
     Decimal,
     Decimal128,
     RoundingMode,
     to_decimal,
 )
-from . import decimal
+from .core import decimal
 
-__version__ = "1.0.0"
+__version__ = "0.1.0"
 
+# Domain subpackages
+from . import core
+from . import analytics
+from . import storage
+from . import compute
+from . import ai
+from . import distributed
+from . import extensions
 
+# Backward compatibility aliases in sys.modules
+import sys as _sys
+_compat_map = {
+    # Core
+    "openkl.dataframe": "openkl.core.dataframe",
+    "openkl.series": "openkl.core.series",
+    "openkl.indexing": "openkl.core.indexing",
+    "openkl.c_data": "openkl.core.c_data",
+    "openkl.nulls": "openkl.core.nulls",
+    "openkl.categorical": "openkl.core.categorical",
+    "openkl.decimal": "openkl.core.decimal",
+    "openkl.nested": "openkl.core.nested",
+    "openkl.multiindex": "openkl.core.multiindex",
+    "openkl.interop": "openkl.core.interop",
+    "openkl.config": "openkl.core.config",
+    # Analytics
+    "openkl.sql": "openkl.analytics.sql",
+    "openkl.expr": "openkl.analytics.expr",
+    "openkl.lazy": "openkl.analytics.lazy",
+    "openkl.scan": "openkl.analytics.scan",
+    "openkl.join": "openkl.analytics.join",
+    "openkl.groupby_spill": "openkl.analytics.groupby_spill",
+    "openkl.temporal": "openkl.analytics.temporal",
+    "openkl.resample": "openkl.analytics.resample",
+    "openkl.reshape": "openkl.analytics.reshape",
+    "openkl.cbo": "openkl.analytics.cbo",
+    "openkl.tuner": "openkl.analytics.tuner",
+    "openkl.pandas_compat": "openkl.analytics.pandas_compat",
+    # Storage
+    "openkl.io": "openkl.storage.io",
+    "openkl.lakehouse": "openkl.storage.lakehouse",
+    "openkl.cloud": "openkl.storage.cloud",
+    "openkl.flight": "openkl.storage.flight",
+    "openkl.ipc": "openkl.storage.ipc",
+    "openkl.adbc": "openkl.storage.adbc",
+    "openkl.catalog": "openkl.storage.catalog",
+    "openkl.spill": "openkl.storage.spill",
+    "openkl.nvme_stream": "openkl.storage.nvme_stream",
+    "openkl.streaming": "openkl.storage.streaming",
+    # Compute
+    "openkl.jit": "openkl.compute.jit",
+    "openkl.codegen": "openkl.compute.codegen",
+    "openkl.multi_gpu": "openkl.compute.multi_gpu",
+    # AI
+    "openkl.vector": "openkl.ai.vector",
+    "openkl.rag": "openkl.ai.rag",
+    "openkl.ml": "openkl.ai.ml",
+    "openkl.dl": "openkl.ai.dl",
+    # Distributed
+    "openkl.federated": "openkl.distributed.federated",
+    "openkl.consensus": "openkl.distributed.consensus",
+    "openkl.partitioning": "openkl.distributed.partitioning",
+    # Extensions
+    "openkl.geo": "openkl.extensions.geo",
+    "openkl.h3": "openkl.extensions.h3",
+    "openkl.graph": "openkl.extensions.graph",
+    "openkl.ts": "openkl.extensions.ts",
+    "openkl.crypto": "openkl.extensions.crypto",
+    "openkl.media": "openkl.extensions.media",
+    "openkl.nlq": "openkl.extensions.nlq",
+    "openkl.ivm": "openkl.extensions.ivm",
+    "openkl.codec": "openkl.extensions.codec",
+    "openkl.wasm": "openkl.extensions.wasm",
+    "openkl.web": "openkl.extensions.web",
+}
+for _alias, _target in _compat_map.items():
+    if _target in _sys.modules:
+        _sys.modules[_alias] = _sys.modules[_target]
 
 __all__ = [
+    "core",
+    "analytics",
+    "storage",
+    "compute",
+    "ai",
+    "distributed",
+    "extensions",
     "Series",
     "DataFrame",
     "DataType",
@@ -979,7 +1062,7 @@ __all__ = [
     "config",
 ]
 
-from .config import config
+from .core.config import config
 
 import logging
 from typing import Union, Optional, Any, Dict

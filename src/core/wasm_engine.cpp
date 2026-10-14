@@ -1,4 +1,4 @@
-#include "openkl/wasm_engine.hpp"
+#include "openkl/extensions/wasm_engine.hpp"
 #include <cstdlib>
 #include <cstring>
 #include <sstream>

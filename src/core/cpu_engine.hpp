@@ -1,6 +1,6 @@
 #pragma once
 
-#include "openkl/column.hpp"
+#include "openkl/core/column.hpp"
 #include <memory>
 
 namespace openkl {

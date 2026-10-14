@@ -1,5 +1,5 @@
-#include "openkl/c_data.hpp"
-#include "openkl/nulls.hpp"
+#include "openkl/core/c_data.hpp"
+#include "openkl/core/nulls.hpp"
 #include <cstring>
 #include <cstdlib>
 #include <stdexcept>

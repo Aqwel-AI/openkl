@@ -1,4 +1,4 @@
-#include "openkl/consensus.hpp"
+#include "openkl/distributed/consensus.hpp"
 #include <algorithm>
 #include <sstream>
 #include <iostream>

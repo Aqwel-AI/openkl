@@ -1,6 +1,6 @@
-#include "openkl/scan.hpp"
-#include "openkl/column.hpp"
-#include "openkl/table.hpp"
+#include "openkl/analytics/scan.hpp"
+#include "openkl/core/column.hpp"
+#include "openkl/core/table.hpp"
 #include <algorithm>
 #include <cctype>
 #include <sstream>

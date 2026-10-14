@@ -1,5 +1,5 @@
-#include "openkl/nvme_stream.hpp"
-#include "openkl/engine.hpp"
+#include "openkl/storage/nvme_stream.hpp"
+#include "openkl/compute/engine.hpp"
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>

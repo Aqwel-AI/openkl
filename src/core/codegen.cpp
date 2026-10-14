@@ -1,5 +1,5 @@
-#include "openkl/codegen.hpp"
-#include "openkl/buffer.hpp"
+#include "openkl/compute/codegen.hpp"
+#include "openkl/core/buffer.hpp"
 #include <chrono>
 #include <cmath>
 #include <sstream>

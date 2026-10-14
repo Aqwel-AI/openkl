@@ -1,7 +1,7 @@
-#include "openkl/join.hpp"
-#include "openkl/relational.hpp"
-#include "openkl/column.hpp"
-#include "openkl/table.hpp"
+#include "openkl/analytics/join.hpp"
+#include "openkl/analytics/relational.hpp"
+#include "openkl/core/column.hpp"
+#include "openkl/core/table.hpp"
 
 #include <algorithm>
 #include <cmath>

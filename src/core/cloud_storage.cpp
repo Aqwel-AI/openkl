@@ -1,4 +1,4 @@
-#include "openkl/cloud_storage.hpp"
+#include "openkl/storage/cloud_storage.hpp"
 #include <algorithm>
 #include <cstring>
 #include <sstream>

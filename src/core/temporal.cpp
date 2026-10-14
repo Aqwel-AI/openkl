@@ -1,5 +1,5 @@
-#include "openkl/temporal.hpp"
-#include "openkl/relational.hpp"
+#include "openkl/analytics/temporal.hpp"
+#include "openkl/analytics/relational.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

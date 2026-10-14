@@ -1,4 +1,4 @@
-#include "openkl/categorical.hpp"
+#include "openkl/core/categorical.hpp"
 #include <unordered_map>
 #include <unordered_set>
 #include <algorithm>

@@ -1,4 +1,4 @@
-#include "openkl/column.hpp"
+#include "openkl/core/column.hpp"
 #include <sstream>
 #include <iomanip>
 

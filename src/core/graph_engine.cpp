@@ -1,4 +1,4 @@
-#include "openkl/graph_engine.hpp"
+#include "openkl/extensions/graph_engine.hpp"
 #include <queue>
 #include <algorithm>
 #include <cmath>

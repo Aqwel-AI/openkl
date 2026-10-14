@@ -1,4 +1,4 @@
-#include "openkl/timeseries_engine.hpp"
+#include "openkl/extensions/timeseries_engine.hpp"
 #include <algorithm>
 #include <numeric>
 #include <cmath>

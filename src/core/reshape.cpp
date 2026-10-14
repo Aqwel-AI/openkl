@@ -1,4 +1,4 @@
-#include "openkl/reshape.hpp"
+#include "openkl/analytics/reshape.hpp"
 #include <algorithm>
 #include <unordered_set>
 #include <sstream>

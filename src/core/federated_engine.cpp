@@ -1,6 +1,6 @@
-#include "openkl/federated_engine.hpp"
-#include "openkl/relational.hpp"
-#include "openkl/engine.hpp"
+#include "openkl/distributed/federated_engine.hpp"
+#include "openkl/analytics/relational.hpp"
+#include "openkl/compute/engine.hpp"
 #include <stdexcept>
 #include <iostream>
 #include <unordered_map>

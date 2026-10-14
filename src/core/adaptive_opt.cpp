@@ -1,4 +1,4 @@
-#include "openkl/adaptive_opt.hpp"
+#include "openkl/analytics/adaptive_opt.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

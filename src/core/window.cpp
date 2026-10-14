@@ -1,5 +1,5 @@
-#include "openkl/window.hpp"
-#include "openkl/relational.hpp"
+#include "openkl/analytics/window.hpp"
+#include "openkl/analytics/relational.hpp"
 #include <algorithm>
 #include <cmath>
 #include <deque>

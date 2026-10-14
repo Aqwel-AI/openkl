@@ -1,11 +1,11 @@
 """
-Drop-in replacement for pandas:
+OpenKL Pandas-compatible API:
     import openkl.pandas as pd
 """
-from ..dataframe import DataFrame
-from ..series import Series
-from ..io import read_csv, read_parquet
-from ..pandas_compat import (
+from ..core.dataframe import DataFrame
+from ..core.series import Series
+from ..storage.io import read_csv, read_parquet
+from ..analytics.pandas_compat import (
     enable_pandas_compat,
     disable_pandas_compat,
     isna,

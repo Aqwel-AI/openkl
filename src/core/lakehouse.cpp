@@ -1,5 +1,5 @@
-#include "openkl/lakehouse.hpp"
-#include "openkl/table.hpp"
+#include "openkl/storage/lakehouse.hpp"
+#include "openkl/core/table.hpp"
 #include <filesystem>
 #include <fstream>
 #include <sstream>

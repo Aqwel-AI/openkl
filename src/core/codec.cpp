@@ -1,5 +1,5 @@
-#include "openkl/codec.hpp"
-#include "openkl/engine.hpp"
+#include "openkl/extensions/codec.hpp"
+#include "openkl/compute/engine.hpp"
 #include <cmath>
 #include <cstring>
 #include <algorithm>

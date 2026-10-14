@@ -1,4 +1,4 @@
-#include "openkl/decimal.hpp"
+#include "openkl/core/decimal.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

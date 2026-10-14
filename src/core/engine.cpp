@@ -1,4 +1,4 @@
-#include "openkl/engine.hpp"
+#include "openkl/compute/engine.hpp"
 #include "cpu_engine.hpp"
 #include <iostream>
 #include <cmath>

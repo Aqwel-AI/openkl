@@ -1,4 +1,4 @@
-#include "openkl/shuffle_engine.hpp"
+#include "openkl/distributed/shuffle_engine.hpp"
 #include <algorithm>
 #include <numeric>
 #include <functional>

@@ -78,7 +78,7 @@ This document serves as the master tracking board for **OpenKL** development, sh
 
 ## 🚀 The Winning Enterprise Roadmap: Phases 17–31
 
-These phases specifically target what enterprise companies (fintech, hedge funds, ad-tech, cloud data platforms) require to replace costly distributed Spark/Snowflake clusters and migrate from Pandas:
+These phases specifically target what enterprise companies (fintech, hedge funds, ad-tech, cloud data platforms) require to replace costly distributed Spark/Snowflake clusters and accelerate columnar workflows:
 
 ```mermaid
 flowchart LR
@@ -428,18 +428,18 @@ flowchart LR
 
 ---
 
-## 🎯 The Pandas & Polars Replacement Roadmap: Phases 46–50
+## 🎯 Advanced Columnar Engine Capabilities: Phases 46–50
 
-To definitively replace both **Pandas** (the standard for data science & time-series) and **Polars** (the standard for fast expression-based data engineering), OpenKL implements the 5 core capabilities where users are currently forced to fall back:
+To deliver complete tabular capabilities across data science, time-series, and fast expression-based data engineering, OpenKL implements 5 core enterprise capabilities:
 
 ```mermaid
 flowchart TD
-    subgraph PandasParity["Pandas Replacement Engines"]
+    subgraph PandasParity["Data Science & Time-Series Engines"]
         P46["Phase 46:\nData Reshaping & Pivoting\n(pivot, melt, stack, unstack)"]
         P49["Phase 49:\nTime-Series Resampling & Imputation\n(resample, interpolate, ffill, bfill)"]
     end
 
-    subgraph PolarsParity["Polars Replacement Engines"]
+    subgraph PolarsParity["Vectorized Expression Engines"]
         P47["Phase 47:\nNested & Semi-Structured Columnar\n(List[T], Struct, JSON unnesting)"]
         P48["Phase 48:\nVectorized Expression DSL\n(okl.col, when/then/otherwise, with_columns)"]
         P50["Phase 50:\nConcurrent Multi-File Parquet Scanner\n(Hive directory partition pruning)"]
@@ -452,7 +452,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 46: High-Performance Data Reshaping, Pivoting & Unpivoting Engine (`openkl.reshape`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   Every data scientist relies on `pivot`, `pivot_table`, `melt`, and `unpivot` for exploratory analysis and ML preprocessing. Pandas' implementation is slow and memory-intensive; Polars has optimized pivot/unpivot. OpenKL implements zero-copy hardware-accelerated reshaping with direct SIMD memory layout transpositions.
 * **Key Deliverables**:
   - `df.pivot()` and `df.pivot_table()`: Multi-index row and column pivoting with vectorized aggregations (`mean`, `sum`, `count`, `min`, `max`, `first`, `last`).
@@ -464,7 +464,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 47: Native Nested & Semi-Structured Columnar Engine (`List`, `Struct`, `JSON`) (`openkl.nested`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   The #1 reason data engineers migrate from Pandas to Polars is Polars' first-class support for nested types (`List`, `Struct`, `Array`). In Pandas, lists and dicts are boxed as slow Python heap objects (`object` dtype). OpenKL introduces Arrow-native contiguous nested columnar layouts with zero-copy offsets.
 * **Key Deliverables**:
   - Native Arrow `ListColumn` (continuous value buffer + uint32 offset buffer) and `StructColumn` (ordered field columns).
@@ -475,7 +475,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 48: Polars-Parity Vectorized Expression Engine & Multi-Output Aggregations (`openkl.expr`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   Polars developers refuse to write Pandas syntax because Polars' expression DSL (`df.select([pl.col("a") * 2, pl.col("b").sum()])`) is vastly more concise, chainable, and automatically parallelizable. OpenKL provides a complete Polars-compatible expression DSL running on Apple Metal GPU and CPU SIMD.
 * **Key Deliverables**:
   - Expression primitives: `okl.col(name)`, `okl.lit(val)`, `okl.when(cond).then(val).otherwise(default)`.
@@ -486,7 +486,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 49: Advanced Time-Series Resampling, Imputation & Trend Analytics (`openkl.resample`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   Financial quantitative analysts and IoT engineers cannot leave Pandas without `df.resample('1D').mean()`, `.interpolate(method="linear")`, `.ffill()`, `.bfill()`, `.pct_change()`, and `.diff()`. OpenKL implements nanosecond-precision timestamp binning, calendar boundary alignment, and zero-allocation forward/backward fill kernels.
 * **Key Deliverables**:
   - Dynamic time-interval resampling: `df.resample(rule="5min", on="timestamp").agg({"price": ["open", "high", "low", "close"]})`.
@@ -497,7 +497,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 50: Concurrent Multi-File Parquet Scanner & Hive Directory Pruning (`openkl.scan`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   In enterprise data lakes, datasets are split across hundreds or thousands of Parquet files partitioned into directories like `year=2024/region=EU/*.parquet`. Pandas cannot read this without reading files sequentially and exhausting RAM. Polars' `scan_parquet` is industry-standard for this. OpenKL introduces an asynchronous multi-file Parquet scanner with automatic Hive partition inference and file-level projection/predicate pushdown.
 * **Key Deliverables**:
   - Wildcard and directory glob scanning (`okl.scan_parquet("data/**/*.parquet")`).
@@ -511,7 +511,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 51: Vectorized String & Regular Expression Processing Engine (`openkl.str`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   String processing is one of the biggest bottlenecks in data science and ETL pipelines. Pandas string operations fall back to Python object loops and the GIL, causing 10x-100x slowdowns. Polars provides a fast expression-based string engine. OpenKL introduces a high-performance C++ vectorized string and regex engine operating directly on Arrow contiguous byte buffers, supporting regex extraction with named groups into Structs/DataFrames, split-and-expand, regex replacements, slicing, and string formatting without GIL locks.
 * **Key Deliverables**:
   - Regular expression extraction: `s.str.extract(pattern, group_index=1)` and regex capture groups into Struct/DataFrame.
@@ -524,7 +524,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 52: Categorical & Dictionary-Encoded Columnar Engine (`openkl.categorical`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   Low-cardinality string columns (like status codes, states, currencies) consume gigabytes of memory and slow down joins and group-bys. Both Pandas `CategoricalDtype` and Polars `Enum` / `Categorical` convert strings into small integer codes (`uint8`/`uint16`/`uint32`) mapped to a unique category dictionary. OpenKL implements a zero-allocation categorical engine with global string caching, order preservation, fast hash-free GroupBy on small codes, and direct memory reduction of up to 90%.
 * **Key Deliverables**:
   - `CategoricalColumn` with dictionary array and integer codes (`uint8`, `uint16`, `uint32`).
@@ -535,7 +535,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 53: Advanced As-Of Tolerance & Relational Join Engine (`openkl.join`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   In quantitative finance, trade quotes and order book executions do not align at identical millisecond timestamps. Pandas `merge_asof` and Polars `join_asof` provide tolerance-bounded nearest-match joins. OpenKL introduces continuous time and numeric tolerance matching (`tolerance="50ms"`, `tolerance=1.5`), multi-directional matching (`backward`, `forward`, `nearest`), exact match toggling, and fast relational cross/semi/anti joins.
 * **Key Deliverables**:
   - As-of joins with time/numeric tolerance: `df.join_asof(other, on="timestamp", tolerance="100ms", direction="backward")`.
@@ -546,7 +546,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 54: Vectorized Cumulative, Exponential (EWM) & Quantile Analytics (`openkl.window`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   Financial trading, algorithmic pricing, and anomaly detection rely heavily on Exponentially Weighted Moving (EWM) averages and rolling percentiles. Pandas `.ewm()` and `.rolling().quantile()` are ubiquitous but computationally expensive. OpenKL implements hardware-accelerated EWM smoothing and sliding/approximate quantile estimation.
 * **Key Deliverables**:
   - Exponential weighted functions: `s.ewm(span=..., alpha=..., halflife=...).mean()`, `.var()`, `.std()`.
@@ -556,7 +556,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 55: High-Performance Multi-Format Serialization & Zero-Copy Interop Engine (`openkl.interop`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   A modern dataframe library must seamlessly exchange memory with the existing PyData ecosystem without serialization copies. OpenKL provides direct zero-copy roundtripping to/from Polars, Pandas, and Apache Arrow RecordBatches, as well as native high-speed Feather/Arrow IPC stream reading and writing.
 * **Key Deliverables**:
   - Polars zero-copy bridge: `df.to_polars()` and `okl.from_polars(pl_df)`.
@@ -567,7 +567,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 56: Vectorized Missing Data Imputation, Null Propagation & Masking Engine (`openkl.nulls`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   Missing data (`null`, `NA`, `NaN`) is the #1 pain point in production data pipelines. Pandas historically suffered from converting integers to floats upon encountering `NaN`. Polars solved this with Apache Arrow bit-packed validity bitmaps (1 bit per row). OpenKL brings full Arrow bitmask compliance, SIMD null bitmask propagation, zero-allocation null checks, and high-performance imputation (`fill_null` with `forward`, `backward`, `mean`, `min`, `max`, scalar; `drop_nulls`).
 * **Key Deliverables**:
   - Bit-packed validity bitmap handling (`Column::null_bitmap`, 1 bit per element, 64-bit word operations).
@@ -579,7 +579,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 57: Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator (`openkl.groupby_spill`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   When grouping billions of keys, in-memory hash tables exhaust RAM. OpenKL introduces an out-of-core spillable Swiss-table aggregation engine that automatically partitions large keys into L3-cache-resident 256-way radix partitions and spills overflow partitions to NVMe storage.
 * **Key Deliverables**:
   - Radix-partitioned aggregation buffers for massive cardinality.
@@ -589,7 +589,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 58: Hierarchical Indexing, Multi-Level Slicing & Pivot Stacking (`openkl.multiindex`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   Complex financial time-series and multi-dimensional matrices rely on Pandas `MultiIndex`. Polars deliberately dropped MultiIndex, causing friction for institutional analysts. OpenKL delivers full hierarchical tuple indexing, cross-section extraction (`df.xs()`), dimensional unstacking (`df.unstack()`), and stacking (`df.stack()`).
 * **Key Deliverables**:
   - Hierarchical index representation: `MultiIndex.from_tuples()`, `MultiIndex.from_arrays()`.
@@ -599,7 +599,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 59: Zero-Copy Arrow C Data Interface & PyCapsule Bridge (`openkl.c_data`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   The modern Python ecosystem (Polars, DuckDB, PyTorch, Ray) standardizes on the Arrow C Data Interface (`__arrow_c_array__`, `__arrow_c_stream__`). OpenKL implements full PyCapsule C Data Interface compliance, enabling nanosecond zero-copy pointer exchanges across arbitrary C/C++/Rust libraries.
 * **Key Deliverables**:
   - `__arrow_c_array__` on `Series` and `Column`.
@@ -610,7 +610,7 @@ flowchart TD
 ---
 
 ### ✅ Phase 60: Vectorized Fixed-Point Decimal & Currency Analytics Engine (`openkl.decimal`)
-* **Why It Replaces Pandas & Polars**:
+* **Architectural Advantage**:
   Financial transactions and crypto ledgers cannot tolerate IEEE 754 binary floating-point rounding errors (`0.1 + 0.2 != 0.3`). OpenKL implements hardware-accelerated 128-bit fixed-point decimals (`Decimal128(precision, scale)`) with SIMD arithmetic and high-precision financial aggregations.
 * **Key Deliverables**:
   - Native `Decimal128` data type with configurable precision (1–38) and scale (0–38).

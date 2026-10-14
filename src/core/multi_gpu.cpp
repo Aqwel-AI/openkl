@@ -1,6 +1,6 @@
-#include "openkl/multi_gpu.hpp"
-#include "openkl/buffer.hpp"
-#include "openkl/engine.hpp"
+#include "openkl/compute/multi_gpu.hpp"
+#include "openkl/core/buffer.hpp"
+#include "openkl/compute/engine.hpp"
 
 #ifdef OPENKL_ENABLE_METAL
 #include "../metal/metal_engine.h"

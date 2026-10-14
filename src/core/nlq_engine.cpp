@@ -1,4 +1,4 @@
-#include "openkl/nlq_engine.hpp"
+#include "openkl/extensions/nlq_engine.hpp"
 #include <algorithm>
 #include <cctype>
 #include <sstream>

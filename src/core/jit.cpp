@@ -1,7 +1,7 @@
-#include "openkl/jit.hpp"
-#include "openkl/buffer.hpp"
-#include "openkl/column.hpp"
-#include "openkl/table.hpp"
+#include "openkl/compute/jit.hpp"
+#include "openkl/core/buffer.hpp"
+#include "openkl/core/column.hpp"
+#include "openkl/core/table.hpp"
 
 #ifdef OPENKL_ENABLE_METAL
 #include "../metal/metal_engine.h"

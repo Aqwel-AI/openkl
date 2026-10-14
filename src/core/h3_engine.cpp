@@ -1,4 +1,4 @@
-#include "openkl/h3_engine.hpp"
+#include "openkl/extensions/h3_engine.hpp"
 #include <cmath>
 #include <sstream>
 #include <iomanip>

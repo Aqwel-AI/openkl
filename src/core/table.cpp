@@ -1,5 +1,5 @@
-#include "openkl/table.hpp"
-#include "openkl/engine.hpp"
+#include "openkl/core/table.hpp"
+#include "openkl/compute/engine.hpp"
 #include <sstream>
 #include <iomanip>
 #include <algorithm>

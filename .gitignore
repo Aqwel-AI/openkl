@@ -38,7 +38,3 @@ paper/page*.png
 paper/openkl_paper.pdf.png
 .coverage
 .hypothesis/
-
-# Docs and Papers
-docs/
-paper/

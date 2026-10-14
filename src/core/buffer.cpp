@@ -1,4 +1,4 @@
-#include "openkl/buffer.hpp"
+#include "openkl/core/buffer.hpp"
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>

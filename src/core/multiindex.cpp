@@ -1,4 +1,4 @@
-#include "openkl/multiindex.hpp"
+#include "openkl/core/multiindex.hpp"
 #include <stdexcept>
 #include <algorithm>
 #include <set>

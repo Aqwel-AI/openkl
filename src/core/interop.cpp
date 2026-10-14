@@ -1,4 +1,4 @@
-#include "openkl/interop.hpp"
+#include "openkl/core/interop.hpp"
 #include <fstream>
 #include <stdexcept>
 #include <cstring>

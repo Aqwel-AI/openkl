@@ -1,5 +1,5 @@
-#include "openkl/web_engine.hpp"
-#include "openkl/buffer.hpp"
+#include "openkl/extensions/web_engine.hpp"
+#include "openkl/core/buffer.hpp"
 #include <chrono>
 #include <cmath>
 #include <sstream>

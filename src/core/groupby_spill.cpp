@@ -1,5 +1,5 @@
-#include "openkl/groupby_spill.hpp"
-#include "openkl/spill.hpp"
+#include "openkl/analytics/groupby_spill.hpp"
+#include "openkl/storage/spill.hpp"
 #include <unordered_map>
 #include <filesystem>
 #include <fstream>

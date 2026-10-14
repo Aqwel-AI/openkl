@@ -1,7 +1,7 @@
 import os
 import subprocess
 import sys
-from setuptools import setup, Extension
+from setuptools import setup, Extension, find_packages
 from setuptools.command.build_ext import build_ext
 
 class CMakeExtension(Extension):
@@ -49,7 +49,12 @@ setup(
     name="openkl",
     version="0.1.0",
     package_dir={"": "python"},
-    packages=["openkl"],
+    packages=find_packages(where="python"),
+    entry_points={
+        "console_scripts": [
+            "openkl=openkl.cli:main",
+        ],
+    },
     ext_modules=[CMakeExtension("openkl._openkl")],
     cmdclass={"build_ext": CMakeBuild},
 )

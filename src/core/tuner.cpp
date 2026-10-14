@@ -1,5 +1,5 @@
-#include "openkl/tuner.hpp"
-#include "openkl/engine.hpp"
+#include "openkl/analytics/tuner.hpp"
+#include "openkl/compute/engine.hpp"
 #include <cmath>
 #include <algorithm>
 #include <iostream>

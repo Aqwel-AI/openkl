@@ -1,5 +1,5 @@
-#include "openkl/resample.hpp"
-#include "openkl/string_engine.hpp"
+#include "openkl/analytics/resample.hpp"
+#include "openkl/extensions/string_engine.hpp"
 #include <algorithm>
 #include <cmath>
 #include <deque>

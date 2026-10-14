@@ -1,4 +1,4 @@
-#include "openkl/stream_engine.hpp"
+#include "openkl/storage/stream_engine.hpp"
 #include <algorithm>
 #include <map>
 #include <tuple>
