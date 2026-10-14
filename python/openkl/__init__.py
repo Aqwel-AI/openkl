@@ -1038,7 +1038,7 @@ def backend_info() -> dict:
 # 50. Hardware-Accelerated NDArray & NumPy Engine (Phases 101–150)
 from .ndarray import NDArray
 from . import numpy
-from .numpy import array, zeros, ones, empty, asarray, ascontiguousarray
+from .numpy import array, zeros, ones, empty, asarray, ascontiguousarray, from_dlpack
 from .numpy import random
 from .numpy import fft
 from .numpy import linalg

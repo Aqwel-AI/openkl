@@ -68,6 +68,16 @@ def array(object: Any,
     if hasattr(object, "__array_interface__") or isinstance(object, (bytes, bytearray, memoryview)):
         return NDArray.from_buffer(object, dtype=dtype or "", device=device, copy=copy)
 
+    if hasattr(object, "__dlpack__"):
+        arr = NDArray.from_dlpack(object)
+        if dtype and arr.dtype != dtype:
+            arr = arr.astype(dtype)
+        if copy:
+            arr = arr.copy()
+        if device and device.lower() != "cpu":
+            arr = arr.to_device(device)
+        return arr
+
     shape, flat = _shape_and_flatten(object)
     if len(flat) == 0:
         return empty(shape, dtype=dtype or "float64", device=device, order=order)
@@ -175,6 +185,21 @@ def asfortranarray(a: Any) -> NDArray:
     if isinstance(a, NDArray):
         return a.asfortranarray()
     return asarray(a).asfortranarray()
+
+def from_dlpack(x: Any) -> NDArray:
+    """
+    Zero-copy ingestion of an array conforming to the Python DLPack data interchange standard
+    (PyTorch, JAX, CuPy, NumPy 2.x, Polars, etc.).
+    """
+    return NDArray.from_dlpack(x)
+
+def from_torch(tensor: Any) -> NDArray:
+    """Zero-copy import from PyTorch tensor via DLPack."""
+    return NDArray.from_torch(tensor)
+
+def from_jax(arr: Any) -> NDArray:
+    """Zero-copy import from JAX array via DLPack."""
+    return NDArray.from_jax(arr)
 
 def swapaxes(a: Any, axis1: int, axis2: int) -> NDArray:
     """

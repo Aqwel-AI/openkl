@@ -111,6 +111,7 @@ set(OPENKL_CORE_SOURCES
     src/core/random.cpp
     src/core/fft.cpp
     src/core/plot.cpp
+    src/core/dlpack.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

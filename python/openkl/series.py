@@ -206,14 +206,19 @@ class Series:
         from .ml import to_jax
         return to_jax(self)
 
-    def to_dlpack(self):
+    def to_dlpack(self, stream=None, max_version=None, dl_device=None, copy=None):
         """Zero-copy export to DLPack capsule."""
-        from .ml import to_dlpack
-        return to_dlpack(self)
+        from .ndarray import NDArray
+        return NDArray.from_column(self._col).__dlpack__(stream=stream, max_version=max_version, dl_device=dl_device, copy=copy)
 
-    def __dlpack__(self):
+    def __dlpack__(self, stream=None, max_version=None, dl_device=None, copy=None):
         """Standard Python Array API DLPack export protocol."""
-        return self.to_dlpack()
+        return self.to_dlpack(stream=stream, max_version=max_version, dl_device=dl_device, copy=copy)
+
+    def __dlpack_device__(self):
+        """Standard Python Array API DLPack device inquiry protocol."""
+        from .ndarray import NDArray
+        return NDArray.from_column(self._col).__dlpack_device__()
 
     def __arrow_c_array__(self, requested_schema=None):
         """Standard Apache Arrow C Data Interface PyCapsule export protocol."""

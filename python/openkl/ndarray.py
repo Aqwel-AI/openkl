@@ -161,6 +161,48 @@ class NDArray:
         """
         return self._handle.__array_interface__
 
+    def __dlpack__(self, stream: Any = None, max_version: Any = None, dl_device: Any = None, copy: Optional[bool] = None) -> Any:
+        """
+        Standard Python Array API DLPack protocol for zero-copy data exchange
+        with PyTorch, JAX, CuPy, NumPy 2.x, and Polars.
+        """
+        return self._handle.__dlpack__(stream, max_version, dl_device, copy)
+
+    def __dlpack_device__(self) -> Tuple[int, int]:
+        """
+        Standard Python Array API DLPack device inquiry protocol.
+        Returns (device_type, device_id).
+        """
+        return self._handle.__dlpack_device__()
+
+    @classmethod
+    def from_dlpack(cls, obj: Any) -> 'NDArray':
+        """
+        Zero-copy ingestion of an array conforming to the Python DLPack data interchange standard.
+        """
+        handle = _openkl._NDArray.from_dlpack(obj)
+        return cls(handle)
+
+    def to_torch(self) -> Any:
+        """Zero-copy export to PyTorch tensor via DLPack."""
+        import torch
+        return torch.from_dlpack(self)
+
+    @classmethod
+    def from_torch(cls, tensor: Any) -> 'NDArray':
+        """Zero-copy import from PyTorch tensor via DLPack."""
+        return cls.from_dlpack(tensor)
+
+    def to_jax(self) -> Any:
+        """Zero-copy export to JAX array via DLPack."""
+        import jax.dlpack
+        return jax.dlpack.from_dlpack(self)
+
+    @classmethod
+    def from_jax(cls, arr: Any) -> 'NDArray':
+        """Zero-copy import from JAX array via DLPack."""
+        return cls.from_dlpack(arr)
+
     def reshape(self, *shape: Any) -> 'NDArray':
         if len(shape) == 1 and isinstance(shape[0], (list, tuple)):
             resolved_shape = list(shape[0])
@@ -215,6 +257,12 @@ class NDArray:
         """
         Phase 131 & 132: In-place scatter assignment and boolean masking mutation.
         """
+        if isinstance(key, int):
+            from .numpy import array as _knp_array
+            idx_arr = _knp_array([key], dtype="int64")
+            val_arr = _knp_array([val], dtype=self.dtype)
+            self._handle.put(idx_arr._handle, val_arr._handle, -1)
+            return
         if isinstance(key, NDArray):
             if key.dtype == "bool":
                 if isinstance(val, (int, float, bool)):

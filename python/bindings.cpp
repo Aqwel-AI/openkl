@@ -8,6 +8,7 @@
 #include "openkl/random.hpp"
 #include "openkl/fft.hpp"
 #include "openkl/plot.hpp"
+#include "openkl/dlpack.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -1973,6 +1974,59 @@ PYBIND11_MODULE(_openkl, m) {
             d["version"] = 3;
             return d;
         })
+        .def("__dlpack__", [](std::shared_ptr<NDArray> self, py::object stream, py::object max_version, py::object dl_device, py::object copy) {
+            (void)stream; (void)max_version; (void)dl_device;
+            if (!copy.is_none() && copy.cast<bool>()) {
+                self = self->ascontiguousarray();
+            }
+            DLManagedTensor* dlmt = dlpack::export_ndarray_to_dlpack(self);
+            PyObject* cap = PyCapsule_New(dlmt, "dltensor", [](PyObject* capsule) {
+                const char* name = PyCapsule_GetName(capsule);
+                if (name && std::string(name) == "used_dltensor") {
+                    return;
+                }
+                void* ptr = PyCapsule_GetPointer(capsule, "dltensor");
+                if (ptr) {
+                    DLManagedTensor* self_dlmt = static_cast<DLManagedTensor*>(ptr);
+                    if (self_dlmt->deleter) {
+                        self_dlmt->deleter(self_dlmt);
+                    }
+                } else {
+                    PyErr_Clear();
+                }
+            });
+            if (!cap) {
+                throw py::error_already_set();
+            }
+            return py::reinterpret_steal<py::object>(cap);
+        }, py::arg("stream") = py::none(), py::arg("max_version") = py::none(), py::arg("dl_device") = py::none(), py::arg("copy") = py::none())
+        .def("__dlpack_device__", [](const std::shared_ptr<NDArray>& self) {
+            auto dev = dlpack::get_dlpack_device(self);
+            return py::make_tuple(dev.first, dev.second);
+        })
+        .def_static("from_dlpack", [](py::object obj) -> std::shared_ptr<NDArray> {
+            py::object cap;
+            if (py::hasattr(obj, "__dlpack__")) {
+                cap = obj.attr("__dlpack__")();
+            } else {
+                cap = obj;
+            }
+            PyObject* cap_ptr = cap.ptr();
+            if (!PyCapsule_CheckExact(cap_ptr)) {
+                throw std::invalid_argument("Expected a PyCapsule or an object with __dlpack__()");
+            }
+            const char* name = PyCapsule_GetName(cap_ptr);
+            if (!name || std::string(name) != "dltensor") {
+                throw std::invalid_argument("Invalid capsule name for DLPack tensor");
+            }
+            void* ptr = PyCapsule_GetPointer(cap_ptr, "dltensor");
+            if (!ptr) {
+                throw std::invalid_argument("Null DLPack pointer in capsule");
+            }
+            DLManagedTensor* dlmt = static_cast<DLManagedTensor*>(ptr);
+            PyCapsule_SetName(cap_ptr, "used_dltensor");
+            return dlpack::import_ndarray_from_dlpack(dlmt);
+        }, py::arg("obj"))
         .def("reshape", &NDArray::reshape, py::arg("new_shape"))
         .def("transpose", &NDArray::transpose, py::arg("axes") = std::vector<int64_t>{})
         .def("ascontiguousarray", &NDArray::ascontiguousarray)
@@ -2274,6 +2328,28 @@ PYBIND11_MODULE(_openkl, m) {
 
     m.def("ndarray_from_column", [](const Column& col) {
         return NDArray::from_column(col.buffer(), col.size(), col.type(), col.device());
+    }, py::arg("col"));
+
+    m.def("export_column_to_dlpack", [](const Column& col) {
+        auto arr = NDArray::from_column(col.buffer(), col.size(), col.type(), col.device());
+        DLManagedTensor* dlmt = dlpack::export_ndarray_to_dlpack(arr);
+        PyObject* cap = PyCapsule_New(dlmt, "dltensor", [](PyObject* capsule) {
+            const char* name = PyCapsule_GetName(capsule);
+            if (name && std::string(name) == "used_dltensor") {
+                return;
+            }
+            void* ptr = PyCapsule_GetPointer(capsule, "dltensor");
+            if (ptr) {
+                DLManagedTensor* self_dlmt = static_cast<DLManagedTensor*>(ptr);
+                if (self_dlmt->deleter) {
+                    self_dlmt->deleter(self_dlmt);
+                }
+            } else {
+                PyErr_Clear();
+            }
+        });
+        if (!cap) throw py::error_already_set();
+        return py::reinterpret_steal<py::object>(cap);
     }, py::arg("col"));
 
     m.def("broadcast_shapes", [](const std::vector<int64_t>& s1, const std::vector<int64_t>& s2) {

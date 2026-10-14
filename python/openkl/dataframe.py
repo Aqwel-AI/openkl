@@ -1201,14 +1201,18 @@ class DataFrame:
         from .ml import to_jax
         return to_jax(self)
 
-    def to_dlpack(self):
+    def to_dlpack(self, stream=None, max_version=None, dl_device=None, copy=None):
         """Zero-copy export to DLPack capsule."""
         from .ml import to_dlpack
         return to_dlpack(self)
 
-    def __dlpack__(self):
+    def __dlpack__(self, stream=None, max_version=None, dl_device=None, copy=None):
         """Standard Python Array API DLPack export protocol."""
-        return self.to_dlpack()
+        return self.to_dlpack(stream=stream, max_version=max_version, dl_device=dl_device, copy=copy)
+
+    def __dlpack_device__(self):
+        """Standard Python Array API DLPack device inquiry protocol."""
+        return (1, 0)
 
     def __arrow_c_array__(self, requested_schema=None):
         """Standard Apache Arrow C Data Interface PyCapsule export protocol (Struct Array / RecordBatch)."""

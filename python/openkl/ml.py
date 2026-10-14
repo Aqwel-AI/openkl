@@ -74,29 +74,16 @@ def to_jax(obj: Union[DataFrame, Series]):
 
 def to_dlpack(obj: Union[DataFrame, Series]):
     """
-    Export DataFrame or Series to a standard DLPack capsule.
+    Export DataFrame or Series to a standard DLPack capsule with zero copy.
     """
     if isinstance(obj, Series):
-        arr = obj.to_numpy()
-        if hasattr(arr, "__dlpack__"):
-            return arr.__dlpack__()
-        try:
-            import torch
-            return torch.from_numpy(arr).__dlpack__()
-        except ImportError:
-            pass
-        return arr
+        from .ndarray import NDArray
+        return NDArray.from_column(obj._col).__dlpack__()
     elif isinstance(obj, DataFrame):
+        from .numpy import asarray
         num_cols = [c for c in obj.columns if np.issubdtype(obj[c].to_numpy().dtype, np.number)]
         stacked = np.column_stack([obj[c].to_numpy() for c in num_cols])
-        if hasattr(stacked, "__dlpack__"):
-            return stacked.__dlpack__()
-        try:
-            import torch
-            return torch.from_numpy(stacked).__dlpack__()
-        except ImportError:
-            pass
-        return stacked
+        return asarray(stacked).__dlpack__()
     raise TypeError(f"Unsupported object type for to_dlpack: {type(obj)}")
 
 
