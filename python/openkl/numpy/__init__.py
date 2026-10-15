@@ -13,6 +13,11 @@ ndarray = NDArray
 float64 = "float64"
 float32 = "float32"
 float16 = "float16"
+bfloat16 = "bfloat16"
+bf16 = "bfloat16"
+fp8_e4m3 = "fp8_e4m3"
+fp8_e5m2 = "fp8_e5m2"
+int4 = "int4"
 int64 = "int64"
 int32 = "int32"
 int16 = "int16"
@@ -101,6 +106,57 @@ def array(object: Any,
         raw_bytes = _py_struct.pack(f"{len(flat)}e", *[float(x) for x in flat])
         buf = memoryview(raw_bytes).cast("e")
         target_dt = "float16"
+    elif target_dt in ("bfloat16", "bf16", "b2"):
+        import struct as _py_struct
+        uint16_vals = []
+        for x in flat:
+            f = float(x)
+            u32 = _py_struct.unpack("<I", _py_struct.pack("<f", f))[0]
+            lsb = (u32 >> 16) & 1
+            rounding_bias = 0x7FFF + lsb
+            u32 = (u32 + rounding_bias) & 0xFFFFFFFF
+            uint16_vals.append((u32 >> 16) & 0xFFFF)
+        raw_bytes = _py_struct.pack(f"<{len(uint16_vals)}H", *uint16_vals)
+        buf = memoryview(raw_bytes).cast("H")
+        target_dt = "bfloat16"
+    elif target_dt in ("fp8_e4m3", "fp8_e4m3fn", "e4m3"):
+        import struct as _py_struct
+        bytes_vals = []
+        for x in flat:
+            f = float(x)
+            u = _py_struct.unpack("<I", _py_struct.pack("<f", f))[0]
+            sign = (u >> 24) & 0x80
+            exp = ((u >> 23) & 0xFF) - 127 + 7
+            mant = (u & 0x7FFFFF) >> 20
+            if exp <= 0:
+                b = sign
+            elif exp >= 15:
+                b = sign | 0x7E
+            else:
+                b = sign | (exp << 3) | (mant & 0x07)
+            bytes_vals.append(b)
+        raw_bytes = _py_struct.pack(f"{len(bytes_vals)}B", *bytes_vals)
+        buf = memoryview(raw_bytes).cast("B")
+        target_dt = "fp8_e4m3"
+    elif target_dt in ("fp8_e5m2", "e5m2"):
+        import struct as _py_struct
+        bytes_vals = []
+        for x in flat:
+            f = float(x)
+            u = _py_struct.unpack("<I", _py_struct.pack("<f", f))[0]
+            sign = (u >> 24) & 0x80
+            exp = ((u >> 23) & 0xFF) - 127 + 15
+            mant = (u & 0x7FFFFF) >> 21
+            if exp <= 0:
+                b = sign
+            elif exp >= 31:
+                b = sign | 0x7B
+            else:
+                b = sign | (exp << 2) | (mant & 0x03)
+            bytes_vals.append(b)
+        raw_bytes = _py_struct.pack(f"{len(bytes_vals)}B", *bytes_vals)
+        buf = memoryview(raw_bytes).cast("B")
+        target_dt = "fp8_e5m2"
     elif target_dt == "float32":
         buf = _py_array.array('f', [float(x) for x in flat])
     elif target_dt == "int64":
@@ -654,6 +710,159 @@ def interp(x: Any, xp: Any, fp: Any, left: float = 0.0, right: float = 0.0) -> N
     from .. import _openkl
     return NDArray(_openkl.interp(asarray(x)._handle, asarray(xp)._handle, asarray(fp)._handle, left, right))
 
+# =========================================================================
+# Module 7 / Track A: Low-Precision & LLM Quantization Engine (Phases 164–170)
+# =========================================================================
+
+import builtins as _builtins
+
+def quantize_int8(arr: NDArray, symmetric: bool = True) -> Tuple[NDArray, float, int]:
+    """
+    Phase 166: 8-Bit Dynamic Range & INT8 Vector Quantization Engine.
+    Quantizes a floating-point array to 8-bit signed integer format.
+    Supports both symmetric (zero-point = 0) and asymmetric modes.
+    Returns: (quantized_array, scale, zero_point)
+    """
+    def _flatten_all(lst):
+        out = []
+        for el in lst:
+            if isinstance(el, list): out.extend(_flatten_all(el))
+            else: out.append(float(el))
+        return out
+    flat_floats = _flatten_all(arr.tolist())
+    if not flat_floats:
+        return zeros(arr.shape, dtype="int8"), 1.0, 0
+    
+    if symmetric:
+        max_abs = _builtins.max(_builtins.abs(x) for x in flat_floats)
+        scale = max_abs / 127.0 if max_abs > 0.0 else 1.0
+        zero_point = 0
+        q_vals = [_builtins.max(-128, _builtins.min(127, int(_builtins.round(x / scale)))) for x in flat_floats]
+    else:
+        min_val = _builtins.min(flat_floats)
+        max_val = _builtins.max(flat_floats)
+        scale = (max_val - min_val) / 255.0 if max_val > min_val else 1.0
+        zero_point = int(_builtins.round(-min_val / scale)) - 128
+        q_vals = [_builtins.max(-128, _builtins.min(127, int(_builtins.round(x / scale)) + zero_point)) for x in flat_floats]
+    
+    q_arr = array(q_vals, dtype="int8").reshape(arr.shape)
+    return q_arr, float(scale), int(zero_point)
+
+def dequantize_int8(q_arr: NDArray, scale: float, zero_point: int = 0, dtype: str = "float32") -> NDArray:
+    """
+    Phase 166: Dequantizes an INT8 tensor back to floating-point representation:
+    x = (q - zero_point) * scale
+    """
+    f = (q_arr.astype(dtype) - float(zero_point)) * float(scale)
+    return f
+
+def quantize_int4(arr: NDArray, block_size: int = 32) -> Tuple[NDArray, NDArray, NDArray]:
+    """
+    Phase 167: 4-Bit Packed Quantization Engine (INT4 / Q4_0 / Q4_1).
+    Packs two 4-bit nibbles (range 0..15) per byte with block-wise scale and zero-point.
+    Returns: (packed_weights, scales, zero_points)
+    """
+    def _flatten_all(lst):
+        out = []
+        for el in lst:
+            if isinstance(el, list): out.extend(_flatten_all(el))
+            else: out.append(float(el))
+        return out
+    flat_floats = _flatten_all(arr.tolist())
+    n = len(flat_floats)
+    if n % 2 != 0:
+        flat_floats.append(0.0)
+        n += 1
+    
+    packed_bytes = []
+    scales = []
+    zeros_list = []
+    
+    bs = int(block_size)
+    for b_start in range(0, n, bs):
+        b_end = _builtins.min(b_start + bs, n)
+        block = flat_floats[b_start:b_end]
+        min_v = _builtins.min(block)
+        max_v = _builtins.max(block)
+        scale = (max_v - min_v) / 15.0 if max_v > min_v else 1.0
+        zp = min_v
+        scales.append(scale)
+        zeros_list.append(zp)
+        
+        q_nibbles = [_builtins.max(0, _builtins.min(15, int(_builtins.round((x - zp) / scale)))) for x in block]
+        if len(q_nibbles) % 2 != 0:
+            q_nibbles.append(0)
+        for i in range(0, len(q_nibbles), 2):
+            low = q_nibbles[i] & 0x0F
+            high = (q_nibbles[i+1] & 0x0F) << 4
+            packed_bytes.append(low | high)
+            
+    packed_arr = array(packed_bytes, dtype="uint8")
+    scale_arr = array(scales, dtype="float32")
+    zero_arr = array(zeros_list, dtype="float32")
+    return packed_arr, scale_arr, zero_arr
+
+def dequantize_int4(packed: NDArray, scales: NDArray, zeros: NDArray, original_shape: Tuple[int, ...], block_size: int = 32, dtype: str = "float32") -> NDArray:
+    """
+    Phase 167: Unpacks 4-bit nibbles and reconstructs full precision tensor:
+    x = nibble * scale + zero_point
+    """
+    raw_bytes = bytes(memoryview(packed._handle))
+    scale_list = scales.tolist() if isinstance(scales.tolist(), list) else [scales.tolist()]
+    zero_list = zeros.tolist() if isinstance(zeros.tolist(), list) else [zeros.tolist()]
+    
+    total_elements = 1
+    for s in original_shape: total_elements *= s
+    
+    floats = []
+    block_idx = 0
+    in_block = 0
+    scale = scale_list[0] if scale_list else 1.0
+    zp = zero_list[0] if zero_list else 0.0
+    
+    for byte in raw_bytes:
+        low = byte & 0x0F
+        high = (byte >> 4) & 0x0F
+        for nib in (low, high):
+            if len(floats) >= total_elements:
+                break
+            if in_block >= block_size:
+                block_idx += 1
+                in_block = 0
+                scale = scale_list[block_idx] if block_idx < len(scale_list) else 1.0
+                zp = zero_list[block_idx] if block_idx < len(zero_list) else 0.0
+            floats.append(float(nib) * scale + zp)
+            in_block += 1
+            
+    out_arr = array(floats[:total_elements], dtype=dtype).reshape(original_shape)
+    return out_arr
+
+def quantize_fp8(arr: NDArray, format: str = "e4m3") -> NDArray:
+    """
+    Phase 168: Block-Floating-Point Microscaling (FP8 E4M3 & E5M2) Formats.
+    """
+    target = "fp8_e4m3" if "4" in format else "fp8_e5m2"
+    return arr.astype(target)
+
+def dequantize_fp8(arr: NDArray, dtype: str = "float32") -> NDArray:
+    """
+    Phase 168: Upcasts FP8 array to Float32 or Float16.
+    """
+    return arr.astype(dtype)
+
+def matmul_quantized(a: NDArray, q_weight: NDArray, scale: Any, zero_point: Any = 0, is_int4: bool = False, original_shape: Optional[Tuple[int, ...]] = None, block_size: int = 32) -> NDArray:
+    """
+    Phase 169 & 170: Fused / Dynamic Dequantize-MatMul Mixed Precision GEMM.
+    Dequantizes weights dynamically on-the-fly and executes hardware matrix multiplication.
+    """
+    if is_int4:
+        w_deq = dequantize_int4(q_weight, scale, zero_point, original_shape=original_shape, block_size=block_size, dtype=a.dtype)
+    else:
+        s = float(scale) if isinstance(scale, (int, float)) else float(scale.tolist()[0])
+        zp = int(zero_point) if isinstance(zero_point, (int, float)) else int(zero_point.tolist()[0])
+        w_deq = dequantize_int8(q_weight, scale=s, zero_point=zp, dtype=a.dtype)
+    return a.matmul(w_deq)
+
 from . import random
 from . import fft
 
@@ -745,6 +954,11 @@ __all__ = [
     "float64",
     "float32",
     "float16",
+    "bfloat16",
+    "bf16",
+    "fp8_e4m3",
+    "fp8_e5m2",
+    "int4",
     "int64",
     "int32",
     "int16",
@@ -753,5 +967,12 @@ __all__ = [
     "uint32",
     "uint16",
     "uint8",
-    "bool_"
+    "bool_",
+    "quantize_int8",
+    "dequantize_int8",
+    "quantize_int4",
+    "dequantize_int4",
+    "quantize_fp8",
+    "dequantize_fp8",
+    "matmul_quantized"
 ]

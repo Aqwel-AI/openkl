@@ -304,6 +304,14 @@ class NDArray:
         Zero-copy bridge to NumPy array via Python buffer protocol.
         """
         import numpy as np
+        if self.dtype == "bfloat16":
+            try:
+                import ml_dtypes
+                return np.frombuffer(memoryview(self._handle), dtype=ml_dtypes.bfloat16).reshape(self.shape)
+            except Exception:
+                return np.array(self.tolist(), dtype=np.float32)
+        elif self.dtype in ("fp8_e4m3", "fp8_e5m2"):
+            return np.array(self.tolist(), dtype=np.float32)
         return np.asarray(self._handle)
 
     def tolist(self) -> Any:
@@ -311,6 +319,69 @@ class NDArray:
         Convert OpenKL NDArray to a nested Python list via Python buffer protocol.
         Zero dependency on NumPy.
         """
+        if self.dtype == "bfloat16":
+            import struct as _py_struct
+            raw = bytes(memoryview(self._handle))
+            count = len(raw) // 2
+            uints = _py_struct.unpack(f"<{count}H", raw)
+            floats = [_py_struct.unpack("<f", _py_struct.pack("<I", u << 16))[0] for u in uints]
+            if len(self.shape) <= 1:
+                return floats
+            def _reshape(data, sh):
+                if len(sh) == 1:
+                    return data[:sh[0]]
+                sub_size = 1
+                for s in sh[1:]: sub_size *= s
+                return [_reshape(data[i*sub_size:(i+1)*sub_size], sh[1:]) for i in range(sh[0])]
+            return _reshape(floats, self.shape)
+        elif self.dtype == "fp8_e4m3":
+            import struct as _py_struct
+            import math
+            raw = bytes(memoryview(self._handle))
+            floats = []
+            for b in raw:
+                sign = -1.0 if (b & 0x80) else 1.0
+                exp = (b >> 3) & 0x0F
+                mant = b & 0x07
+                if (b & 0x7F) == 0:
+                    floats.append(0.0 * sign)
+                elif exp == 0:
+                    floats.append(sign * (mant / 8.0) * math.ldexp(1.0, -6))
+                else:
+                    u = ((b & 0x80) << 24) | ((exp - 7 + 127) << 23) | (mant << 20)
+                    floats.append(_py_struct.unpack("<f", _py_struct.pack("<I", u))[0])
+            if len(self.shape) <= 1:
+                return floats
+            def _reshape(data, sh):
+                if len(sh) == 1: return data[:sh[0]]
+                sub_size = 1
+                for s in sh[1:]: sub_size *= s
+                return [_reshape(data[i*sub_size:(i+1)*sub_size], sh[1:]) for i in range(sh[0])]
+            return _reshape(floats, self.shape)
+        elif self.dtype == "fp8_e5m2":
+            import struct as _py_struct
+            import math
+            raw = bytes(memoryview(self._handle))
+            floats = []
+            for b in raw:
+                sign = -1.0 if (b & 0x80) else 1.0
+                exp = (b >> 2) & 0x1F
+                mant = b & 0x03
+                if (b & 0x7F) == 0:
+                    floats.append(0.0 * sign)
+                elif exp == 0:
+                    floats.append(sign * (mant / 4.0) * math.ldexp(1.0, -14))
+                else:
+                    u = ((b & 0x80) << 24) | ((exp - 15 + 127) << 23) | (mant << 21)
+                    floats.append(_py_struct.unpack("<f", _py_struct.pack("<I", u))[0])
+            if len(self.shape) <= 1:
+                return floats
+            def _reshape(data, sh):
+                if len(sh) == 1: return data[:sh[0]]
+                sub_size = 1
+                for s in sh[1:]: sub_size *= s
+                return [_reshape(data[i*sub_size:(i+1)*sub_size], sh[1:]) for i in range(sh[0])]
+            return _reshape(floats, self.shape)
         return memoryview(self._handle).tolist()
 
     def broadcast_to(self, shape: Any) -> 'NDArray':

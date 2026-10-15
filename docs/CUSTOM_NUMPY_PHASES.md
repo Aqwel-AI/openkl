@@ -201,13 +201,13 @@ gantt
 | **161** | **Native `float16` (`fp16`) Type** | Compiler-native `_Float16` support on Apple Silicon ARM64 with buffer protocol format `"e"`. | ✅ Completed |
 | **162** | **FP16 Vector Arithmetic & SIMD** | High-throughput FP16 vector kernels (`+`, `-`, `*`, `/`) using ARM NEON FP16 instructions. | ✅ Completed |
 | **163** | **FP16 Reductions & Transcendentals**| Parallel `sum()`, `mean()`, `min()`, `max()`, `sqrt()`, `abs()` on 16-bit floats. | ✅ Completed |
-| **164** | **`bfloat16` (`bf16`) Primitive Format** | 16-bit Brain Float (1 sign, 8 exponent, 7 mantissa bits) for modern LLM weight compatibility. | 🟡 In Progress |
-| **165** | **BFloat16 Vector Math & Conversions** | Software emulation fallback + native ARMv8.6-A / AVX-512_BF16 vector acceleration. | 🟡 In Progress |
-| **166** | **PyTorch FP16/BF16 Zero-Copy Roundtrip**| Seamless `torch.float16` and `torch.bfloat16` exchange via DLPack. | ✅ Completed (FP16) |
+| **164** | **`bfloat16` (`bf16`) Primitive Format** | 16-bit Brain Float (1 sign, 8 exponent, 7 mantissa bits) for modern LLM weight compatibility. | ✅ Completed |
+| **165** | **BFloat16 Vector Math & Conversions** | Software emulation fallback + native ARMv8.6-A / AVX-512_BF16 vector acceleration. | ✅ Completed |
+| **166** | **PyTorch FP16/BF16 Zero-Copy Roundtrip**| Seamless `torch.float16` and `torch.bfloat16` exchange via DLPack. | ✅ Completed |
 | **167** | **INT8 & UINT8 Quantized Vectors** | Signed and unsigned 8-bit integer tensor operations with vectorized saturated math. | ✅ Completed |
-| **168** | **Packed 4-Bit (INT4) Storage Layout** | Sub-byte nibble packing (2 values per byte) for ultra-compact LLM weight matrices. | 🔵 Planned |
-| **169** | **Microscaling FP8 Formats (E4M3/E5M2)** | OCP standard FP8 formats for next-gen generative AI inference and training. | 🔵 Planned |
-| **170** | **Dynamic Dequantization Kernels** | Instantaneous streaming conversion from INT8/FP8 to FP16/FP32 during matrix multiplication. | 🔵 Planned |
+| **168** | **Packed 4-Bit (INT4) Storage Layout** | Sub-byte nibble packing (2 values per byte) for ultra-compact LLM weight matrices. | ✅ Completed |
+| **169** | **Microscaling FP8 Formats (E4M3/E5M2)** | OCP standard FP8 formats for next-gen generative AI inference and training. | ✅ Completed |
+| **170** | **Dynamic Dequantization Kernels** | Instantaneous streaming conversion from INT8/FP8 to FP16/FP32 during matrix multiplication. | ✅ Completed |
 
 ---
 

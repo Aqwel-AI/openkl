@@ -126,6 +126,21 @@ std::shared_ptr<NDArray> NDArray::ones(const std::vector<int64_t>& shape,
 #endif
             break;
         }
+        case DataType::BFloat16: {
+            bf16_t* p = static_cast<bf16_t*>(ptr);
+            std::fill_n(p, n, bf16_t(1.0f));
+            break;
+        }
+        case DataType::FP8_E4M3: {
+            fp8_e4m3_t* p = static_cast<fp8_e4m3_t*>(ptr);
+            std::fill_n(p, n, fp8_e4m3_t(1.0f));
+            break;
+        }
+        case DataType::FP8_E5M2: {
+            fp8_e5m2_t* p = static_cast<fp8_e5m2_t*>(ptr);
+            std::fill_n(p, n, fp8_e5m2_t(1.0f));
+            break;
+        }
         case DataType::Int64: {
             int64_t* p = static_cast<int64_t*>(ptr);
             std::fill_n(p, n, int64_t(1));
@@ -420,38 +435,46 @@ std::shared_ptr<NDArray> NDArray::slice(const std::vector<Slice>& slices) const 
 
 std::string NDArray::format_descriptor() const {
     switch (dtype_) {
-        case DataType::Float64: return "d";
-        case DataType::Float32: return "f";
-        case DataType::Float16: return "e";
-        case DataType::Int64:   return "q";
-        case DataType::Int32:   return "i";
-        case DataType::Int16:   return "h";
-        case DataType::Int8:    return "b";
-        case DataType::UInt64:  return "Q";
-        case DataType::UInt32:  return "I";
-        case DataType::UInt16:  return "H";
-        case DataType::UInt8:   return "B";
-        case DataType::Bool:    return "?";
-        default:                return "B";
+        case DataType::Float64:  return "d";
+        case DataType::Float32:  return "f";
+        case DataType::Float16:  return "e";
+        case DataType::BFloat16: return "H";
+        case DataType::FP8_E4M3: return "B";
+        case DataType::FP8_E5M2: return "B";
+        case DataType::Int64:    return "q";
+        case DataType::Int32:    return "i";
+        case DataType::Int16:    return "h";
+        case DataType::Int8:     return "b";
+        case DataType::UInt64:   return "Q";
+        case DataType::UInt32:   return "I";
+        case DataType::UInt16:   return "H";
+        case DataType::UInt8:    return "B";
+        case DataType::Int4:     return "B";
+        case DataType::Bool:     return "?";
+        default:                 return "B";
     }
 }
 
 std::string NDArray::typestr() const {
     std::string endian = "<"; // Little-endian
     switch (dtype_) {
-        case DataType::Float64: return endian + "f8";
-        case DataType::Float32: return endian + "f4";
-        case DataType::Float16: return endian + "f2";
-        case DataType::Int64:   return endian + "i8";
-        case DataType::Int32:   return endian + "i4";
-        case DataType::Int16:   return endian + "i2";
-        case DataType::Int8:    return "|i1";
-        case DataType::UInt64:  return endian + "u8";
-        case DataType::UInt32:  return endian + "u4";
-        case DataType::UInt16:  return endian + "u2";
-        case DataType::UInt8:   return "|u1";
-        case DataType::Bool:    return "|b1";
-        default:                return "|u1";
+        case DataType::Float64:  return endian + "f8";
+        case DataType::Float32:  return endian + "f4";
+        case DataType::Float16:  return endian + "f2";
+        case DataType::BFloat16: return endian + "b2";
+        case DataType::FP8_E4M3: return "|u1";
+        case DataType::FP8_E5M2: return "|u1";
+        case DataType::Int64:    return endian + "i8";
+        case DataType::Int32:    return endian + "i4";
+        case DataType::Int16:    return endian + "i2";
+        case DataType::Int8:     return "|i1";
+        case DataType::UInt64:   return endian + "u8";
+        case DataType::UInt32:   return endian + "u4";
+        case DataType::UInt16:   return endian + "u2";
+        case DataType::UInt8:    return "|u1";
+        case DataType::Int4:     return "|u1";
+        case DataType::Bool:     return "|b1";
+        default:                 return "|u1";
     }
 }
 
@@ -515,9 +538,20 @@ DataType NDArray::promote_types(DataType t1, DataType t2) {
     // Float32 promotions
     if (t1 == DataType::Float32 || t2 == DataType::Float32) {
         DataType other = (t1 == DataType::Float32) ? t2 : t1;
-        if (other == DataType::Float16) return DataType::Float32;
+        if (other == DataType::Float16 || other == DataType::BFloat16 ||
+            other == DataType::FP8_E4M3 || other == DataType::FP8_E5M2) return DataType::Float32;
         // Float32 + any int promotes to Float64 in NumPy standard rules
         return DataType::Float64;
+    }
+
+    // BFloat16 promotions
+    if (t1 == DataType::BFloat16 && t2 == DataType::BFloat16) {
+        return DataType::BFloat16;
+    }
+    if (t1 == DataType::BFloat16 || t2 == DataType::BFloat16) {
+        DataType other = (t1 == DataType::BFloat16) ? t2 : t1;
+        if (other == DataType::Float64) return DataType::Float64;
+        return DataType::Float32;
     }
 
     if (t1 == DataType::Float16 && t2 == DataType::Float16) {
@@ -525,6 +559,19 @@ DataType NDArray::promote_types(DataType t1, DataType t2) {
     }
     if (t1 == DataType::Float16 || t2 == DataType::Float16) {
         return DataType::Float32;
+    }
+
+    if ((t1 == DataType::FP8_E4M3 || t1 == DataType::FP8_E5M2) &&
+        (t2 == DataType::FP8_E4M3 || t2 == DataType::FP8_E5M2)) {
+        if (t1 == t2) return t1;
+        return DataType::Float16;
+    }
+    if (t1 == DataType::FP8_E4M3 || t2 == DataType::FP8_E4M3 ||
+        t1 == DataType::FP8_E5M2 || t2 == DataType::FP8_E5M2) {
+        DataType other = (t1 == DataType::FP8_E4M3 || t1 == DataType::FP8_E5M2) ? t2 : t1;
+        if (other == DataType::Float64) return DataType::Float64;
+        if (other == DataType::Float32) return DataType::Float32;
+        return DataType::Float16;
     }
 
     // Integer category resolution
@@ -567,11 +614,14 @@ bool NDArray::can_cast(DataType from, DataType to, const std::string& casting) {
 
     if (casting == "same_kind") {
         auto is_float = [](DataType dt) {
-            return dt == DataType::Float16 || dt == DataType::Float32 || dt == DataType::Float64;
+            return dt == DataType::Float16 || dt == DataType::BFloat16 ||
+                   dt == DataType::FP8_E4M3 || dt == DataType::FP8_E5M2 ||
+                   dt == DataType::Float32 || dt == DataType::Float64;
         };
         auto is_integral = [](DataType dt) {
             return dt == DataType::Int8 || dt == DataType::Int16 || dt == DataType::Int32 || dt == DataType::Int64 ||
-                   dt == DataType::UInt8 || dt == DataType::UInt16 || dt == DataType::UInt32 || dt == DataType::UInt64;
+                   dt == DataType::UInt8 || dt == DataType::UInt16 || dt == DataType::UInt32 || dt == DataType::UInt64 ||
+                   dt == DataType::Int4;
         };
         if (is_float(from) && is_float(to)) return true;
         if (is_integral(from) && is_integral(to)) return true;
@@ -595,7 +645,15 @@ static void cast_buffer_elements(const void* src, void* dst, size_t count) {
     const FromT* s = static_cast<const FromT*>(src);
     ToT* d = static_cast<ToT*>(dst);
     for (size_t i = 0; i < count; ++i) {
-        d[i] = static_cast<ToT>(s[i]);
+        if constexpr (std::is_same_v<FromT, ToT>) {
+            d[i] = s[i];
+        } else if constexpr (std::is_same_v<ToT, bf16_t> || std::is_same_v<ToT, fp8_e4m3_t> || std::is_same_v<ToT, fp8_e5m2_t>) {
+            d[i] = ToT(static_cast<float>(s[i]));
+        } else if constexpr (std::is_same_v<FromT, bf16_t> || std::is_same_v<FromT, fp8_e4m3_t> || std::is_same_v<FromT, fp8_e5m2_t>) {
+            d[i] = static_cast<ToT>(static_cast<float>(s[i]));
+        } else {
+            d[i] = static_cast<ToT>(s[i]);
+        }
     }
 }
 
@@ -603,20 +661,24 @@ template<typename FromT>
 static void dispatch_to_type(const void* src, void* dst, DataType to, size_t count) {
     switch (to) {
 #if OPENKL_HAS_NATIVE_FP16
-        case DataType::Float16: cast_buffer_elements<FromT, fp16_t>(src, dst, count); break;
+        case DataType::Float16:  cast_buffer_elements<FromT, fp16_t>(src, dst, count); break;
 #endif
-        case DataType::Float64: cast_buffer_elements<FromT, double>(src, dst, count); break;
-        case DataType::Float32: cast_buffer_elements<FromT, float>(src, dst, count); break;
-        case DataType::Int64:   cast_buffer_elements<FromT, int64_t>(src, dst, count); break;
-        case DataType::Int32:   cast_buffer_elements<FromT, int32_t>(src, dst, count); break;
-        case DataType::Int16:   cast_buffer_elements<FromT, int16_t>(src, dst, count); break;
-        case DataType::Int8:    cast_buffer_elements<FromT, int8_t>(src, dst, count); break;
-        case DataType::UInt64:  cast_buffer_elements<FromT, uint64_t>(src, dst, count); break;
-        case DataType::UInt32:  cast_buffer_elements<FromT, uint32_t>(src, dst, count); break;
-        case DataType::UInt16:  cast_buffer_elements<FromT, uint16_t>(src, dst, count); break;
-        case DataType::UInt8:   cast_buffer_elements<FromT, uint8_t>(src, dst, count); break;
-        case DataType::Bool:    cast_buffer_elements<FromT, uint8_t>(src, dst, count); break;
-        default:                cast_buffer_elements<FromT, double>(src, dst, count); break;
+        case DataType::BFloat16: cast_buffer_elements<FromT, bf16_t>(src, dst, count); break;
+        case DataType::FP8_E4M3: cast_buffer_elements<FromT, fp8_e4m3_t>(src, dst, count); break;
+        case DataType::FP8_E5M2: cast_buffer_elements<FromT, fp8_e5m2_t>(src, dst, count); break;
+        case DataType::Float64:  cast_buffer_elements<FromT, double>(src, dst, count); break;
+        case DataType::Float32:  cast_buffer_elements<FromT, float>(src, dst, count); break;
+        case DataType::Int64:    cast_buffer_elements<FromT, int64_t>(src, dst, count); break;
+        case DataType::Int32:    cast_buffer_elements<FromT, int32_t>(src, dst, count); break;
+        case DataType::Int16:    cast_buffer_elements<FromT, int16_t>(src, dst, count); break;
+        case DataType::Int8:     cast_buffer_elements<FromT, int8_t>(src, dst, count); break;
+        case DataType::UInt64:   cast_buffer_elements<FromT, uint64_t>(src, dst, count); break;
+        case DataType::UInt32:   cast_buffer_elements<FromT, uint32_t>(src, dst, count); break;
+        case DataType::UInt16:   cast_buffer_elements<FromT, uint16_t>(src, dst, count); break;
+        case DataType::UInt8:    cast_buffer_elements<FromT, uint8_t>(src, dst, count); break;
+        case DataType::Int4:     cast_buffer_elements<FromT, uint8_t>(src, dst, count); break;
+        case DataType::Bool:     cast_buffer_elements<FromT, uint8_t>(src, dst, count); break;
+        default:                 cast_buffer_elements<FromT, double>(src, dst, count); break;
     }
 }
 
@@ -643,20 +705,24 @@ std::shared_ptr<NDArray> NDArray::astype(DataType new_dtype, bool copy, const st
 
         switch (dtype_) {
 #if OPENKL_HAS_NATIVE_FP16
-            case DataType::Float16: dispatch_to_type<fp16_t>(s_ptr, d_ptr, new_dtype, n); break;
+            case DataType::Float16:  dispatch_to_type<fp16_t>(s_ptr, d_ptr, new_dtype, n); break;
 #endif
-            case DataType::Float64: dispatch_to_type<double>(s_ptr, d_ptr, new_dtype, n); break;
-            case DataType::Float32: dispatch_to_type<float>(s_ptr, d_ptr, new_dtype, n); break;
-            case DataType::Int64:   dispatch_to_type<int64_t>(s_ptr, d_ptr, new_dtype, n); break;
-            case DataType::Int32:   dispatch_to_type<int32_t>(s_ptr, d_ptr, new_dtype, n); break;
-            case DataType::Int16:   dispatch_to_type<int16_t>(s_ptr, d_ptr, new_dtype, n); break;
-            case DataType::Int8:    dispatch_to_type<int8_t>(s_ptr, d_ptr, new_dtype, n); break;
-            case DataType::UInt64:  dispatch_to_type<uint64_t>(s_ptr, d_ptr, new_dtype, n); break;
-            case DataType::UInt32:  dispatch_to_type<uint32_t>(s_ptr, d_ptr, new_dtype, n); break;
-            case DataType::UInt16:  dispatch_to_type<uint16_t>(s_ptr, d_ptr, new_dtype, n); break;
+            case DataType::BFloat16: dispatch_to_type<bf16_t>(s_ptr, d_ptr, new_dtype, n); break;
+            case DataType::FP8_E4M3: dispatch_to_type<fp8_e4m3_t>(s_ptr, d_ptr, new_dtype, n); break;
+            case DataType::FP8_E5M2: dispatch_to_type<fp8_e5m2_t>(s_ptr, d_ptr, new_dtype, n); break;
+            case DataType::Float64:  dispatch_to_type<double>(s_ptr, d_ptr, new_dtype, n); break;
+            case DataType::Float32:  dispatch_to_type<float>(s_ptr, d_ptr, new_dtype, n); break;
+            case DataType::Int64:    dispatch_to_type<int64_t>(s_ptr, d_ptr, new_dtype, n); break;
+            case DataType::Int32:    dispatch_to_type<int32_t>(s_ptr, d_ptr, new_dtype, n); break;
+            case DataType::Int16:    dispatch_to_type<int16_t>(s_ptr, d_ptr, new_dtype, n); break;
+            case DataType::Int8:     dispatch_to_type<int8_t>(s_ptr, d_ptr, new_dtype, n); break;
+            case DataType::UInt64:   dispatch_to_type<uint64_t>(s_ptr, d_ptr, new_dtype, n); break;
+            case DataType::UInt32:   dispatch_to_type<uint32_t>(s_ptr, d_ptr, new_dtype, n); break;
+            case DataType::UInt16:   dispatch_to_type<uint16_t>(s_ptr, d_ptr, new_dtype, n); break;
             case DataType::UInt8:
-            case DataType::Bool:    dispatch_to_type<uint8_t>(s_ptr, d_ptr, new_dtype, n); break;
-            default:                dispatch_to_type<double>(s_ptr, d_ptr, new_dtype, n); break;
+            case DataType::Int4:
+            case DataType::Bool:     dispatch_to_type<uint8_t>(s_ptr, d_ptr, new_dtype, n); break;
+            default:                 dispatch_to_type<double>(s_ptr, d_ptr, new_dtype, n); break;
         }
         return out;
     }
@@ -943,6 +1009,9 @@ struct is_fp : std::integral_constant<bool, std::is_floating_point_v<T>
 #if OPENKL_HAS_NATIVE_FP16
     || std::is_same_v<T, fp16_t>
 #endif
+    || std::is_same_v<T, bf16_t>
+    || std::is_same_v<T, fp8_e4m3_t>
+    || std::is_same_v<T, fp8_e5m2_t>
 > {};
 
 template<typename T>
@@ -969,7 +1038,9 @@ struct OpDiv {
 struct OpFloorDiv {
     template<typename T> T operator()(T a, T b) const {
         if constexpr (is_fp_v<T>) {
-            return static_cast<T>(std::floor(static_cast<double>(a) / static_cast<double>(b)));
+            double da = static_cast<double>(a);
+            double db = static_cast<double>(b);
+            return T(static_cast<float>(std::floor(da / db)));
         } else {
             return b == 0 ? 0 : static_cast<T>(std::floor(static_cast<double>(a) / static_cast<double>(b)));
         }
@@ -978,9 +1049,11 @@ struct OpFloorDiv {
 struct OpMod {
     template<typename T> T operator()(T a, T b) const {
         if constexpr (is_fp_v<T>) {
-            double rem = std::fmod(static_cast<double>(a), static_cast<double>(b));
-            if ((rem < 0 && b > 0) || (rem > 0 && b < 0)) rem += static_cast<double>(b);
-            return static_cast<T>(rem);
+            double da = static_cast<double>(a);
+            double db = static_cast<double>(b);
+            double rem = std::fmod(da, db);
+            if ((rem < 0.0 && db > 0.0) || (rem > 0.0 && db < 0.0)) rem += db;
+            return T(static_cast<float>(rem));
         } else {
             if (b == 0) return 0;
             T rem = a % b;
@@ -991,7 +1064,13 @@ struct OpMod {
 };
 struct OpPow {
     template<typename T> T operator()(T a, T b) const {
-        return static_cast<T>(std::pow(static_cast<double>(a), static_cast<double>(b)));
+        if constexpr (is_fp_v<T>) {
+            double da = static_cast<double>(a);
+            double db = static_cast<double>(b);
+            return T(static_cast<float>(std::pow(da, db)));
+        } else {
+            return static_cast<T>(std::pow(static_cast<double>(a), static_cast<double>(b)));
+        }
     }
 };
 
@@ -1111,20 +1190,23 @@ static std::shared_ptr<NDArray> apply_binary_op(const NDArray& a_in, const NDArr
 
     switch (target_dtype) {
 #if OPENKL_HAS_NATIVE_FP16
-        case DataType::Float16: run_binary_dispatch<fp16_t>(*a_cast, *b_cast, *out, op); break;
+        case DataType::Float16:  run_binary_dispatch<fp16_t>(*a_cast, *b_cast, *out, op); break;
 #endif
-        case DataType::Float64: run_binary_dispatch<double>(*a_cast, *b_cast, *out, op); break;
-        case DataType::Float32: run_binary_dispatch<float>(*a_cast, *b_cast, *out, op); break;
-        case DataType::Int64:   run_binary_dispatch<int64_t>(*a_cast, *b_cast, *out, op); break;
-        case DataType::Int32:   run_binary_dispatch<int32_t>(*a_cast, *b_cast, *out, op); break;
-        case DataType::Int16:   run_binary_dispatch<int16_t>(*a_cast, *b_cast, *out, op); break;
-        case DataType::Int8:    run_binary_dispatch<int8_t>(*a_cast, *b_cast, *out, op); break;
-        case DataType::UInt64:  run_binary_dispatch<uint64_t>(*a_cast, *b_cast, *out, op); break;
-        case DataType::UInt32:  run_binary_dispatch<uint32_t>(*a_cast, *b_cast, *out, op); break;
-        case DataType::UInt16:  run_binary_dispatch<uint16_t>(*a_cast, *b_cast, *out, op); break;
-        case DataType::UInt8:   run_binary_dispatch<uint8_t>(*a_cast, *b_cast, *out, op); break;
-        case DataType::Bool:    run_binary_dispatch<uint8_t>(*a_cast, *b_cast, *out, op); break;
-        default:                run_binary_dispatch<double>(*a_cast, *b_cast, *out, op); break;
+        case DataType::BFloat16: run_binary_dispatch<bf16_t>(*a_cast, *b_cast, *out, op); break;
+        case DataType::FP8_E4M3: run_binary_dispatch<fp8_e4m3_t>(*a_cast, *b_cast, *out, op); break;
+        case DataType::FP8_E5M2: run_binary_dispatch<fp8_e5m2_t>(*a_cast, *b_cast, *out, op); break;
+        case DataType::Float64:  run_binary_dispatch<double>(*a_cast, *b_cast, *out, op); break;
+        case DataType::Float32:  run_binary_dispatch<float>(*a_cast, *b_cast, *out, op); break;
+        case DataType::Int64:    run_binary_dispatch<int64_t>(*a_cast, *b_cast, *out, op); break;
+        case DataType::Int32:    run_binary_dispatch<int32_t>(*a_cast, *b_cast, *out, op); break;
+        case DataType::Int16:    run_binary_dispatch<int16_t>(*a_cast, *b_cast, *out, op); break;
+        case DataType::Int8:     run_binary_dispatch<int8_t>(*a_cast, *b_cast, *out, op); break;
+        case DataType::UInt64:   run_binary_dispatch<uint64_t>(*a_cast, *b_cast, *out, op); break;
+        case DataType::UInt32:   run_binary_dispatch<uint32_t>(*a_cast, *b_cast, *out, op); break;
+        case DataType::UInt16:   run_binary_dispatch<uint16_t>(*a_cast, *b_cast, *out, op); break;
+        case DataType::UInt8:    run_binary_dispatch<uint8_t>(*a_cast, *b_cast, *out, op); break;
+        case DataType::Bool:     run_binary_dispatch<uint8_t>(*a_cast, *b_cast, *out, op); break;
+        default:                 run_binary_dispatch<double>(*a_cast, *b_cast, *out, op); break;
     }
     return out;
 }
@@ -1148,6 +1230,15 @@ std::shared_ptr<NDArray> NDArray::divide(const NDArray& other) const {
     DataType dt2 = other.dtype();
     if (dt1 == DataType::Float16 && dt2 == DataType::Float16) {
         return apply_binary_op(*this, other, OpDiv{}, DataType::Float16, true);
+    }
+    if (dt1 == DataType::BFloat16 && dt2 == DataType::BFloat16) {
+        return apply_binary_op(*this, other, OpDiv{}, DataType::BFloat16, true);
+    }
+    if (dt1 == DataType::FP8_E4M3 && dt2 == DataType::FP8_E4M3) {
+        return apply_binary_op(*this, other, OpDiv{}, DataType::FP8_E4M3, true);
+    }
+    if (dt1 == DataType::FP8_E5M2 && dt2 == DataType::FP8_E5M2) {
+        return apply_binary_op(*this, other, OpDiv{}, DataType::FP8_E5M2, true);
     }
     bool is_float = (dt1 == DataType::Float32 && dt2 == DataType::Float32);
     DataType out_type = is_float ? DataType::Float32 : DataType::Float64;
@@ -1191,39 +1282,59 @@ std::shared_ptr<NDArray> NDArray::abs() const {
     return contig->abs();
 }
 
+static DataType scalar_compatible_dtype(DataType dt) {
+    if (dt == DataType::Float32) return DataType::Float32;
+    if (dt == DataType::Float16) return DataType::Float16;
+    if (dt == DataType::BFloat16) return DataType::BFloat16;
+    return DataType::Float64;
+}
+
+static std::shared_ptr<NDArray> make_scalar_array(double scalar, DataType dt, DeviceType dev) {
+    DataType sc_dt = scalar_compatible_dtype(dt);
+    auto sc_arr = NDArray::create({1}, sc_dt, dev, false);
+    if (sc_dt == DataType::Float32) {
+        sc_arr->data<float>()[0] = static_cast<float>(scalar);
+    }
+#if OPENKL_HAS_NATIVE_FP16
+    else if (sc_dt == DataType::Float16) {
+        sc_arr->data<fp16_t>()[0] = static_cast<fp16_t>(scalar);
+    }
+#endif
+    else if (sc_dt == DataType::BFloat16) {
+        sc_arr->data<bf16_t>()[0] = bf16_t(static_cast<float>(scalar));
+    } else {
+        sc_arr->data<double>()[0] = scalar;
+    }
+    return sc_arr;
+}
+
 std::shared_ptr<NDArray> NDArray::add_scalar(double scalar) const {
-    auto sc_arr = create({1}, DataType::Float64, device(), false);
-    sc_arr->data<double>()[0] = scalar;
+    auto sc_arr = make_scalar_array(scalar, dtype_, device());
     return add(*sc_arr);
 }
 
 std::shared_ptr<NDArray> NDArray::subtract_scalar(double scalar) const {
-    auto sc_arr = create({1}, DataType::Float64, device(), false);
-    sc_arr->data<double>()[0] = scalar;
+    auto sc_arr = make_scalar_array(scalar, dtype_, device());
     return subtract(*sc_arr);
 }
 
 std::shared_ptr<NDArray> NDArray::rsubtract_scalar(double scalar) const {
-    auto sc_arr = create({1}, DataType::Float64, device(), false);
-    sc_arr->data<double>()[0] = scalar;
+    auto sc_arr = make_scalar_array(scalar, dtype_, device());
     return sc_arr->subtract(*this);
 }
 
 std::shared_ptr<NDArray> NDArray::multiply_scalar(double scalar) const {
-    auto sc_arr = create({1}, DataType::Float64, device(), false);
-    sc_arr->data<double>()[0] = scalar;
+    auto sc_arr = make_scalar_array(scalar, dtype_, device());
     return multiply(*sc_arr);
 }
 
 std::shared_ptr<NDArray> NDArray::divide_scalar(double scalar) const {
-    auto sc_arr = create({1}, DataType::Float64, device(), false);
-    sc_arr->data<double>()[0] = scalar;
+    auto sc_arr = make_scalar_array(scalar, dtype_, device());
     return divide(*sc_arr);
 }
 
 std::shared_ptr<NDArray> NDArray::rdivide_scalar(double scalar) const {
-    auto sc_arr = create({1}, DataType::Float64, device(), false);
-    sc_arr->data<double>()[0] = scalar;
+    auto sc_arr = make_scalar_array(scalar, dtype_, device());
     return sc_arr->divide(*this);
 }
 

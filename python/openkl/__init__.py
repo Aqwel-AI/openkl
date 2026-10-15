@@ -1120,7 +1120,12 @@ def backend_info() -> dict:
 # Hardware-Accelerated Custom NumPy & Plot Engine (Phases 101–200)
 from .ndarray import NDArray
 from . import numpy
-from .numpy import array, zeros, ones, empty, asarray, ascontiguousarray, from_dlpack
+from .numpy import (
+    array, zeros, ones, empty, asarray, ascontiguousarray, from_dlpack,
+    quantize_int8, dequantize_int8, quantize_int4, dequantize_int4,
+    quantize_fp8, dequantize_fp8, matmul_quantized,
+    bfloat16, bf16, fp8_e4m3, fp8_e5m2, int4
+)
 from .numpy import random
 from .numpy import fft
 from .numpy import linalg
@@ -1149,6 +1154,18 @@ __all__.extend([
     "random",
     "fft",
     "linalg",
+    "bfloat16",
+    "bf16",
+    "fp8_e4m3",
+    "fp8_e5m2",
+    "int4",
+    "quantize_int8",
+    "dequantize_int8",
+    "quantize_int4",
+    "dequantize_int4",
+    "quantize_fp8",
+    "dequantize_fp8",
+    "matmul_quantized",
     "plot",
     "pyplot",
     "figure",

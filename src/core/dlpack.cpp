@@ -7,18 +7,19 @@ namespace dlpack {
 
 DLDataType to_dlpack_dtype(DataType dt) {
     switch (dt) {
-        case DataType::Float16: return { kDLFloat, 16, 1 };
-        case DataType::Float32: return { kDLFloat, 32, 1 };
-        case DataType::Float64: return { kDLFloat, 64, 1 };
-        case DataType::Int8:    return { kDLInt, 8, 1 };
-        case DataType::Int16:   return { kDLInt, 16, 1 };
-        case DataType::Int32:   return { kDLInt, 32, 1 };
-        case DataType::Int64:   return { kDLInt, 64, 1 };
-        case DataType::UInt8:   return { kDLUInt, 8, 1 };
-        case DataType::UInt16:  return { kDLUInt, 16, 1 };
-        case DataType::UInt32:  return { kDLUInt, 32, 1 };
-        case DataType::UInt64:  return { kDLUInt, 64, 1 };
-        case DataType::Bool:    return { kDLBool, 8, 1 };
+        case DataType::Float16:  return { kDLFloat, 16, 1 };
+        case DataType::BFloat16: return { kDLBfloat, 16, 1 };
+        case DataType::Float32:  return { kDLFloat, 32, 1 };
+        case DataType::Float64:  return { kDLFloat, 64, 1 };
+        case DataType::Int8:     return { kDLInt, 8, 1 };
+        case DataType::Int16:    return { kDLInt, 16, 1 };
+        case DataType::Int32:    return { kDLInt, 32, 1 };
+        case DataType::Int64:    return { kDLInt, 64, 1 };
+        case DataType::UInt8:    return { kDLUInt, 8, 1 };
+        case DataType::UInt16:   return { kDLUInt, 16, 1 };
+        case DataType::UInt32:   return { kDLUInt, 32, 1 };
+        case DataType::UInt64:   return { kDLUInt, 64, 1 };
+        case DataType::Bool:     return { kDLBool, 8, 1 };
         default:
             throw std::runtime_error("Unsupported OpenKL DataType for DLPack: " + data_type_name(dt));
     }
@@ -33,6 +34,9 @@ DataType from_dlpack_dtype(DLDataType dt) {
             if (dt.bits == 16) return DataType::Float16;
             if (dt.bits == 32) return DataType::Float32;
             if (dt.bits == 64) return DataType::Float64;
+            break;
+        case kDLBfloat:
+            if (dt.bits == 16) return DataType::BFloat16;
             break;
         case kDLInt:
             if (dt.bits == 8) return DataType::Int8;

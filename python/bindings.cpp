@@ -180,6 +180,21 @@ static py::list column_to_list(const Column& col) {
 #endif
             break;
         }
+        case DataType::BFloat16: {
+            const bf16_t* p = col.data<bf16_t>();
+            for (size_t i = 0; i < n; ++i) l.append(static_cast<float>(p[i]));
+            break;
+        }
+        case DataType::FP8_E4M3: {
+            const fp8_e4m3_t* p = col.data<fp8_e4m3_t>();
+            for (size_t i = 0; i < n; ++i) l.append(static_cast<float>(p[i]));
+            break;
+        }
+        case DataType::FP8_E5M2: {
+            const fp8_e5m2_t* p = col.data<fp8_e5m2_t>();
+            for (size_t i = 0; i < n; ++i) l.append(static_cast<float>(p[i]));
+            break;
+        }
         case DataType::Int8: {
             const int8_t* p = col.data<int8_t>();
             for (size_t i = 0; i < n; ++i) l.append(p[i]);
@@ -205,6 +220,11 @@ static py::list column_to_list(const Column& col) {
             for (size_t i = 0; i < n; ++i) l.append(p[i]);
             break;
         }
+        case DataType::Int4: {
+            const uint8_t* p = col.data<uint8_t>();
+            for (size_t i = 0; i < n; ++i) l.append(p[i]);
+            break;
+        }
         case DataType::Decimal128: {
             const __int128_t* p = col.data<__int128_t>();
             for (size_t i = 0; i < n; ++i) {
@@ -224,9 +244,19 @@ PYBIND11_MODULE(_openkl, m) {
     py::enum_<DataType>(m, "DataType")
         .value("Float32", DataType::Float32)
         .value("Float64", DataType::Float64)
+        .value("Float16", DataType::Float16)
+        .value("BFloat16", DataType::BFloat16)
+        .value("FP8_E4M3", DataType::FP8_E4M3)
+        .value("FP8_E5M2", DataType::FP8_E5M2)
+        .value("Int8", DataType::Int8)
+        .value("Int16", DataType::Int16)
         .value("Int32", DataType::Int32)
         .value("Int64", DataType::Int64)
         .value("UInt8", DataType::UInt8)
+        .value("UInt16", DataType::UInt16)
+        .value("UInt32", DataType::UInt32)
+        .value("UInt64", DataType::UInt64)
+        .value("Int4", DataType::Int4)
         .value("Bool", DataType::Bool)
         .value("String", DataType::String)
         .value("Categorical", DataType::Categorical)
@@ -1935,6 +1965,10 @@ PYBIND11_MODULE(_openkl, m) {
         if (str == "float64" || str == "f8" || str == "double") return DataType::Float64;
         if (str == "float32" || str == "f4" || str == "float")  return DataType::Float32;
         if (str == "float16" || str == "f2" || str == "half")   return DataType::Float16;
+        if (str == "bfloat16" || str == "bf16" || str == "b2")  return DataType::BFloat16;
+        if (str == "fp8_e4m3" || str == "fp8_e4m3fn" || str == "e4m3") return DataType::FP8_E4M3;
+        if (str == "fp8_e5m2" || str == "e5m2") return DataType::FP8_E5M2;
+        if (str == "int4"    || str == "qint4")                 return DataType::Int4;
         if (str == "int64"   || str == "i8" || str == "long")   return DataType::Int64;
         if (str == "int32"   || str == "i4" || str == "int")    return DataType::Int32;
         if (str == "int16"   || str == "i2" || str == "short")  return DataType::Int16;
