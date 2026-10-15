@@ -1171,4 +1171,23 @@ __all__.extend([
     "figure",
     "subplots",
     "plt",
+    "autograd",
+    "losses",
+    "nn",
+    "optim",
+    "safetensors",
+    "torch_interop",
+    "save_safetensors",
+    "load_safetensors",
+    "savez",
+    "savez_compressed",
+    "load_npz",
 ])
+
+from . import autograd
+from . import losses
+from . import nn
+from . import optim
+from . import safetensors
+from . import torch_interop
+from .safetensors import save_safetensors, load_safetensors, savez, savez_compressed, load_npz

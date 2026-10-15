@@ -42,8 +42,21 @@ class NDArray:
     Backing storage is 64-byte aligned SIMD memory allocated via CPU posix_memalign,
     Apple Silicon Metal Unified Memory (UMA), or NVIDIA CUDA UVA.
     """
-    def __init__(self, _handle: _openkl._NDArray):
+    def __init__(self, _handle: _openkl._NDArray, requires_grad: bool = False):
         self._handle = _handle
+        self.requires_grad: bool = requires_grad
+        self.grad: Optional['NDArray'] = None
+        self._grad_fn: Optional[Any] = None
+
+    def backward(self, gradient: Optional[Any] = None) -> None:
+        """Phase 202: Execute backpropagation down the DAG."""
+        from .autograd import backward as _backward
+        _backward(self, gradient)
+
+    def zero_grad(self) -> None:
+        """Clear accumulated gradients."""
+        self.grad = None
+
 
     @classmethod
     def create(cls, shape: Union[int, Tuple[int, ...], List[int]], 
@@ -123,6 +136,12 @@ class NDArray:
     @property
     def itemsize(self) -> int:
         return self._handle.itemsize
+
+    def item(self) -> Any:
+        """Copy an element of an array to a standard Python scalar and return it."""
+        if self.size != 1:
+            raise ValueError("can only convert an array of size 1 to a Python scalar")
+        return self.to_numpy().item()
 
     @property
     def nbytes(self) -> int:
@@ -215,7 +234,12 @@ class NDArray:
         else:
             resolved_shape = list(shape)
         new_handle = self._handle.reshape(resolved_shape)
-        return NDArray(new_handle)
+        res = NDArray(new_handle)
+        from .autograd import is_grad_enabled, ReshapeBackward
+        if is_grad_enabled() and self.requires_grad:
+            res.requires_grad = True
+            res._grad_fn = ReshapeBackward(self)
+        return res
 
     def transpose(self, *axes: Any) -> 'NDArray':
         if len(axes) == 1 and isinstance(axes[0], (list, tuple)):
@@ -223,7 +247,12 @@ class NDArray:
         else:
             perm = list(axes)
         new_handle = self._handle.transpose(perm)
-        return NDArray(new_handle)
+        res = NDArray(new_handle)
+        from .autograd import is_grad_enabled, TransposeBackward
+        if is_grad_enabled() and self.requires_grad:
+            res.requires_grad = True
+            res._grad_fn = TransposeBackward(self, perm if perm else None)
+        return res
 
     @property
     def T(self) -> 'NDArray':
@@ -394,38 +423,74 @@ class NDArray:
             shape = list(shape)
         return NDArray(self._handle.broadcast_to(shape))
 
-    # Phase 112–114: Operator Overloads
+    # Phase 112–114: Operator Overloads & Autograd Integration
     def __add__(self, other: Any) -> 'NDArray':
-        h = other._handle if isinstance(other, NDArray) else float(other)
-        return NDArray(self._handle + h)
+        if not isinstance(other, NDArray):
+            from .numpy import array as _knp_array
+            other = _knp_array(other, dtype=self.dtype)
+        res = NDArray(self._handle + other._handle)
+        from .autograd import is_grad_enabled, AddBackward
+        if is_grad_enabled() and (self.requires_grad or other.requires_grad):
+            res.requires_grad = True
+            res._grad_fn = AddBackward(self, other)
+        return res
 
     def __radd__(self, other: Any) -> 'NDArray':
-        return self.__add__(other)
+        if not isinstance(other, NDArray):
+            from .numpy import array as _knp_array
+            other = _knp_array(other, dtype=self.dtype)
+        return other.__add__(self)
 
     def __sub__(self, other: Any) -> 'NDArray':
-        h = other._handle if isinstance(other, NDArray) else float(other)
-        return NDArray(self._handle - h)
+        if not isinstance(other, NDArray):
+            from .numpy import array as _knp_array
+            other = _knp_array(other, dtype=self.dtype)
+        res = NDArray(self._handle - other._handle)
+        from .autograd import is_grad_enabled, SubBackward
+        if is_grad_enabled() and (self.requires_grad or other.requires_grad):
+            res.requires_grad = True
+            res._grad_fn = SubBackward(self, other)
+        return res
 
     def __rsub__(self, other: Any) -> 'NDArray':
-        if isinstance(other, NDArray):
-            return NDArray(other._handle - self._handle)
-        return NDArray(self._handle.rsubtract_scalar(float(other)))
+        if not isinstance(other, NDArray):
+            from .numpy import array as _knp_array
+            other = _knp_array(other, dtype=self.dtype)
+        return other.__sub__(self)
 
     def __mul__(self, other: Any) -> 'NDArray':
-        h = other._handle if isinstance(other, NDArray) else float(other)
-        return NDArray(self._handle * h)
+        if not isinstance(other, NDArray):
+            from .numpy import array as _knp_array
+            other = _knp_array(other, dtype=self.dtype)
+        res = NDArray(self._handle * other._handle)
+        from .autograd import is_grad_enabled, MulBackward
+        if is_grad_enabled() and (self.requires_grad or other.requires_grad):
+            res.requires_grad = True
+            res._grad_fn = MulBackward(self, other)
+        return res
 
     def __rmul__(self, other: Any) -> 'NDArray':
-        return self.__mul__(other)
+        if not isinstance(other, NDArray):
+            from .numpy import array as _knp_array
+            other = _knp_array(other, dtype=self.dtype)
+        return other.__mul__(self)
 
     def __truediv__(self, other: Any) -> 'NDArray':
-        h = other._handle if isinstance(other, NDArray) else float(other)
-        return NDArray(self._handle / h)
+        if not isinstance(other, NDArray):
+            from .numpy import array as _knp_array
+            other = _knp_array(other, dtype=self.dtype)
+        res = NDArray(self._handle / other._handle)
+        from .autograd import is_grad_enabled, DivBackward
+        if is_grad_enabled() and (self.requires_grad or other.requires_grad):
+            res.requires_grad = True
+            res._grad_fn = DivBackward(self, other)
+        return res
 
     def __rtruediv__(self, other: Any) -> 'NDArray':
-        if isinstance(other, NDArray):
-            return NDArray(other._handle / self._handle)
-        return NDArray(self._handle.rdivide_scalar(float(other)))
+        if not isinstance(other, NDArray):
+            from .numpy import array as _knp_array
+            other = _knp_array(other, dtype=self.dtype)
+        return other.__truediv__(self)
 
     def __floordiv__(self, other: Any) -> 'NDArray':
         h = other._handle if isinstance(other, NDArray) else float(other)
@@ -445,7 +510,13 @@ class NDArray:
         return NDArray(self._handle.rpower_scalar(float(other)))
 
     def __neg__(self) -> 'NDArray':
-        return NDArray(-self._handle)
+        res = NDArray(-self._handle)
+        from .autograd import is_grad_enabled, NegBackward
+        if is_grad_enabled() and self.requires_grad:
+            res.requires_grad = True
+            res._grad_fn = NegBackward(self)
+        return res
+
 
     def __abs__(self) -> 'NDArray':
         return NDArray(abs(self._handle))
@@ -504,21 +575,116 @@ class NDArray:
             other = _wrap_operand(other, self.dtype)
         return NDArray(self._handle >> other._handle)
 
-    # Phase 115: Transcendental Math
+    # Phase 115: Transcendental Math & Autograd
     def sin(self) -> 'NDArray': return NDArray(self._handle.sin())
     def cos(self) -> 'NDArray': return NDArray(self._handle.cos())
     def tan(self) -> 'NDArray': return NDArray(self._handle.tan())
     def arcsin(self) -> 'NDArray': return NDArray(self._handle.arcsin())
     def arccos(self) -> 'NDArray': return NDArray(self._handle.arccos())
     def arctan(self) -> 'NDArray': return NDArray(self._handle.arctan())
-    def exp(self) -> 'NDArray': return NDArray(self._handle.exp())
-    def log(self) -> 'NDArray': return NDArray(self._handle.log())
+
+    def exp(self) -> 'NDArray':
+        res = NDArray(self._handle.exp())
+        from .autograd import is_grad_enabled, ExpBackward
+        if is_grad_enabled() and self.requires_grad:
+            res.requires_grad = True
+            res._grad_fn = ExpBackward(self, res)
+        return res
+
+    def log(self) -> 'NDArray':
+        res = NDArray(self._handle.log())
+        from .autograd import is_grad_enabled, LogBackward
+        if is_grad_enabled() and self.requires_grad:
+            res.requires_grad = True
+            res._grad_fn = LogBackward(self)
+        return res
+
     def log2(self) -> 'NDArray': return NDArray(self._handle.log2())
     def log10(self) -> 'NDArray': return NDArray(self._handle.log10())
-    def sqrt(self) -> 'NDArray': return NDArray(self._handle.sqrt())
+
+    def sqrt(self) -> 'NDArray':
+        res = NDArray(self._handle.sqrt())
+        from .autograd import is_grad_enabled, SqrtBackward
+        if is_grad_enabled() and self.requires_grad:
+            res.requires_grad = True
+            res._grad_fn = SqrtBackward(self, res)
+        return res
+
     def sinh(self) -> 'NDArray': return NDArray(self._handle.sinh())
     def cosh(self) -> 'NDArray': return NDArray(self._handle.cosh())
-    def tanh(self) -> 'NDArray': return NDArray(self._handle.tanh())
+
+    def tanh(self) -> 'NDArray':
+        res = NDArray(self._handle.tanh())
+        from .autograd import is_grad_enabled, TanhBackward
+        if is_grad_enabled() and self.requires_grad:
+            res.requires_grad = True
+            res._grad_fn = TanhBackward(self, res)
+        return res
+
+    # Scalar Arithmetic & Comparisons
+    def add_scalar(self, scalar: float) -> 'NDArray':
+        res = NDArray(self._handle.add_scalar(float(scalar)))
+        from .autograd import is_grad_enabled
+        if is_grad_enabled() and self.requires_grad:
+            res.requires_grad = True
+            res._grad_fn = type("AddScalarBackward", (), {"inputs": [self], "backward": lambda s, g: g})()
+        return res
+
+    def subtract_scalar(self, scalar: float) -> 'NDArray':
+        res = NDArray(self._handle.subtract_scalar(float(scalar)))
+        from .autograd import is_grad_enabled
+        if is_grad_enabled() and self.requires_grad:
+            res.requires_grad = True
+            res._grad_fn = type("SubScalarBackward", (), {"inputs": [self], "backward": lambda s, g: g})()
+        return res
+
+    def multiply_scalar(self, scalar: float) -> 'NDArray':
+        res = NDArray(self._handle.multiply_scalar(float(scalar)))
+        from .autograd import is_grad_enabled
+        if is_grad_enabled() and self.requires_grad:
+            res.requires_grad = True
+            s_val = float(scalar)
+            res._grad_fn = type("MulScalarBackward", (), {"inputs": [self], "backward": lambda s, g, s_val=s_val: g.multiply_scalar(s_val)})()
+        return res
+
+    def divide_scalar(self, scalar: float) -> 'NDArray':
+        res = NDArray(self._handle.divide_scalar(float(scalar)))
+        from .autograd import is_grad_enabled
+        if is_grad_enabled() and self.requires_grad:
+            res.requires_grad = True
+            inv = 1.0 / float(scalar)
+            res._grad_fn = type("DivScalarBackward", (), {"inputs": [self], "backward": lambda s, g, inv=inv: g.multiply_scalar(inv)})()
+        return res
+
+    def power_scalar(self, scalar: float) -> 'NDArray':
+        return NDArray(self._handle.power_scalar(float(scalar)))
+
+    def rpower_scalar(self, scalar: float) -> 'NDArray':
+        return NDArray(self._handle.rpower_scalar(float(scalar)))
+
+    def greater_than_scalar(self, scalar: float) -> 'NDArray':
+        return NDArray(self._handle > float(scalar))
+
+    def greater_scalar(self, scalar: float) -> 'NDArray':
+        return NDArray(self._handle > float(scalar))
+
+    def greater_equal_scalar(self, scalar: float) -> 'NDArray':
+        return NDArray(self._handle >= float(scalar))
+
+    def less_than_scalar(self, scalar: float) -> 'NDArray':
+        return NDArray(self._handle < float(scalar))
+
+    def less_scalar(self, scalar: float) -> 'NDArray':
+        return NDArray(self._handle < float(scalar))
+
+    def less_equal_scalar(self, scalar: float) -> 'NDArray':
+        return NDArray(self._handle <= float(scalar))
+
+    def equal_scalar(self, scalar: float) -> 'NDArray':
+        return NDArray(self._handle == float(scalar))
+
+    def not_equal_scalar(self, scalar: float) -> 'NDArray':
+        return NDArray(self._handle != float(scalar))
 
     # Phase 119: In-Place Arithmetic & Aliasing Detection
     def shares_memory_with(self, other: Any) -> bool:
@@ -565,7 +731,12 @@ class NDArray:
     # Phase 120: Generalized Reductions
     def sum(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
         axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
-        return NDArray(self._handle.sum(axes, keepdims))
+        res = NDArray(self._handle.sum(axes, keepdims))
+        from .autograd import is_grad_enabled, SumBackward
+        if is_grad_enabled() and self.requires_grad:
+            res.requires_grad = True
+            res._grad_fn = SumBackward(self, axis, keepdims)
+        return res
 
     def prod(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
         axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
@@ -581,7 +752,12 @@ class NDArray:
 
     def mean(self, axis: Any = None, keepdims: bool = False) -> 'NDArray':
         axes = [axis] if isinstance(axis, int) else (list(axis) if axis is not None else [])
-        return NDArray(self._handle.mean(axes, keepdims))
+        res = NDArray(self._handle.mean(axes, keepdims))
+        from .autograd import is_grad_enabled, MeanBackward
+        if is_grad_enabled() and self.requires_grad:
+            res.requires_grad = True
+            res._grad_fn = MeanBackward(self, axis, keepdims)
+        return res
 
     def cumsum(self, axis: Any = None) -> 'NDArray':
         if axis is None:
@@ -592,7 +768,12 @@ class NDArray:
     def matmul(self, other: Any) -> 'NDArray':
         if not isinstance(other, NDArray):
             other = _wrap_operand(other, self.dtype)
-        return NDArray(self._handle.matmul(other._handle))
+        res = NDArray(self._handle.matmul(other._handle))
+        from .autograd import is_grad_enabled, MatmulBackward
+        if is_grad_enabled() and (self.requires_grad or other.requires_grad):
+            res.requires_grad = True
+            res._grad_fn = MatmulBackward(self, other)
+        return res
 
     def __matmul__(self, other: Any) -> 'NDArray':
         return self.matmul(other)

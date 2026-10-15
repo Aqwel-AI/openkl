@@ -26,14 +26,20 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-178** | **178** | **High-Performance Image-to-Col (`im2col`)** | `src/core/linalg.cpp` | Medium | 🟡 Medium | SIMD, GPU | ✅ Done |
 | **TSK-179** | **179** | **Arbitrary Rank Tensor Contraction Engine**| `src/core/linalg.cpp` | High | 🟡 Medium | CPU, GPU | ✅ Done |
 | **TSK-180** | **180** | **Fused Activation GEMMs (ReLU/GELU/SiLU)** | `src/core/linalg.cpp` | Medium | 🔴 High | CPU SIMD, Metal, CUDA | ✅ Done |
-| **TSK-181** | **181** | **Compressed Multi-Array `.npz` Archives** | `python/openkl/numpy/` | Medium | 🟡 Medium | Disk Storage | ⏳ Planned |
+| **TSK-181** | **181** | **Compressed Multi-Array `.npz` Archives** | `python/openkl/safetensors.py` | Medium | 🟡 Medium | Disk Storage | ✅ Done |
 | **TSK-186** | **186** | **Zero-Copy Scientific HDF5 Connector** | `src/core/io_hdf5.cpp` | Medium | 🟢 Low | Disk Storage | ⏳ Planned |
 | **TSK-188** | **188** | **SIMD Zstandard (Zstd) Array Compression**| `src/core/codec.cpp` | Medium | 🟢 Low | Storage & Network | ⏳ Planned |
-| **TSK-190** | **190** | **HuggingFace `safetensors` Reader/Writer** | `src/core/io_safetensors.cpp` | Medium | 🔴 High | Storage & Weights | ⏳ Planned |
-| **TSK-201** | **201** | **PyTorch `autograd.Function` Integration** | `python/openkl/torch_interop.py` | High | 🔴 High | PyTorch Runtime | ⏳ Planned |
-| **TSK-202** | **202** | **Native Reverse-Mode Automatic Diff (Autograd)**| `src/core/autograd/` | Very High | 🔴 High | CPU, Metal, CUDA | ⏳ Planned |
-| **TSK-203** | **203** | **Differentiable Loss Functions** | `python/openkl/numpy/losses.py` | Medium | 🟡 Medium | Hardware Backends | ⏳ Planned |
-| **TSK-204** | **204** | **Hardware Optimizers (AdamW, Lion, SGD)** | `src/core/optimizers.cpp` | Medium | 🟡 Medium | SIMD, Metal, CUDA | ⏳ Planned |
+| **TSK-190** | **190** | **HuggingFace `safetensors` Reader/Writer** | `python/openkl/safetensors.py` | Medium | 🔴 High | Storage & Weights | ✅ Done |
+| **TSK-201** | **201** | **PyTorch `autograd.Function` Integration** | `python/openkl/torch_interop.py` | High | 🔴 High | PyTorch Runtime | ✅ Done |
+| **TSK-202** | **202** | **Native Reverse-Mode Automatic Diff (Autograd)**| `python/openkl/autograd.py` | Very High | 🔴 High | CPU, Metal, CUDA | ✅ Done |
+| **TSK-203** | **203** | **Differentiable Loss Functions** | `python/openkl/losses.py` | Medium | 🟡 Medium | Hardware Backends | ✅ Done |
+| **TSK-204** | **204** | **Hardware Optimizers (AdamW, Lion, SGD)** | `python/openkl/optim.py` | Medium | 🟡 Medium | SIMD, Metal, CUDA | ✅ Done |
+| **TSK-205** | **205** | **Modular Neural Network Core (`Parameter`, `Module`)** | `python/openkl/nn.py` | High | 🔴 High | CPU, GPU | ✅ Done |
+| **TSK-206** | **206** | **Hardware `Conv2d` Layer via im2col** | `python/openkl/nn.py` | High | 🟡 Medium | Apple Silicon, CUDA | ✅ Done |
+| **TSK-207** | **207** | **Activation Layer Library (ReLU, GELU, SiLU)** | `python/openkl/nn.py` | Medium | 🟡 Medium | CPU SIMD, Metal | ✅ Done |
+| **TSK-208** | **208** | **Normalization Layers (LayerNorm, RMSNorm)** | `python/openkl/nn.py` | Medium | 🟡 Medium | Apple Silicon, CUDA | ✅ Done |
+| **TSK-209** | **209** | **Transformer Multi-Head Attention & Embeddings** | `python/openkl/nn.py` | High | 🔴 High | LLM Workloads | ✅ Done |
+| **TSK-210** | **210** | **End-to-End Training Convergence Verification** | `tests/python/test_ndarray_track_c.py` | Medium | 🔴 High | Full Pipeline | ✅ Done |
 | **TSK-211** | **211** | **`NDArrayMesh` & SPMD Device Topologies** | `src/core/mesh.cpp` | Very High | 🟡 Medium | Multi-GPU / Cluster | ⏳ Planned |
 | **TSK-212** | **212** | **NCCL & UCX Inter-Device Communication** | `src/core/nccl_bridge.cpp` | Very High | 🔴 High | NVLink, PCIe, RoCE | ⏳ Planned |
 | **TSK-213** | **213** | **Distributed Tensor Parallelism (Megatron)** | `src/distributed/tensor_parallel.cpp` | Very High | 🟡 Medium | Multi-GPU | ⏳ Planned |

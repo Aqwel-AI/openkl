@@ -54,24 +54,39 @@ def array(object: Any,
           dtype: Optional[str] = None, 
           copy: bool = True, 
           device: str = "cpu", 
-          order: str = "C") -> NDArray:
+          order: str = "C",
+          requires_grad: bool = False) -> NDArray:
     """
     Create an OpenKL NDArray from any sequence, buffer, or array.
     100% standalone implementation with zero runtime dependency on NumPy.
     """
     if isinstance(object, NDArray):
         if copy:
-            return NDArray.from_buffer(object._handle, dtype=dtype or object.dtype, device=device, copy=True)
+            arr = NDArray.from_buffer(object._handle, dtype=dtype or object.dtype, device=device, copy=True)
+            arr.requires_grad = requires_grad
+            return arr
+        object.requires_grad = requires_grad
         return object
 
     if hasattr(object, "_col"):
         arr = NDArray.from_column(object._col)
         if dtype and arr.dtype != dtype:
             arr = arr.astype(dtype)
+        arr.requires_grad = requires_grad
         return arr
 
-    if hasattr(object, "__array_interface__") or isinstance(object, (bytes, bytearray, memoryview)):
-        return NDArray.from_buffer(object, dtype=dtype or "", device=device, copy=copy)
+
+    if hasattr(object, "__array_interface__"):
+        arr = NDArray.from_buffer(object, dtype="", device=device, copy=copy)
+        if dtype and arr.dtype != str(dtype).lower():
+            arr = arr.astype(str(dtype).lower())
+        arr.requires_grad = requires_grad
+        return arr
+
+    if isinstance(object, (bytes, bytearray, memoryview)):
+        arr = NDArray.from_buffer(object, dtype=dtype or "", device=device, copy=copy)
+        arr.requires_grad = requires_grad
+        return arr
 
     if hasattr(object, "__dlpack__"):
         arr = NDArray.from_dlpack(object)
@@ -81,6 +96,7 @@ def array(object: Any,
             arr = arr.copy()
         if device and device.lower() != "cpu":
             arr = arr.to_device(device)
+        arr.requires_grad = requires_grad
         return arr
 
     shape, flat = _shape_and_flatten(object)
@@ -186,17 +202,24 @@ def array(object: Any,
         arr = arr.reshape(shape)
     if order == "F":
         arr = arr.asfortranarray()
+    arr.requires_grad = requires_grad
     return arr
 
 def zeros(shape: Union[int, Tuple[int, ...], List[int]], 
           dtype: str = "float64", 
-          device: str = "cpu") -> NDArray:
-    return NDArray.zeros(shape, dtype=dtype, device=device)
+          device: str = "cpu",
+          requires_grad: bool = False) -> NDArray:
+    arr = NDArray.zeros(shape, dtype=dtype, device=device)
+    arr.requires_grad = requires_grad
+    return arr
 
 def ones(shape: Union[int, Tuple[int, ...], List[int]], 
          dtype: str = "float64", 
-         device: str = "cpu") -> NDArray:
-    return NDArray.ones(shape, dtype=dtype, device=device)
+         device: str = "cpu",
+         requires_grad: bool = False) -> NDArray:
+    arr = NDArray.ones(shape, dtype=dtype, device=device)
+    arr.requires_grad = requires_grad
+    return arr
 
 def empty(shape: Union[int, Tuple[int, ...], List[int]], 
           dtype: str = "float64", 
@@ -279,11 +302,14 @@ def save(file: str, arr: Any) -> None:
         arr = asarray(arr)
     _openkl.save_npy(str(file), arr._handle)
 
-def load(file: str, mmap_mode: Optional[str] = None) -> NDArray:
+def load(file: str, mmap_mode: Optional[str] = None) -> Any:
     """
-    Phase 108: Load an array from a .npy file.
+    Phase 108/181: Load an array from a .npy file or archive from a .npz file.
     When mmap_mode is given ('r', 'r+', etc.), memory-maps the file with zero-copy.
     """
+    if str(file).endswith(".npz"):
+        from ..safetensors import load_npz
+        return load_npz(str(file))
     from .. import _openkl
     use_mmap = (mmap_mode is not None)
     handle = _openkl.load_npy(str(file), use_mmap)
@@ -979,5 +1005,13 @@ __all__ = [
     "dequantize_int4",
     "quantize_fp8",
     "dequantize_fp8",
-    "matmul_quantized"
+    "matmul_quantized",
+    "savez",
+    "savez_compressed",
+    "load_npz",
+    "load",
+    "save_safetensors",
+    "load_safetensors",
 ]
+
+from ..safetensors import save_safetensors, load_safetensors, savez, savez_compressed, load_npz
