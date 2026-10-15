@@ -1,5 +1,6 @@
 #include "openkl/openkl.hpp"
 #include "openkl/linalg.hpp"
+#include "openkl/compute/mesh.hpp"
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -5247,6 +5248,79 @@ int main() {
         std::cout << "  -> Phase 180: Fused epilogue activation GEMMs (ReLU/GELU/SiLU): PASS" << std::endl;
 
         std::cout << "[PASS] 73. Hardware Tensor Core & Matrix Co-Processing (Phases 171–180)" << std::endl;
+    }
+
+    // 74. Track D: DeviceMesh, Collective Communications & Tensor Sharding (Phases 211–215)
+    {
+        // 74.1 Phase 211: DeviceMesh Topologies & Coordinate Conversions
+        openkl::DeviceMesh mesh1d({4}, {0, 1, 2, 3}, {"tp"});
+        ASSERT_TRUE(mesh1d.size() == 4, "mesh1d size mismatch");
+        ASSERT_TRUE(mesh1d.ndim() == 1, "mesh1d ndim mismatch");
+        ASSERT_TRUE(mesh1d.dim_size("tp") == 4, "mesh1d dim_size mismatch");
+        ASSERT_TRUE(mesh1d.get_coords(2)[0] == 2, "mesh1d get_coords mismatch");
+        ASSERT_TRUE(mesh1d.get_device_id({3}) == 3, "mesh1d get_device_id mismatch");
+
+        openkl::DeviceMesh mesh2d({2, 4}, {}, {"dp", "tp"});
+        ASSERT_TRUE(mesh2d.size() == 8, "mesh2d size mismatch");
+        ASSERT_TRUE(mesh2d.ndim() == 2, "mesh2d ndim mismatch");
+        ASSERT_TRUE(mesh2d.dim_size("dp") == 2 && mesh2d.dim_size("tp") == 4, "mesh2d dim_size mismatch");
+        auto c = mesh2d.get_coords(5); // row 1, col 1
+        ASSERT_TRUE(c[0] == 1 && c[1] == 1, "mesh2d get_coords mismatch");
+        ASSERT_TRUE(mesh2d.get_device_id({1, 1}) == 5, "mesh2d get_device_id mismatch");
+        std::cout << "  -> Phase 211: DeviceMesh 1D & 2D topologies & coordinate mapping: PASS" << std::endl;
+
+        // 74.2 Phase 211: Shard & Gather Roundtrip
+        auto orig = openkl::NDArray::zeros({8, 12}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+        for (size_t i = 0; i < 96; ++i) orig->data<float>()[i] = static_cast<float>(i + 1);
+
+        auto shards = openkl::shard_tensor(*orig, 4, 0); // 4 shards of (2, 12)
+        ASSERT_TRUE(shards.size() == 4, "shards size mismatch");
+        ASSERT_TRUE(shards[0]->shape()[0] == 2 && shards[0]->shape()[1] == 12, "shard shape mismatch");
+        ASSERT_FLOAT_NEAR(shards[0]->data<float>()[0], 1.0f, 1e-5, "shard 0 value mismatch");
+        ASSERT_FLOAT_NEAR(shards[1]->data<float>()[0], 25.0f, 1e-5, "shard 1 value mismatch");
+
+        auto gathered = openkl::gather_shards(shards, 0);
+        ASSERT_TRUE(gathered->shape()[0] == 8 && gathered->shape()[1] == 12, "gathered shape mismatch");
+        ASSERT_FLOAT_NEAR(gathered->data<float>()[95], 96.0f, 1e-5, "gathered value mismatch");
+        std::cout << "  -> Phase 211: Shard & Gather N-D tensor roundtrip: PASS" << std::endl;
+
+        // 74.3 Phase 212: Collective AllReduce (Sum, Avg, Prod)
+        std::vector<std::shared_ptr<openkl::NDArray>> rank_tensors;
+        for (int r = 0; r < 4; ++r) {
+            auto t = openkl::NDArray::zeros({4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+            for (int j = 0; j < 4; ++j) t->data<float>()[j] = static_cast<float>(r + 1);
+            rank_tensors.push_back(t);
+        }
+        auto all_red_sum = openkl::all_reduce(rank_tensors, "sum");
+        ASSERT_TRUE(all_red_sum.size() == 4, "all_red_sum count mismatch");
+        // Sum of 1 + 2 + 3 + 4 = 10
+        ASSERT_FLOAT_NEAR(all_red_sum[0]->data<float>()[0], 10.0f, 1e-5, "all_reduce sum mismatch");
+        ASSERT_FLOAT_NEAR(all_red_sum[3]->data<float>()[0], 10.0f, 1e-5, "all_reduce sum on rank 3 mismatch");
+
+        auto all_red_avg = openkl::all_reduce(rank_tensors, "avg");
+        ASSERT_FLOAT_NEAR(all_red_avg[0]->data<float>()[0], 2.5f, 1e-5, "all_reduce avg mismatch");
+        std::cout << "  -> Phase 212: Collective AllReduce (Sum, Avg) across devices: PASS" << std::endl;
+
+        // 74.4 Phase 212: Collective AllGather & ReduceScatter
+        auto all_gath = openkl::all_gather(shards, 0);
+        ASSERT_TRUE(all_gath.size() == 4, "all_gather count mismatch");
+        ASSERT_TRUE(all_gath[0]->shape()[0] == 8, "all_gather shape mismatch");
+        ASSERT_FLOAT_NEAR(all_gath[0]->data<float>()[0], 1.0f, 1e-5, "all_gather value mismatch");
+
+        auto red_scat = openkl::reduce_scatter(rank_tensors, "sum", 0);
+        ASSERT_TRUE(red_scat.size() == 4, "reduce_scatter count mismatch");
+        ASSERT_TRUE(red_scat[0]->shape()[0] == 1, "reduce_scatter shard shape mismatch");
+        ASSERT_FLOAT_NEAR(red_scat[0]->data<float>()[0], 10.0f, 1e-5, "reduce_scatter value mismatch");
+        std::cout << "  -> Phase 212: Collective AllGather & ReduceScatter: PASS" << std::endl;
+
+        // 74.5 Phase 212: Collective Broadcast
+        auto bcast_tensors = openkl::broadcast(rank_tensors[2], 2, 4);
+        ASSERT_TRUE(bcast_tensors.size() == 4, "broadcast count mismatch");
+        ASSERT_FLOAT_NEAR(bcast_tensors[0]->data<float>()[0], 3.0f, 1e-5, "broadcast rank 0 mismatch");
+        ASSERT_FLOAT_NEAR(bcast_tensors[3]->data<float>()[0], 3.0f, 1e-5, "broadcast rank 3 mismatch");
+        std::cout << "  -> Phase 212: Collective Broadcast across mesh: PASS" << std::endl;
+
+        std::cout << "[PASS] 74. DeviceMesh, Collective Communications & Tensor Sharding (Phases 211–215)" << std::endl;
     }
 
 

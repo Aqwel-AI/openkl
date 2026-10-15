@@ -1182,6 +1182,22 @@ __all__.extend([
     "savez",
     "savez_compressed",
     "load_npz",
+    "DeviceMesh",
+    "DTensor",
+    "Shard",
+    "Replicate",
+    "Partial",
+    "distribute_tensor",
+    "all_reduce",
+    "all_gather",
+    "reduce_scatter",
+    "broadcast",
+    "ColumnParallelLinear",
+    "RowParallelLinear",
+    "TensorParallelMLP",
+    "PipelineStage",
+    "PipelineParallel",
+    "FSDP",
 ])
 
 from . import autograd
@@ -1191,3 +1207,22 @@ from . import optim
 from . import safetensors
 from . import torch_interop
 from .safetensors import save_safetensors, load_safetensors, savez, savez_compressed, load_npz
+from .distributed import (
+    DeviceMesh,
+    DTensor,
+    Shard,
+    Replicate,
+    Partial,
+    distribute_tensor,
+    all_reduce,
+    all_gather,
+    reduce_scatter,
+    broadcast,
+    ColumnParallelLinear,
+    RowParallelLinear,
+    TensorParallelMLP,
+    PipelineStage,
+    PipelineParallel,
+    FSDP,
+)
+

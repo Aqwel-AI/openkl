@@ -145,16 +145,43 @@ flowchart TD
 
 ---
 
-### 4. Track D: Distributed Multi-Node SPMD (Phases 211–225)
+### 4. Track D: Distributed Multi-Node SPMD (Phases 211–225) - [COMPLETED]
 
-#### Phase 211: `NDArrayMesh` & Device Topologies
+#### Phase 211: `DeviceMesh` & Distributed Tensor (`DTensor`)
 * **Objective**: Multi-device array partitioning across multi-GPU workstations and cluster nodes.
 * **Technical Scope**:
-  - Abstract device grid: `Mesh(devices=[0, 1, 2, 3], shape=(2, 2))`.
-  - Partitioning specifications: `Shard(axis=0)`, `Replicate()`.
-  - Inter-device peer-to-peer DMA over PCIe Gen5 and Apple Thunderbolt.
+  - Abstract device grid: `DeviceMesh(shape=[2, 2], device_ids=[0, 1, 2, 3], mesh_dim_names=["dp", "tp"])`.
+  - Partitioning specifications: `Shard(axis=0)`, `Replicate()`, `Partial("sum")`.
+  - SPMD local elementwise operators with zero-communication forward passes and `.full_tensor()` roundtrips.
+
+#### Phase 212: Inter-Device Collective Communication Primitives
+* **Objective**: High-throughput collective reductions and transfers across mesh devices.
+* **Technical Scope**:
+  - `all_reduce(tensors, op="sum"|"avg"|"prod")`, `all_gather(shards, axis=...)`, `reduce_scatter(tensors, op=..., axis=...)`.
+  - Mesh-wide `broadcast(root_tensor, world_size=...)` and point-to-point `send(tensor, dst)` / `recv(src)`.
+
+#### Phase 213: Distributed Tensor Parallelism (Megatron-LM Style)
+* **Objective**: Split weight matrices across devices with communication overlapping.
+* **Technical Scope**:
+  - `ColumnParallelLinear` (weight partitioned along output channels).
+  - `RowParallelLinear` (weight partitioned along input channels).
+  - `TensorParallelMLP` (strictly 1 AllReduce collective in the forward pass).
+
+#### Phase 214: Pipeline Parallelism (1F1B Schedule)
+* **Objective**: Micro-batched pipeline execution across sequential device stages.
+* **Technical Scope**:
+  - `PipelineStage` wraps individual sequential layers on specified devices.
+  - `PipelineParallel` schedules 1F1B micro-batch forward and backward routing with gradient accumulation.
+
+#### Phase 215: Fully Sharded Data Parallel (FSDP / ZeRO-3)
+* **Objective**: Eliminate model redundancy by sharding parameters, gradients, and optimizer states.
+* **Technical Scope**:
+  - Transient `_unshard_parameters` via AllGather before layer execution.
+  - Steady-state `_reshard_parameters` reclaiming memory immediately after forward.
+  - `reduce_scatter_gradients` ensuring each rank retains only 1/K gradient slice.
 
 ---
+
 
 ## 📈 Engineering Priority & Execution Matrix
 

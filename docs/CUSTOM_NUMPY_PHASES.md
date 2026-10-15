@@ -279,6 +279,18 @@ gantt
 
 ---
 
+### Module 12: Distributed Multi-Node SPMD, Device Topologies & Tensor Parallelism (Phases 211–215)
+
+| Phase | Milestone | Deliverables & Technical Architecture | Status |
+| :---: | :--- | :--- | :---: |
+| **211** | **`DeviceMesh` & Distributed Tensor (`DTensor`)** | N-Dimensional grid topology coordinate mapping with Shard, Replicate, and Partial placements, plus SPMD element-wise arithmetic and redistribution. | ✅ Completed |
+| **212** | **Inter-Device Collective Communication Primitives** | Ring and Tree AllReduce, AllGather, ReduceScatter, Broadcast, and P2P point-to-point Send/Recv. | ✅ Completed |
+| **213** | **Megatron Tensor Parallelism (`ColumnParallelLinear`, `RowParallelLinear`, `TensorParallelMLP`)** | Weight partitioning across mesh with optimal communication overlapping (strictly 1 AllReduce per MLP block). | ✅ Completed |
+| **214** | **Pipeline Parallelism 1F1B Schedule** | Micro-batched forward and backward execution pipeline with stage activation routing and gradient accumulation. | ✅ Completed |
+| **215** | **Fully Sharded Data Parallel (`FSDP` / ZeRO-3)** | Parameter sharding, transient AllGather on forward/backward, post-forward resharding to reclaim memory, and gradient ReduceScatter. | ✅ Completed |
+
+---
+
 ## ⚡ Empirical Benchmarks: OpenKL vs. Vanilla NumPy
 
 *Hardware: Apple Silicon M4 Pro | macOS 15.0 | Python 3.12 | OpenKL 2.0.0*
@@ -305,8 +317,8 @@ gantt
 The OpenKL Custom NumPy engine has been verified with a multi-tiered test harness:
 
 1. **C++ Native Core Test Runner (`openkl_cpp_tests`)**:
-   - **73 major test suites** (allocations, strided slicing, UMA transitions, broadcasting, BLAS/LAPACK, decompositions, random, FFT, AMX, WMMA Tensor Cores, Morton tiling, im2col, Q-GEMM, tensordot, fused epilogues).
-   - **Result**: `100% PASS` (73/73 suites, 0 failures).
+   - **74 major test suites** (allocations, strided slicing, UMA transitions, broadcasting, BLAS/LAPACK, decompositions, random, FFT, AMX, WMMA Tensor Cores, Morton tiling, im2col, Q-GEMM, tensordot, fused epilogues, DeviceMesh, collective communications, tensor sharding).
+   - **Result**: `100% PASS` (74/74 suites, 0 failures).
 
 2. **Python Unit & Differential Test Suites**:
    - `test_ndarray_memory.py`: Allocation alignment, strided slicing, view semantics, memoryviews.
@@ -321,4 +333,6 @@ The OpenKL Custom NumPy engine has been verified with a multi-tiered test harnes
    - `test_ndarray_track_a.py`: bfloat16, INT8/INT4 quantization, FP8 microscaling, dynamic dequantize GEMM.
    - `test_ndarray_track_b.py`: Hardware AMX/WMMA Tensor Cores, FMA register micro-kernels, Morton Z-order GEMM, randomized SVD, im2col/col2im, tensordot, fused epilogues.
    - `test_ndarray_track_c.py`: Native autograd engine, PyTorch autograd.Function, losses, optimizers, NN layers, activations, normalizations, multi-head attention, Safetensors, and NPZ archives.
-   - **Result**: `100% PASS` across all test suites (109/109 tests passed).
+   - `test_ndarray_track_d.py`: DeviceMesh topologies, DTensor sharding & gather, collectives (AllReduce, AllGather, ReduceScatter, Broadcast, P2P), Megatron Tensor Parallelism, Pipeline Parallelism 1F1B schedule, and FSDP ZeRO-3.
+   - **Result**: `100% PASS` across all test suites (121/121 tests passed).
+

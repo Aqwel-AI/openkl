@@ -227,6 +227,25 @@ def empty(shape: Union[int, Tuple[int, ...], List[int]],
           order: str = "C") -> NDArray:
     return NDArray.create(shape, dtype=dtype, device=device, fortran_order=(order == "F"))
 
+def full(shape: Union[int, Tuple[int, ...], List[int]], 
+         fill_value: Any, 
+         dtype: Optional[str] = None, 
+         device: str = "cpu") -> NDArray:
+    """Return a new array of given shape and type, filled with fill_value."""
+    arr = zeros(shape, dtype=dtype or "float64", device=device)
+    if fill_value != 0:
+        arr = arr + fill_value
+    return arr
+
+def full_like(a: Any, 
+              fill_value: Any, 
+              dtype: Optional[str] = None, 
+              device: Optional[str] = None) -> NDArray:
+    """Return a full array with the same shape and type as a given array."""
+    arr = asarray(a)
+    return full(arr.shape, fill_value, dtype=dtype or arr.dtype, device=device or arr.device)
+
+
 def arange(*args: Any, dtype: Optional[str] = None) -> NDArray:
     import math
     if len(args) == 1:
@@ -903,6 +922,8 @@ __all__ = [
     "zeros",
     "ones",
     "empty",
+    "full",
+    "full_like",
     "asarray",
     "ascontiguousarray",
     "asfortranarray",
@@ -1012,6 +1033,24 @@ __all__ = [
     "load",
     "save_safetensors",
     "load_safetensors",
+    "distributed",
+    "DeviceMesh",
+    "DTensor",
+    "Shard",
+    "Replicate",
+    "Partial",
+    "distribute_tensor",
 ]
 
 from ..safetensors import save_safetensors, load_safetensors, savez, savez_compressed, load_npz
+
+def __getattr__(name: str) -> Any:
+    if name == "distributed":
+        from .. import distributed
+        return distributed
+    if name in ("DeviceMesh", "DTensor", "Shard", "Replicate", "Partial", "distribute_tensor"):
+        from .. import distributed
+        return getattr(distributed, name)
+    raise AttributeError(f"module 'openkl.numpy' has no attribute '{name}'")
+
+

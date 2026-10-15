@@ -40,9 +40,11 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-208** | **208** | **Normalization Layers (LayerNorm, RMSNorm)** | `python/openkl/nn.py` | Medium | 🟡 Medium | Apple Silicon, CUDA | ✅ Done |
 | **TSK-209** | **209** | **Transformer Multi-Head Attention & Embeddings** | `python/openkl/nn.py` | High | 🔴 High | LLM Workloads | ✅ Done |
 | **TSK-210** | **210** | **End-to-End Training Convergence Verification** | `tests/python/test_ndarray_track_c.py` | Medium | 🔴 High | Full Pipeline | ✅ Done |
-| **TSK-211** | **211** | **`NDArrayMesh` & SPMD Device Topologies** | `src/core/mesh.cpp` | Very High | 🟡 Medium | Multi-GPU / Cluster | ⏳ Planned |
-| **TSK-212** | **212** | **NCCL & UCX Inter-Device Communication** | `src/core/nccl_bridge.cpp` | Very High | 🔴 High | NVLink, PCIe, RoCE | ⏳ Planned |
-| **TSK-213** | **213** | **Distributed Tensor Parallelism (Megatron)** | `src/distributed/tensor_parallel.cpp` | Very High | 🟡 Medium | Multi-GPU | ⏳ Planned |
+| **TSK-211** | **211** | **`DeviceMesh` & SPMD Device Topologies** | `src/core/mesh.cpp`, `python/openkl/distributed/mesh.py` | Very High | 🔴 High | Multi-GPU / Cluster | ✅ Done |
+| **TSK-212** | **212** | **Inter-Device Collective Communication Primitives** | `src/core/mesh.cpp`, `python/openkl/distributed/collectives.py` | Very High | 🔴 High | NVLink, PCIe, RoCE | ✅ Done |
+| **TSK-213** | **213** | **Distributed Tensor Parallelism (Megatron)** | `python/openkl/distributed/tensor_parallel.py` | Very High | 🔴 High | Multi-GPU | ✅ Done |
+| **TSK-214** | **214** | **Pipeline Parallelism 1F1B Schedule** | `python/openkl/distributed/pipeline.py` | High | 🟡 Medium | Multi-Node Cluster | ✅ Done |
+| **TSK-215** | **215** | **Fully Sharded Data Parallel (FSDP / ZeRO-3)** | `python/openkl/distributed/fsdp.py` | Very High | 🔴 High | Multi-Node / Multi-GPU | ✅ Done |
 | **TSK-226** | **226** | **WebAssembly (Wasm 2.0) SIMD128 Engine** | `src/wasm/wasm_engine.cpp` | High | 🟢 Low | Web Browsers | ⏳ Planned |
 | **TSK-227** | **227** | **In-Browser WebGPU (WGSL) Shaders** | `src/wasm/wgsl_shaders.cpp` | High | 🟢 Low | Web Browsers (WebGPU) | ⏳ Planned |
 

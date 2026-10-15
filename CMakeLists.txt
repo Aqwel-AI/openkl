@@ -112,6 +112,7 @@ set(OPENKL_CORE_SOURCES
     src/core/fft.cpp
     src/core/plot.cpp
     src/core/dlpack.cpp
+    src/core/mesh.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

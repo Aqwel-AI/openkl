@@ -9,6 +9,7 @@
 #include "openkl/fft.hpp"
 #include "openkl/plot.hpp"
 #include "openkl/dlpack.hpp"
+#include "openkl/compute/mesh.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -2603,6 +2604,50 @@ PYBIND11_MODULE(_openkl, m) {
         .def("save_pdf", &plot::Figure::save_pdf, py::arg("filepath"))
         .def("save_eps", &plot::Figure::save_eps, py::arg("filepath"))
         .def("save_html", &plot::Figure::save_html, py::arg("filepath"));
+
+    // Track D: Distributed Multi-Node SPMD & Mesh Device Topologies (Phases 211–215)
+    py::enum_<PlacementType>(m, "PlacementType")
+        .value("Replicate", PlacementType::Replicate)
+        .value("Shard", PlacementType::Shard)
+        .value("Partial", PlacementType::Partial);
+
+    py::class_<Placement>(m, "Placement")
+        .def(py::init<PlacementType, int64_t, std::string>(), py::arg("type"), py::arg("shard_axis") = 0, py::arg("reduce_op") = "sum")
+        .def_readwrite("type", &Placement::type)
+        .def_readwrite("shard_axis", &Placement::shard_axis)
+        .def_readwrite("reduce_op", &Placement::reduce_op)
+        .def_property_readonly("is_replicated", &Placement::is_replicated)
+        .def_property_readonly("is_sharded", &Placement::is_sharded)
+        .def_property_readonly("is_partial", &Placement::is_partial)
+        .def_static("replicate", &Placement::replicate)
+        .def_static("shard", &Placement::shard, py::arg("axis"))
+        .def_static("partial", &Placement::partial, py::arg("op") = "sum")
+        .def("__repr__", &Placement::to_string);
+
+    py::class_<DeviceMesh, std::shared_ptr<DeviceMesh>>(m, "DeviceMesh")
+        .def(py::init<const std::vector<int64_t>&, const std::vector<int>&, const std::vector<std::string>&>(),
+             py::arg("shape"), py::arg("device_ids") = std::vector<int>{}, py::arg("mesh_dim_names") = std::vector<std::string>{})
+        .def_property_readonly("size", &DeviceMesh::size)
+        .def_property_readonly("ndim", &DeviceMesh::ndim)
+        .def_property_readonly("shape", &DeviceMesh::shape)
+        .def_property_readonly("device_ids", &DeviceMesh::device_ids)
+        .def_property_readonly("mesh_dim_names", &DeviceMesh::mesh_dim_names)
+        .def("dim_size", py::overload_cast<size_t>(&DeviceMesh::dim_size, py::const_), py::arg("dim"))
+        .def("dim_size", py::overload_cast<const std::string&>(&DeviceMesh::dim_size, py::const_), py::arg("dim_name"))
+        .def("get_coords", &DeviceMesh::get_coords, py::arg("device_id"))
+        .def("get_device_id", &DeviceMesh::get_device_id, py::arg("coords"))
+        .def("get_dim_device_ids", &DeviceMesh::get_dim_device_ids, py::arg("dim_idx"), py::arg("slice_idx"))
+        .def("__repr__", &DeviceMesh::to_string);
+
+    m.def("mesh_shard_tensor", [](const NDArray& tensor, int num_shards, int64_t axis) {
+        return shard_tensor(tensor, num_shards, axis);
+    }, py::arg("tensor"), py::arg("num_shards"), py::arg("axis") = 0);
+
+    m.def("mesh_gather_shards", &gather_shards, py::arg("shards"), py::arg("axis") = 0);
+    m.def("mesh_all_reduce", &all_reduce, py::arg("tensors"), py::arg("op") = "sum");
+    m.def("mesh_all_gather", &all_gather, py::arg("shards"), py::arg("axis") = 0);
+    m.def("mesh_reduce_scatter", &reduce_scatter, py::arg("tensors"), py::arg("op") = "sum", py::arg("axis") = 0);
+    m.def("mesh_broadcast", &broadcast, py::arg("tensor"), py::arg("root_idx"), py::arg("world_size"));
 }
 
 

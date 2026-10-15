@@ -101,8 +101,19 @@ class NDArray:
         Wrap any Python buffer-compatible object (NumPy array, memoryview, raw bytes)
         into an OpenKL NDArray with ZERO memory copy if copy=False.
         """
+        if hasattr(buffer_obj, "__array_interface__"):
+            import numpy as _np
+            if dtype and hasattr(buffer_obj, "dtype") and str(buffer_obj.dtype) != str(dtype).lower():
+                buffer_obj = buffer_obj.astype(str(dtype).lower())
+            if hasattr(buffer_obj, "flags") and not buffer_obj.flags.c_contiguous:
+                buffer_obj = _np.ascontiguousarray(buffer_obj)
         handle = _openkl.ndarray_from_buffer(buffer_obj, str(dtype).lower(), str(device).lower(), copy)
         return cls(handle)
+
+    def copy(self, order: str = 'C') -> 'NDArray':
+        """Return an independent deep copy of the array."""
+        handle = self._handle.ascontiguousarray()
+        return NDArray.from_buffer(handle, dtype=self.dtype, device=self.device, copy=True)
 
     @classmethod
     def from_column(cls, col: Any) -> 'NDArray':
