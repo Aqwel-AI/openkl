@@ -1,0 +1,182 @@
+# OpenKL Custom NumPy: Future Engineering Tasks & Specification
+
+**Document Version**: 2.1.0-draft  
+**Target Subsystem**: `openkl.numpy` (`knp`), `openkl.NDArray`, Tensor Cores, Quantization & Autograd  
+**Status**: Active Engineering Roadmap  
+
+---
+
+## 🏛️ Strategic Vision & Future Architecture
+
+Having established the foundational bare-metal C++20 engine with 64-byte alignment, strided multi-dimensional slicing, multi-threaded SIMD UFuncs, Apple Accelerate BLAS/LAPACK, Apple Metal GPU shaders, and zero-copy DLPack interoperability, the next phase of evolution transforms OpenKL Custom NumPy into a **state-of-the-art Deep Learning & High-Performance Tensor Co-Processing Subsystem**.
+
+```mermaid
+flowchart TD
+    subgraph Current["Phase 101–160 (Completed ✅)"]
+        C1["64-Byte Aligned NDArray"]
+        C2["N-D Strided Views & UMA Zero-Copy"]
+        C3["Hardware BLAS/LAPACK (Accelerate)"]
+        C4["Parallel PRNG & vDSP FFT"]
+        C5["Zero-Copy DLPack Protocol"]
+    end
+
+    subgraph Track1["Track A: Low-Precision & LLM Quantization (Phases 164–170)"]
+        T1["BFloat16 bf16 Engine"]
+        T2["INT8 / INT4 Quantized Storage"]
+        T3["OCP FP8 (E4M3 / E5M2)"]
+    end
+
+    subgraph Track2["Track B: Tensor Cores & Co-Processing (Phases 171–180)"]
+        T4["Apple AMX Matrix Coprocessor"]
+        T5["NVIDIA CUDA WMMA Tensor Cores"]
+        T6["Fused Activation Kernels (GELU/SiLU)"]
+    end
+
+    subgraph Track3["Track C: Differentiable Autograd & ML (Phases 201–210)"]
+        T7["Native Reverse-Mode Autograd"]
+        T8["PyTorch torch.autograd Integration"]
+        T9["Hardware Optimizers (AdamW/Lion)"]
+    end
+
+    subgraph Track4["Track D: Distributed Sharded Mesh (Phases 211–225)"]
+        T10["NDArrayMesh & SPMD Partitioning"]
+        T11["NCCL / UCX AllReduce Collectives"]
+        T12["Tensor Parallelism (Megatron-Style)"]
+    end
+
+    Current --> Track1
+    Current --> Track2
+    Track1 --> Track3
+    Track2 --> Track3
+    Track3 --> Track4
+```
+
+---
+
+## 📋 Master Future Tasks Inventory (Table Summary)
+
+| Task ID | Phase | Milestone / Feature | Target Module | Complexity | Priority | Hardware Target | Key Deliverables & Dependencies |
+| :--- | :---: | :--- | :--- | :---: | :---: | :--- | :--- |
+| **TSK-164** | **164** | **`bfloat16` (`bf16`) Primitive Format** | `include/openkl/types.hpp`, `ndarray.cpp` | Medium | 🔴 High | CPU (ARM/x86), Metal | IEEE 754 truncated 16-bit float (1-8-7); CPU emulation + ARMv8.6-A / AVX-512_BF16 instructions; PyCapsule buffer protocol `"u2"`. |
+| **TSK-165** | **165** | **BFloat16 Vector Math & Conversions** | `src/core/ndarray.cpp` | Medium | 🔴 High | CPU SIMD, Metal | Vector arithmetic (`+`, `-`, `*`, `/`) for BF16; type promotion (`bf16 + fp32 -> fp32`); fast conversion routines to/from `float32`. |
+| **TSK-166** | **166** | **PyTorch `torch.bfloat16` DLPack Exchange** | `src/core/dlpack.cpp` | Low | 🔴 High | PyTorch Interop | DLPack `kDLBfloat` mapping; bidirectional zero-copy roundtrip with PyTorch `torch.bfloat16` and JAX `jnp.bfloat16`. |
+| **TSK-167** | **167** | **Packed 4-Bit (INT4) Weight Storage** | `include/openkl/quant.hpp`, `ndarray.cpp` | High | 🟡 Medium | Apple Silicon, CUDA | Sub-byte nibble packing (2 values per byte); row-wise scale and zero-point calibration metadata; 75% memory footprint reduction for LLM weights. |
+| **TSK-168** | **168** | **Microscaling FP8 Formats (E4M3 / E5M2)** | `include/openkl/fp8.hpp` | High | 🟡 Medium | Modern GPU / CPU | OCP Microscaling FP8 specifications for training (E5M2) and inference (E4M3); saturating downcast and hardware-accelerated upcast kernels. |
+| **TSK-169** | **169** | **Dynamic Streaming Dequantization** | `src/core/ndarray.cpp` | High | 🟡 Medium | SIMD, Metal | On-the-fly streaming dequantization during GEMM; eliminates memory bandwidth bottlenecks by decoding weights directly in GPU registers. |
+| **TSK-171** | **171** | **Apple AMX Matrix Coprocessor Kernels** | `src/metal/amx_engine.s` / `.mm` | Very High | 🔴 High | Apple M-Series (AMX) | Direct micro-kernel dispatch to Apple Matrix Coprocessor instructions; 2x–4x throughput leap over standard BLAS for FP16 and FP32 GEMM. |
+| **TSK-172** | **172** | **NVIDIA CUDA WMMA Tensor Cores** | `src/cuda/wmma_kernels.cu` | High | 🔴 High | NVIDIA RTX/A100/H100 | Warp Matrix Multiply and Accumulate (WMMA) half-precision PTX intrinsics; m16n16k16 tile fragments for FP16 and BF16 GEMM. |
+| **TSK-173** | **173** | **Fused Multiply-Add (FMA) Register Tiling**| `src/core/linalg.cpp` | Medium | 🟡 Medium | ARM NEON, AVX2/512 | Hand-unrolled 6x16 and 8x8 micro-kernels optimizing register allocation and $L_1/L_2$ cache locality for arbitrary non-power-of-two dimensions. |
+| **TSK-174** | **174** | **Cache-Oblivious Morton (Z-Order) Tiling** | `src/core/linalg.cpp` | Medium | 🟢 Low | CPU All | Recursive space-filling curve memory layout for massive matrix operations that exceed $L_3$ cache capacity. |
+| **TSK-175** | **175** | **Quantized GEMM (`Q-GEMM`) Engine** | `src/core/linalg.cpp` | High | 🟡 Medium | ARM DotProd, CUDA DP4A | 8-bit integer dot products (`SDOT`/`UDOT` intrinsics on ARM, `DP4A` on CUDA); 4x higher compute density for quantized linear layers. |
+| **TSK-176** | **176** | **Asynchronous Double-Buffered GEMM** | `src/metal/metal_engine.mm` | Medium | 🟡 Medium | Metal, CUDA | Asynchronous command buffer pipelines overlapping memory transfers with tensor core compute execution. |
+| **TSK-177** | **177** | **Batched Randomized SVD & Fast PCA** | `src/core/linalg.cpp` | Medium | 🟢 Low | Accelerate, CUDA | Approximate low-rank matrix decomposition algorithm for dimensionality reduction on million-row embedding matrices. |
+| **TSK-178** | **178** | **High-Performance Image-to-Col (`im2col`)** | `src/core/ndarray.cpp` | Medium | 🟡 Medium | SIMD, GPU | Fast strided memory unfolding transforming 2D/3D convolutions into standard GEMM matrix multiplications. |
+| **TSK-179** | **179** | **Arbitrary Rank Tensor Contraction Engine**| `src/core/linalg.cpp` | High | 🟡 Medium | CPU, GPU | Generalization of `einsum` to arbitrary $N$-dimensional tensor networks with optimal contraction path finding (via greedy dynamic programming). |
+| **TSK-180** | **180** | **Fused Activation GEMMs (ReLU/GELU/SiLU)** | `src/core/linalg.cpp`, `metal` | Medium | 🔴 High | CPU SIMD, Metal, CUDA | Computes $C = \text{activation}(A \times B + \text{bias})$ in a single hardware kernel pass, saving 1 full memory roundtrip to RAM. |
+| **TSK-181** | **181** | **Compressed Multi-Array `.npz` Archives** | `python/openkl/numpy/` | Medium | 🟡 Medium | Disk Storage | ZIP/ZLIB container parser reading and writing multi-array archives (`knp.savez`, `knp.savez_compressed`, `knp.load`) with zero-copy stream decompression. |
+| **TSK-186** | **186** | **Zero-Copy Scientific HDF5 Connector** | `src/core/io_hdf5.cpp` | Medium | 🟢 Low | Disk Storage | Direct inspection and chunked memory-mapped ingestion of scientific HDF5 datasets without loading entire datasets into memory. |
+| **TSK-188** | **188** | **SIMD Zstandard (Zstd) Array Compression**| `src/core/codec.cpp` | Medium | 🟢 Low | Storage & Network | Ultra-fast compression and decompression for serialized tensors (>2.5 GB/s decompression speed). |
+| **TSK-190** | **190** | **HuggingFace `safetensors` Reader/Writer** | `src/core/io_safetensors.cpp` | Medium | 🔴 High | Storage & Weights | Header JSON parsing with 64-byte aligned data offsets; allows direct memory-mapping of multi-gigabyte open LLM weights into OpenKL NDArrays. |
+| **TSK-201** | **201** | **PyTorch `autograd.Function` Integration** | `python/openkl/torch_interop.py` | High | 🔴 High | PyTorch Runtime | Wraps OpenKL GPU expressions into differentiable layers inside PyTorch `nn.Module` forward and backward passes. |
+| **TSK-202** | **202** | **Native Reverse-Mode Automatic Diff (Autograd)**| `src/core/autograd/` | Very High | 🔴 High | CPU, Metal, CUDA | Computation graph tape recording tensor operations; backward pass computing automatic vector-Jacobian products (`grad(loss, params)`). |
+| **TSK-203** | **203** | **Differentiable Loss Functions** | `python/openkl/numpy/losses.py` | Medium | 🟡 Medium | Hardware Backends | Vectorized and differentiable `cross_entropy`, `mse_loss`, `huber_loss`, and `cosine_similarity`. |
+| **TSK-204** | **204** | **Hardware Optimizers (AdamW, Lion, SGD)** | `src/core/optimizers.cpp` | Medium | 🟡 Medium | SIMD, Metal, CUDA | Fused optimizer update kernels executing weight decay, momentum, and variance tracking in a single GPU memory pass. |
+| **TSK-211** | **211** | **`NDArrayMesh` & SPMD Device Topologies** | `src/core/mesh.cpp` | Very High | 🟡 Medium | Multi-GPU / Cluster | 1D and 2D mesh grid topology mapping across multiple GPUs and host nodes; automated row, column, and block sharding. |
+| **TSK-212** | **212** | **NCCL & UCX Inter-Device Communication** | `src/core/nccl_bridge.cpp` | Very High | 🔴 High | NVLink, PCIe, RoCE | Collective communication primitives: `AllReduce`, `AllGather`, `ReduceScatter`, `Broadcast` over high-speed interconnects. |
+| **TSK-213** | **213** | **Distributed Tensor Parallelism (Megatron)** | `src/distributed/tensor_parallel.cpp` | Very High | 🟡 Medium | Multi-GPU | Column-parallel linear transformations followed by row-parallel linear layers with overlapped AllReduce communication pipelines. |
+| **TSK-226** | **226** | **WebAssembly (Wasm 2.0) SIMD128 Engine** | `src/wasm/wasm_engine.cpp` | High | 🟢 Low | Web Browsers | Compiles OpenKL NDArray operations to WebAssembly with 128-bit vector instructions for ultra-fast in-browser scientific computing. |
+| **TSK-227** | **227** | **In-Browser WebGPU (WGSL) Shaders** | `src/wasm/wgsl_shaders.cpp` | High | 🟢 Low | Web Browsers (WebGPU) | W3C WebGPU compute shaders executing matrix multiplication and reductions directly on client GPU hardware inside the browser. |
+
+---
+
+## 🎯 Detailed Phase Specifications
+
+### 1. Track A: Low-Precision & Quantized AI Formats (Phases 164–170)
+
+#### Phase 164: Brain Floating Point (`bfloat16` / `bf16`) Primitive Format
+* **Objective**: Introduce native 16-bit brain float format for zero-overhead LLM weight hosting and attention computing.
+* **Technical Scope**:
+  - IEEE 754 truncated format: 1 sign bit, 8 exponent bits, 7 mantissa bits.
+  - Definition in `include/openkl/types.hpp` as `struct bf16_t` with explicit conversion operators to/from `float` and `fp16_t`.
+  - Buffer protocol format descriptor `"u2"` with array interface typestr `"<b2"`.
+  - Native compiler support: `__bf16` on GCC/Clang with ARMv8.6-A or AVX-512_BF16 hardware flags.
+
+#### Phase 167: Packed 4-Bit (INT4) Weight Storage
+* **Objective**: Enable multi-gigabyte generative models (e.g., LLaMA, Mistral, Gemma) to fit within Apple Silicon and commodity GPU VRAM.
+* **Technical Scope**:
+  - Two 4-bit nibbles packed per 8-bit unsigned byte.
+  - Per-group scale ($S$) and zero-point ($Z$) scaling vectors: $\text{val} = (w_4 - Z) \times S$.
+  - Bit-shift and masking extraction in SIMD register lanes.
+
+---
+
+### 2. Track B: Hardware Matrix Co-Processing (Phases 171–180)
+
+#### Phase 171: Apple Matrix Coprocessor (AMX) ISA Kernels
+* **Objective**: Exploit Apple's hardware matrix coprocessor units on M1/M2/M3/M4 chips for peak theoretical GEMM throughput.
+* **Technical Scope**:
+  - Inline assembly / Objective-C++ micro-kernels invoking AMX instructions (`amxset`, `amxclr`, `fma64`, `fma32`).
+  - Loading $64 \times 64$ byte register tiles into AMX coprocessor state registers ($X$, $Y$, $Z$).
+  - Target: **2x higher throughput than standard Accelerate BLAS** on Apple M-series chips for dense matrices.
+
+#### Phase 180: Fused Activation GEMMs
+* **Objective**: Eliminate global memory trips by evaluating non-linear activation functions inside the final matrix multiply epilogue.
+* **Technical Scope**:
+  - Fused signatures: `knp.linalg.matmul_act(A, B, bias=None, activation="gelu")`.
+  - Supported activations: `relu`, `gelu`, `gelu_approx`, `silu`, `sigmoid`, `tanh`, `leaky_relu`.
+  - Implementation: Custom Metal compute shader epilogue and CUDA epilogue functors.
+
+---
+
+### 3. Track C: Differentiable Autograd Engine (Phases 201–210)
+
+#### Phase 201: PyTorch `torch.autograd.Function` Bridge
+* **Objective**: Allow OpenKL hardware expressions to sit directly inside PyTorch training loops as differentiable custom layers.
+* **Technical Scope**:
+  - Implement `OpenKLFunction(torch.autograd.Function)` in `python/openkl/torch_interop.py`.
+  - Forward pass evaluates on OpenKL Metal/CUDA engine and returns zero-copy PyTorch tensor via DLPack.
+  - Backward pass computes gradients using OpenKL adjoint operators.
+
+#### Phase 202: Native Reverse-Mode Automatic Differentiation
+* **Objective**: Native compute graph execution tape allowing optimization without PyTorch dependency.
+* **Technical Scope**:
+  - Nodes record parents, operator enum, and saved tensors.
+  - `loss.backward()` initiates topological sort over the DAG and accumulates gradients into `tensor.grad`.
+
+---
+
+### 4. Track D: Distributed Multi-Node SPMD (Phases 211–225)
+
+#### Phase 211: `NDArrayMesh` & Device Topologies
+* **Objective**: Multi-device array partitioning across multi-GPU workstations and cluster nodes.
+* **Technical Scope**:
+  - Abstract device grid: `Mesh(devices=[0, 1, 2, 3], shape=(2, 2))`.
+  - Partitioning specifications: `Shard(axis=0)`, `Replicate()`.
+  - Inter-device peer-to-peer DMA over PCIe Gen5 and Apple Thunderbolt.
+
+---
+
+## 📈 Engineering Priority & Execution Matrix
+
+```mermaid
+quadrantChart
+    title Future Tasks: Value vs Effort Matrix
+    x-axis Low Engineering Effort --> High Engineering Effort
+    y-axis Low Strategic Impact --> High Strategic Impact
+    quadrant-1 High Impact / High Effort (Strategic Bets)
+    quadrant-2 High Impact / Low Effort (Quick Wins)
+    quadrant-3 Low Impact / Low Effort (Nice-to-Have)
+    quadrant-4 Low Impact / High Effort (Reconsider)
+    "TSK-164: BFloat16 Format": [0.35, 0.90]
+    "TSK-166: PyTorch BF16 DLPack": [0.20, 0.88]
+    "TSK-180: Fused Activation GEMM": [0.40, 0.92]
+    "TSK-190: Safetensors Reader": [0.30, 0.85]
+    "TSK-181: NPZ Compressed Archive": [0.25, 0.70]
+    "TSK-171: Apple AMX Coprocessor": [0.85, 0.95]
+    "TSK-172: NVIDIA WMMA Tensor Cores": [0.80, 0.94]
+    "TSK-202: Native Autograd Engine": [0.90, 0.92]
+    "TSK-212: NCCL Inter-Device": [0.85, 0.88]
+    "TSK-227: WebGPU In-Browser": [0.75, 0.65]
+    "TSK-186: HDF5 Connector": [0.45, 0.50]
+    "TSK-174: Morton Space Curves": [0.55, 0.40]
+```
