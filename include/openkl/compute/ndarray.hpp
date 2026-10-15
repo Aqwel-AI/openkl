@@ -220,6 +220,13 @@ public:
     std::shared_ptr<NDArray> dot(const NDArray& other) const;
     std::shared_ptr<NDArray> trace(int64_t offset = 0, int64_t axis1 = 0, int64_t axis2 = 1) const;
 
+    // Track B: Hardware Tensor Cores & Co-Processing (Phases 171–180)
+    std::shared_ptr<NDArray> fma_gemm(const NDArray& other) const;
+    std::shared_ptr<NDArray> morton_gemm(const NDArray& other, int64_t leaf_threshold = 64) const;
+    std::shared_ptr<NDArray> tensordot(const NDArray& other, const std::vector<int64_t>& axes_a, const std::vector<int64_t>& axes_b) const;
+    std::shared_ptr<NDArray> tensordot(const NDArray& other, int64_t axes = 2) const;
+    std::shared_ptr<NDArray> matmul_act(const NDArray& other, const std::shared_ptr<NDArray>& bias = nullptr, const std::string& activation = "identity", float alpha = 0.01f) const;
+
     // Phase 131: Advanced Integer Array Indexing ("Fancy Indexing")
     std::shared_ptr<NDArray> take(const NDArray& indices, int64_t axis = -1) const;
     void put(const NDArray& indices, const NDArray& values, int64_t axis = -1);

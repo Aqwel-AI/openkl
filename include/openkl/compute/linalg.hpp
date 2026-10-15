@@ -53,5 +53,63 @@ std::shared_ptr<NDArray> einsum(const std::string& subscripts, const std::vector
 std::shared_ptr<NDArray> norm(
     const NDArray& a, const std::string& ord = "fro", const std::vector<int64_t>& axis = {}, bool keepdims = false);
 
+// =============================================================================
+// Track B: Hardware Tensor Core & Matrix Co-Processing (Phases 171–180)
+// =============================================================================
+
+// Phase 171: Apple AMX Coprocessor & Accelerate Kernels
+bool amx_is_available();
+std::shared_ptr<NDArray> amx_matmul(const NDArray& a, const NDArray& b);
+
+// Phase 172: NVIDIA CUDA WMMA Tensor Core Kernels
+bool wmma_is_available();
+std::shared_ptr<NDArray> wmma_gemm(const NDArray& a, const NDArray& b);
+
+// Phase 173: Fused Multiply-Add (FMA) Register Tiled GEMM
+std::shared_ptr<NDArray> fma_gemm(const NDArray& a, const NDArray& b);
+
+// Phase 174: Cache-Oblivious Morton (Z-Order) Tiled GEMM
+std::shared_ptr<NDArray> morton_gemm(const NDArray& a, const NDArray& b, int64_t leaf_threshold = 64);
+
+// Phase 175: Quantized GEMM (Q-GEMM) Engine
+std::shared_ptr<NDArray> q_gemm(
+    const NDArray& a, const NDArray& b,
+    float scale_a = 1.0f, float scale_b = 1.0f,
+    const std::shared_ptr<NDArray>& bias = nullptr);
+
+// Phase 176: Asynchronous Double-Buffered GEMM
+std::shared_ptr<NDArray> async_double_buffered_gemm(const NDArray& a, const NDArray& b, size_t num_buffers = 2);
+
+// Phase 177: Batched Randomized SVD & Fast PCA
+std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> randomized_svd(
+    const NDArray& a, int64_t k, int64_t n_iter = 2, uint64_t seed = 42);
+std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> fast_pca(
+    const NDArray& a, int64_t n_components, int64_t n_iter = 2, uint64_t seed = 42);
+
+// Phase 178: High-Performance Image-to-Col (im2col) & col2im
+std::shared_ptr<NDArray> im2col(
+    const NDArray& x, int64_t kernel_h, int64_t kernel_w,
+    int64_t stride_h = 1, int64_t stride_w = 1,
+    int64_t pad_h = 0, int64_t pad_w = 0);
+std::shared_ptr<NDArray> col2im(
+    const NDArray& cols, const std::vector<int64_t>& output_shape,
+    int64_t kernel_h, int64_t kernel_w,
+    int64_t stride_h = 1, int64_t stride_w = 1,
+    int64_t pad_h = 0, int64_t pad_w = 0);
+
+// Phase 179: Arbitrary Rank Tensor Contraction Engine (tensordot)
+std::shared_ptr<NDArray> tensordot(
+    const NDArray& a, const NDArray& b,
+    const std::vector<int64_t>& axes_a, const std::vector<int64_t>& axes_b);
+std::shared_ptr<NDArray> tensordot(
+    const NDArray& a, const NDArray& b, int64_t axes = 2);
+
+// Phase 180: Fused Activation GEMMs (matmul_act)
+std::shared_ptr<NDArray> matmul_act(
+    const NDArray& a, const NDArray& b,
+    const std::shared_ptr<NDArray>& bias = nullptr,
+    const std::string& activation = "identity",
+    float alpha = 0.01f);
+
 } // namespace linalg
 } // namespace openkl

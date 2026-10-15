@@ -2255,6 +2255,12 @@ PYBIND11_MODULE(_openkl, m) {
         .def("dot", &NDArray::dot, py::arg("other"))
         .def("trace", &NDArray::trace, py::arg("offset") = 0, py::arg("axis1") = 0, py::arg("axis2") = 1)
         .def("__matmul__", [](const NDArray& a, const NDArray& b) { return a.matmul(b); })
+        // Track B: Hardware Tensor Cores & Co-Processing (Phases 171–180)
+        .def("fma_gemm", &NDArray::fma_gemm, py::arg("other"))
+        .def("morton_gemm", &NDArray::morton_gemm, py::arg("other"), py::arg("leaf_threshold") = 64)
+        .def("tensordot", py::overload_cast<const NDArray&, int64_t>(&NDArray::tensordot, py::const_), py::arg("other"), py::arg("axes") = 2)
+        .def("tensordot", py::overload_cast<const NDArray&, const std::vector<int64_t>&, const std::vector<int64_t>&>(&NDArray::tensordot, py::const_), py::arg("other"), py::arg("axes_a"), py::arg("axes_b"))
+        .def("matmul_act", &NDArray::matmul_act, py::arg("other"), py::arg("bias") = nullptr, py::arg("activation") = "identity", py::arg("alpha") = 0.01f)
         // Phase 131: Fancy Indexing & Take / Put
         .def("take", &NDArray::take, py::arg("indices"), py::arg("axis") = -1)
         .def("put", &NDArray::put, py::arg("indices"), py::arg("values"), py::arg("axis") = -1)
@@ -2453,6 +2459,24 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("linalg_lstsq", &linalg::lstsq, py::arg("a"), py::arg("b"), py::arg("rcond") = -1.0);
     m.def("linalg_norm", &linalg::norm, py::arg("a"), py::arg("ord") = "fro", py::arg("axis") = std::vector<int64_t>{}, py::arg("keepdims") = false);
     m.def("linalg_einsum", &linalg::einsum, py::arg("subscripts"), py::arg("operands"));
+
+    // Module 8: Hardware Tensor Core & Matrix Co-Processing (Phases 171–180)
+    m.def("linalg_amx_is_available", &linalg::amx_is_available);
+    m.def("linalg_amx_matmul", &linalg::amx_matmul, py::arg("a"), py::arg("b"));
+    m.def("linalg_wmma_is_available", &linalg::wmma_is_available);
+    m.def("linalg_wmma_gemm", &linalg::wmma_gemm, py::arg("a"), py::arg("b"));
+    m.def("linalg_fma_gemm", &linalg::fma_gemm, py::arg("a"), py::arg("b"));
+    m.def("linalg_morton_gemm", &linalg::morton_gemm, py::arg("a"), py::arg("b"), py::arg("leaf_threshold") = 64);
+    m.def("linalg_q_gemm", &linalg::q_gemm, py::arg("a"), py::arg("b"), py::arg("scale_a") = 1.0f, py::arg("scale_b") = 1.0f, py::arg("bias") = nullptr);
+    m.def("linalg_async_double_buffered_gemm", &linalg::async_double_buffered_gemm, py::arg("a"), py::arg("b"), py::arg("num_buffers") = 2);
+    m.def("linalg_randomized_svd", &linalg::randomized_svd, py::arg("a"), py::arg("k"), py::arg("n_iter") = 2, py::arg("seed") = 42);
+    m.def("linalg_fast_pca", &linalg::fast_pca, py::arg("a"), py::arg("n_components"), py::arg("n_iter") = 2, py::arg("seed") = 42);
+    m.def("linalg_im2col", &linalg::im2col, py::arg("x"), py::arg("kernel_h"), py::arg("kernel_w"), py::arg("stride_h") = 1, py::arg("stride_w") = 1, py::arg("pad_h") = 0, py::arg("pad_w") = 0);
+    m.def("linalg_col2im", &linalg::col2im, py::arg("cols"), py::arg("output_shape"), py::arg("kernel_h"), py::arg("kernel_w"), py::arg("stride_h") = 1, py::arg("stride_w") = 1, py::arg("pad_h") = 0, py::arg("pad_w") = 0);
+    m.def("linalg_tensordot_axes", py::overload_cast<const NDArray&, const NDArray&, int64_t>(&linalg::tensordot), py::arg("a"), py::arg("b"), py::arg("axes") = 2);
+    m.def("linalg_tensordot", py::overload_cast<const NDArray&, const NDArray&, const std::vector<int64_t>&, const std::vector<int64_t>&>(&linalg::tensordot), py::arg("a"), py::arg("b"), py::arg("axes_a"), py::arg("axes_b"));
+    m.def("linalg_matmul_act", &linalg::matmul_act, py::arg("a"), py::arg("b"), py::arg("bias") = nullptr, py::arg("activation") = "identity", py::arg("alpha") = 0.01f);
+
 
     // Module 4: Structural Array Functions (Phases 131–140)
     m.def("ndarray_concatenate", &NDArray::concatenate, py::arg("arrays"), py::arg("axis") = 0);

@@ -559,6 +559,10 @@ def einsum(subscripts: str, *operands: Any) -> NDArray:
     ops = [asarray(o)._handle for o in operands]
     return NDArray(_openkl.linalg_einsum(subscripts, ops))
 
+def tensordot(a: Any, b: Any, axes: Any = 2) -> NDArray:
+    from . import linalg as _linalg
+    return _linalg.tensordot(a, b, axes)
+
 # Module 4: Structural, Reductions, Indexing & Sets (Phases 131–140)
 def concatenate(arrays: Any, axis: int = 0) -> NDArray:
     from .. import _openkl
@@ -950,6 +954,7 @@ __all__ = [
     "inner",
     "trace",
     "einsum",
+    "tensordot",
     "linalg",
     "float64",
     "float32",

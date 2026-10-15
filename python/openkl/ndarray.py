@@ -610,6 +610,36 @@ class NDArray:
     def trace(self, offset: int = 0, axis1: int = 0, axis2: int = 1) -> 'NDArray':
         return NDArray(self._handle.trace(offset, axis1, axis2))
 
+    # Track B: Hardware Tensor Cores & Co-Processing (Phases 171–180)
+    def fma_gemm(self, other: Any) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            other = _wrap_operand(other, self.dtype)
+        return NDArray(self._handle.fma_gemm(other._handle))
+
+    def morton_gemm(self, other: Any, leaf_threshold: int = 64) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            other = _wrap_operand(other, self.dtype)
+        return NDArray(self._handle.morton_gemm(other._handle, leaf_threshold))
+
+    def tensordot(self, other: Any, axes: Any = 2) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            other = _wrap_operand(other, self.dtype)
+        if isinstance(axes, int):
+            return NDArray(self._handle.tensordot(other._handle, axes))
+        elif isinstance(axes, (tuple, list)) and len(axes) == 2:
+            ax_a = list(axes[0]) if isinstance(axes[0], (list, tuple)) else [axes[0]]
+            ax_b = list(axes[1]) if isinstance(axes[1], (list, tuple)) else [axes[1]]
+            return NDArray(self._handle.tensordot(other._handle, ax_a, ax_b))
+        else:
+            raise ValueError("tensordot axes must be integer or pair of sequences")
+
+    def matmul_act(self, other: Any, bias: Optional[Any] = None, activation: str = "identity", alpha: float = 0.01) -> 'NDArray':
+        if not isinstance(other, NDArray):
+            other = _wrap_operand(other, self.dtype)
+        bias_h = bias._handle if isinstance(bias, NDArray) else (NDArray(bias)._handle if bias is not None else None)
+        return NDArray(self._handle.matmul_act(other._handle, bias_h, activation, alpha))
+
+
     # Phase 131: Advanced Indexing (take, put)
     def take(self, indices: Any, axis: int = -1) -> 'NDArray':
         ih = indices._handle if isinstance(indices, NDArray) else NDArray(indices)._handle

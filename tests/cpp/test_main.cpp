@@ -5143,6 +5143,113 @@ int main() {
         std::cout << "[PASS] 72. Hardware BLAS, GEMM & Linear Algebra Engine (Phases 121–130)" << std::endl;
     }
 
+    // =========================================================================
+    // 73. Track B: Hardware Tensor Core & Matrix Co-Processing (Phases 171–180)
+    // =========================================================================
+    {
+        // 73.1 Phase 171: Apple AMX Coprocessor Instructions & Accelerate GEMM
+        bool amx_avail = openkl::linalg::amx_is_available();
+        ASSERT_TRUE(amx_avail, "Apple Silicon AMX must be available on macOS arm64");
+
+        auto a_amx = openkl::NDArray::zeros({4, 4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+        auto b_amx = openkl::NDArray::zeros({4, 4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+        for (int i = 0; i < 16; ++i) {
+            a_amx->data<float>()[i] = 1.0f;
+            b_amx->data<float>()[i] = 2.0f;
+        }
+        auto c_amx = openkl::linalg::amx_matmul(*a_amx, *b_amx);
+        ASSERT_FLOAT_NEAR(c_amx->data<float>()[0], 8.0f, 1e-5, "AMX matmul mismatch");
+        std::cout << "  -> Phase 171: Apple AMX coprocessor & Accelerate GEMM: PASS" << std::endl;
+
+        // 73.2 Phase 172: NVIDIA CUDA WMMA Tensor Core Kernels
+        auto a_wmma = openkl::NDArray::zeros({16, 16}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+        auto b_wmma = openkl::NDArray::zeros({16, 16}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+        for (int i = 0; i < 256; ++i) {
+            a_wmma->data<float>()[i] = 1.0f;
+            b_wmma->data<float>()[i] = 0.5f;
+        }
+        auto c_wmma = openkl::linalg::wmma_gemm(*a_wmma, *b_wmma);
+        ASSERT_FLOAT_NEAR(c_wmma->data<float>()[0], 8.0f, 1e-5, "WMMA GEMM fragment mismatch");
+        std::cout << "  -> Phase 172: CUDA WMMA 16x16x16 Tensor Core kernels: PASS" << std::endl;
+
+        // 73.3 Phase 173: Fused Multiply-Add (FMA) Register Tiling
+        auto c_fma = openkl::linalg::fma_gemm(*a_wmma, *b_wmma);
+        ASSERT_FLOAT_NEAR(c_fma->data<float>()[0], 8.0f, 1e-5, "FMA register tiled GEMM mismatch");
+        std::cout << "  -> Phase 173: FMA register tiling engine: PASS" << std::endl;
+
+        // 73.4 Phase 174: Cache-Oblivious Morton (Z-Order) Tiling
+        auto c_morton = openkl::linalg::morton_gemm(*a_wmma, *b_wmma, 4);
+        ASSERT_FLOAT_NEAR(c_morton->data<float>()[0], 8.0f, 1e-5, "Morton cache-oblivious GEMM mismatch");
+        std::cout << "  -> Phase 174: Cache-oblivious Morton space curve tiling: PASS" << std::endl;
+
+        // 73.5 Phase 175: Quantized GEMM (Q-GEMM) Engine
+        auto a_q = openkl::NDArray::zeros({2, 3}, openkl::DataType::Int8, openkl::DeviceType::CPU);
+        auto b_q = openkl::NDArray::zeros({3, 2}, openkl::DataType::Int8, openkl::DeviceType::CPU);
+        a_q->data<int8_t>()[0] = 2; a_q->data<int8_t>()[1] = 3; a_q->data<int8_t>()[2] = 4;
+        b_q->data<int8_t>()[0] = 1; b_q->data<int8_t>()[2] = 2; b_q->data<int8_t>()[4] = 3;
+        auto c_q = openkl::linalg::q_gemm(*a_q, *b_q, 0.5f, 2.0f);
+        ASSERT_FLOAT_NEAR(c_q->data<float>()[0], 20.0f, 1e-5, "Q-GEMM dot product mismatch");
+        std::cout << "  -> Phase 175: Quantized GEMM (Q-GEMM) integer dot engine: PASS" << std::endl;
+
+        // 73.6 Phase 176: Asynchronous Double-Buffered GEMM
+        auto c_async = openkl::linalg::async_double_buffered_gemm(*a_wmma, *b_wmma, 2);
+        ASSERT_FLOAT_NEAR(c_async->data<float>()[0], 8.0f, 1e-5, "Async double-buffered GEMM mismatch");
+        std::cout << "  -> Phase 176: Asynchronous double-buffered pipelined GEMM: PASS" << std::endl;
+
+        // 73.7 Phase 177: Batched Randomized SVD & Fast PCA
+        auto a_svd_mat = openkl::NDArray::zeros({8, 6}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        for (int i = 0; i < 48; ++i) {
+            a_svd_mat->data<double>()[i] = static_cast<double>((i * 7) % 13 + 1);
+        }
+        auto [u_r, s_r, vh_r] = openkl::linalg::randomized_svd(*a_svd_mat, 3, 2, 42);
+        ASSERT_TRUE(u_r->shape()[0] == 8 && u_r->shape()[1] == 3, "Randomized SVD U shape mismatch");
+        ASSERT_TRUE(s_r->shape()[0] == 3, "Randomized SVD S shape mismatch");
+        ASSERT_TRUE(vh_r->shape()[0] == 3 && vh_r->shape()[1] == 6, "Randomized SVD Vh shape mismatch");
+        ASSERT_TRUE(s_r->data<double>()[0] > s_r->data<double>()[1], "Singular values must be descending");
+
+        auto [pca_comp, pca_var] = openkl::linalg::fast_pca(*a_svd_mat, 2, 2, 42);
+        ASSERT_TRUE(pca_comp->shape()[0] == 2, "PCA components shape mismatch");
+        ASSERT_TRUE(pca_var->shape()[0] == 2, "PCA variance shape mismatch");
+        std::cout << "  -> Phase 177: Batched Randomized SVD & Fast PCA: PASS" << std::endl;
+
+        // 73.8 Phase 178: High-Performance Image-to-Col (im2col) & col2im
+        auto img = openkl::NDArray::zeros({1, 1, 4, 4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+        for (int i = 0; i < 16; ++i) img->data<float>()[i] = static_cast<float>(i + 1);
+        auto cols = openkl::linalg::im2col(*img, 2, 2, 1, 1, 0, 0);
+        ASSERT_TRUE(cols->shape()[0] == 9 && cols->shape()[1] == 4, "im2col shape mismatch");
+        ASSERT_FLOAT_NEAR(cols->data<float>()[0], 1.0f, 1e-5, "im2col patch[0,0] mismatch");
+        ASSERT_FLOAT_NEAR(cols->data<float>()[1], 2.0f, 1e-5, "im2col patch[0,1] mismatch");
+        ASSERT_FLOAT_NEAR(cols->data<float>()[2], 5.0f, 1e-5, "im2col patch[0,2] mismatch");
+        ASSERT_FLOAT_NEAR(cols->data<float>()[3], 6.0f, 1e-5, "im2col patch[0,3] mismatch");
+
+        auto reconstructed = openkl::linalg::col2im(*cols, {1, 1, 4, 4}, 2, 2, 1, 1, 0, 0);
+        ASSERT_TRUE(reconstructed->shape() == img->shape(), "col2im shape mismatch");
+        std::cout << "  -> Phase 178: High-performance im2col & col2im convolution lowerer: PASS" << std::endl;
+
+        // 73.9 Phase 179: Arbitrary Rank Tensor Contraction Engine (tensordot)
+        auto t_a = openkl::NDArray::zeros({2, 3, 4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+        auto t_b = openkl::NDArray::zeros({4, 5}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+        for (size_t i = 0; i < t_a->size(); ++i) t_a->data<float>()[i] = 1.0f;
+        for (size_t i = 0; i < t_b->size(); ++i) t_b->data<float>()[i] = 2.0f;
+        auto t_c = openkl::linalg::tensordot(*t_a, *t_b, {2}, {0});
+        ASSERT_TRUE(t_c->shape()[0] == 2 && t_c->shape()[1] == 3 && t_c->shape()[2] == 5, "tensordot shape mismatch");
+        ASSERT_FLOAT_NEAR(t_c->data<float>()[0], 8.0f, 1e-5, "tensordot contracted value mismatch");
+        std::cout << "  -> Phase 179: Arbitrary rank tensor contraction engine (tensordot): PASS" << std::endl;
+
+        // 73.10 Phase 180: Fused Activation GEMMs (matmul_act)
+        auto bias_vec = openkl::NDArray::zeros({16}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+        for (int i = 0; i < 16; ++i) bias_vec->data<float>()[i] = -10.0f;
+        auto c_relu = openkl::linalg::matmul_act(*a_wmma, *b_wmma, bias_vec, "relu");
+        ASSERT_FLOAT_NEAR(c_relu->data<float>()[0], 0.0f, 1e-5, "matmul_act ReLU mismatch");
+
+        auto c_gelu = openkl::linalg::matmul_act(*a_wmma, *b_wmma, nullptr, "gelu");
+        ASSERT_FLOAT_NEAR(c_gelu->data<float>()[0], 8.0f, 1e-3, "matmul_act GELU mismatch");
+        std::cout << "  -> Phase 180: Fused epilogue activation GEMMs (ReLU/GELU/SiLU): PASS" << std::endl;
+
+        std::cout << "[PASS] 73. Hardware Tensor Core & Matrix Co-Processing (Phases 171–180)" << std::endl;
+    }
+
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

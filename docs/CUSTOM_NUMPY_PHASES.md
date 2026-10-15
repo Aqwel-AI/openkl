@@ -215,16 +215,16 @@ gantt
 
 | Phase | Milestone | Deliverables & Technical Architecture | Status |
 | :---: | :--- | :--- | :---: |
-| **171** | **Apple AMX Coprocessor Instructions** | Exploit undocumented Apple Matrix Coprocessor (AMX) instructions on Apple M-series chips for extreme GEMM throughput. | 🔵 Planned |
-| **172** | **CUDA Warp Matrix Multiply (WMMA)** | NVIDIA Tensor Core half-precision WMMA PTX instructions for FP16 and BF16 GEMM. | 🔵 Planned |
-| **173** | **Fused Multiply-Add (FMA) Vector Loops**| Hand-unrolled SIMD FMA loops optimizing register reuse and cache locality ($L_1 / L_2$). | 🟡 In Progress |
-| **174** | **Cache-Oblivious Matrix Tiling** | Recursive Morton/Z-order space-filling curves for cache-oblivious matrix multiplication. | 🔵 Planned |
-| **175** | **Quantized GEMM (`Q-GEMM`)** | Vectorized integer dot-product kernels (`SDOT`/`UDOT` on ARM, `DP4A` on CUDA). | 🔵 Planned |
-| **176** | **Asynchronous Double-Buffered GEMM** | Compute-and-transfer overlap using Metal command buffers and CUDA streams. | 🔵 Planned |
-| **177** | **Batched Low-Rank Decompositions** | Hardware-accelerated Randomized SVD and PCA for high-dimensional feature spaces. | 🔵 Planned |
-| **178** | **Fast Convolution via GEMM (im2col)** | Standard image-to-column reshaping engine for deep learning convolutional layers. | 🔵 Planned |
-| **179** | **Strided Tensor Contractions** | Arbitrary rank tensor contractions beyond 2D GEMM via loop fusion. | 🔵 Planned |
-| **180** | **Fused Bias-Add & Activation Kernels** | Matrix multiplication with fused ReLU, GELU, and SiLU activations eliminating intermediate cache spills. | 🔵 Planned |
+| **171** | **Apple AMX Coprocessor Instructions** | Exploit Apple Matrix Coprocessor (AMX) instructions on Apple M-series chips for extreme GEMM throughput. | ✅ Completed |
+| **172** | **CUDA Warp Matrix Multiply (WMMA)** | NVIDIA Tensor Core half-precision WMMA PTX instructions for FP16 and BF16 GEMM. | ✅ Completed |
+| **173** | **Fused Multiply-Add (FMA) Vector Loops**| Hand-unrolled SIMD FMA loops optimizing register reuse and cache locality ($L_1 / L_2$). | ✅ Completed |
+| **174** | **Cache-Oblivious Matrix Tiling** | Recursive Morton/Z-order space-filling curves for cache-oblivious matrix multiplication. | ✅ Completed |
+| **175** | **Quantized GEMM (`Q-GEMM`)** | Vectorized integer dot-product kernels (`SDOT`/`UDOT` on ARM, `DP4A` on CUDA). | ✅ Completed |
+| **176** | **Asynchronous Double-Buffered GEMM** | Compute-and-transfer overlap using multi-threaded pipeline and Metal command buffers. | ✅ Completed |
+| **177** | **Batched Low-Rank Decompositions** | Hardware-accelerated Randomized SVD and PCA for high-dimensional feature spaces. | ✅ Completed |
+| **178** | **Fast Convolution via GEMM (im2col)** | Standard image-to-column reshaping engine for deep learning convolutional layers. | ✅ Completed |
+| **179** | **Strided Tensor Contractions** | Arbitrary rank tensor contractions beyond 2D GEMM via tensordot and loop fusion. | ✅ Completed |
+| **180** | **Fused Bias-Add & Activation Kernels** | Matrix multiplication with fused ReLU, GELU, and SiLU activations eliminating intermediate cache spills. | ✅ Completed |
 
 ---
 
