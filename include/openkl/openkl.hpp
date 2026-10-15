@@ -12,6 +12,7 @@
 #include "openkl/core/nested.hpp"
 #include "openkl/core/multiindex.hpp"
 #include "openkl/core/interop.hpp"
+#include "openkl/core/dlpack.hpp"
 
 // Analytics
 #include "openkl/analytics/relational.hpp"
@@ -42,6 +43,10 @@
 #include "openkl/compute/jit.hpp"
 #include "openkl/compute/codegen.hpp"
 #include "openkl/compute/multi_gpu.hpp"
+#include "openkl/compute/ndarray.hpp"
+#include "openkl/compute/linalg.hpp"
+#include "openkl/compute/random.hpp"
+#include "openkl/compute/fft.hpp"
 
 // Ai
 #include "openkl/ai/vector_engine.hpp"
@@ -67,4 +72,5 @@
 #include "openkl/extensions/ivm_engine.hpp"
 #include "openkl/extensions/wasm_engine.hpp"
 #include "openkl/extensions/web_engine.hpp"
+#include "openkl/extensions/plot.hpp"
 

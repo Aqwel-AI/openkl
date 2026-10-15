@@ -565,7 +565,7 @@ from .core.decimal import (
 )
 from .core import decimal
 
-__version__ = "0.1.0"
+__version__ = "2.0.0"
 
 # Domain subpackages
 from . import core
@@ -1117,6 +1117,41 @@ def backend_info() -> dict:
         "zero_copy_support": has_metal, # Metal on Apple Silicon UMA supports true unified zero-copy
     }
 
+# Hardware-Accelerated Custom NumPy & Plot Engine (Phases 101–200)
+from .ndarray import NDArray
+from . import numpy
+from .numpy import array, zeros, ones, empty, asarray, ascontiguousarray, from_dlpack
+from .numpy import random
+from .numpy import fft
+from .numpy import linalg
 
+from . import plot
+from . import pyplot
+from .pyplot import figure, subplots
 
+# Unified 3-in-1 Ecosystem Drop-in Aliases (Pandas + NumPy + Matplotlib)
+knp = numpy
+np = numpy
+plt = pyplot
 
+__all__.extend([
+    "NDArray",
+    "numpy",
+    "knp",
+    "np",
+    "array",
+    "zeros",
+    "ones",
+    "empty",
+    "asarray",
+    "ascontiguousarray",
+    "from_dlpack",
+    "random",
+    "fft",
+    "linalg",
+    "plot",
+    "pyplot",
+    "figure",
+    "subplots",
+    "plt",
+])

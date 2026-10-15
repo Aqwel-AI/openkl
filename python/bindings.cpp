@@ -4,6 +4,11 @@
 #include <pybind11/operators.h>
 
 #include "openkl/openkl.hpp"
+#include "openkl/linalg.hpp"
+#include "openkl/random.hpp"
+#include "openkl/fft.hpp"
+#include "openkl/plot.hpp"
+#include "openkl/dlpack.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -165,6 +170,41 @@ static py::list column_to_list(const Column& col) {
             }
             break;
         }
+        case DataType::Float16: {
+#if OPENKL_HAS_NATIVE_FP16
+            const fp16_t* p = col.data<fp16_t>();
+            for (size_t i = 0; i < n; ++i) l.append(static_cast<float>(p[i]));
+#else
+            const uint16_t* p = col.data<uint16_t>();
+            for (size_t i = 0; i < n; ++i) l.append(static_cast<float>(p[i]));
+#endif
+            break;
+        }
+        case DataType::Int8: {
+            const int8_t* p = col.data<int8_t>();
+            for (size_t i = 0; i < n; ++i) l.append(p[i]);
+            break;
+        }
+        case DataType::Int16: {
+            const int16_t* p = col.data<int16_t>();
+            for (size_t i = 0; i < n; ++i) l.append(p[i]);
+            break;
+        }
+        case DataType::UInt16: {
+            const uint16_t* p = col.data<uint16_t>();
+            for (size_t i = 0; i < n; ++i) l.append(p[i]);
+            break;
+        }
+        case DataType::UInt32: {
+            const uint32_t* p = col.data<uint32_t>();
+            for (size_t i = 0; i < n; ++i) l.append(p[i]);
+            break;
+        }
+        case DataType::UInt64: {
+            const uint64_t* p = col.data<uint64_t>();
+            for (size_t i = 0; i < n; ++i) l.append(p[i]);
+            break;
+        }
         case DataType::Decimal128: {
             const __int128_t* p = col.data<__int128_t>();
             for (size_t i = 0; i < n; ++i) {
@@ -207,7 +247,10 @@ PYBIND11_MODULE(_openkl, m) {
         .def(py::init<size_t, DeviceType>(),
              py::arg("size_in_bytes"), py::arg("device") = DeviceType::CPU)
         .def("size", &Buffer::size)
-        .def("device", &Buffer::device);
+        .def("device", &Buffer::device)
+        .def("data_ptr", [](const Buffer& b) -> uintptr_t {
+            return reinterpret_cast<uintptr_t>(b.data());
+        });
 
     // Column
     py::class_<Column, std::shared_ptr<Column>>(m, "Column")
@@ -245,6 +288,10 @@ PYBIND11_MODULE(_openkl, m) {
         .def("device", &Column::device)
         .def("name", &Column::name)
         .def("set_name", &Column::set_name)
+        .def("buffer", &Column::buffer)
+        .def("data_ptr", [](const Column& col) -> uintptr_t {
+            return col.buffer() ? reinterpret_cast<uintptr_t>(col.buffer()->data()) : 0;
+        })
         .def("to_string", &Column::to_string, py::arg("max_rows") = 10)
         .def("__len__", &Column::size)
         .def("__repr__", [](const Column& col) { return col.to_string(10); });
@@ -1880,6 +1927,624 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("decimal_mean", &decimal::mean, py::arg("col"), py::arg("target_scale") = -1);
     m.def("decimal_min", &decimal::min, py::arg("col"));
     m.def("decimal_max", &decimal::max, py::arg("col"));
+
+    // =========================================================================
+    // Module 1: Hardware-Accelerated NDArray (Phases 101–103)
+    // =========================================================================
+    auto parse_ndarray_dtype = [](const std::string& str) -> DataType {
+        if (str == "float64" || str == "f8" || str == "double") return DataType::Float64;
+        if (str == "float32" || str == "f4" || str == "float")  return DataType::Float32;
+        if (str == "float16" || str == "f2" || str == "half")   return DataType::Float16;
+        if (str == "int64"   || str == "i8" || str == "long")   return DataType::Int64;
+        if (str == "int32"   || str == "i4" || str == "int")    return DataType::Int32;
+        if (str == "int16"   || str == "i2" || str == "short")  return DataType::Int16;
+        if (str == "int8"    || str == "i1")                    return DataType::Int8;
+        if (str == "uint64"  || str == "u8")                    return DataType::UInt64;
+        if (str == "uint32"  || str == "u4")                    return DataType::UInt32;
+        if (str == "uint16"  || str == "u2")                    return DataType::UInt16;
+        if (str == "uint8"   || str == "u1")                    return DataType::UInt8;
+        if (str == "bool"    || str == "b1" || str == "?")      return DataType::Bool;
+        return DataType::Float64;
+    };
+
+    auto parse_ndarray_device = [](const std::string& str) -> DeviceType {
+        if (str == "metal" || str == "Metal") return DeviceType::Metal;
+        if (str == "cuda"  || str == "CUDA")  return DeviceType::CUDA;
+        return DeviceType::CPU;
+    };
+
+    py::class_<NDArray, std::shared_ptr<NDArray>>(m, "_NDArray", py::buffer_protocol())
+        .def_buffer([](NDArray& arr) -> py::buffer_info {
+            std::vector<ssize_t> py_shape(arr.shape().begin(), arr.shape().end());
+            std::vector<ssize_t> py_strides(arr.strides().begin(), arr.strides().end());
+            return py::buffer_info(
+                arr.raw_data(),
+                static_cast<ssize_t>(arr.itemsize()),
+                arr.format_descriptor(),
+                static_cast<ssize_t>(arr.ndim()),
+                py_shape,
+                py_strides
+            );
+        })
+        .def_property_readonly("shape", [](const NDArray& arr) {
+            return py::cast(arr.shape());
+        })
+        .def_property_readonly("strides", [](const NDArray& arr) {
+            return py::cast(arr.strides());
+        })
+        .def_property_readonly("ndim", &NDArray::ndim)
+        .def_property_readonly("size", &NDArray::size)
+        .def_property_readonly("itemsize", &NDArray::itemsize)
+        .def_property_readonly("nbytes", &NDArray::nbytes)
+        .def_property_readonly("offset_bytes", &NDArray::offset_bytes)
+        .def_property_readonly("dtype_name", [](const NDArray& arr) {
+            return data_type_name(arr.dtype());
+        })
+        .def_property_readonly("device_name", [](const NDArray& arr) {
+            return device_type_name(arr.device());
+        })
+        .def_property_readonly("is_c_contiguous", &NDArray::is_c_contiguous)
+        .def_property_readonly("is_f_contiguous", &NDArray::is_f_contiguous)
+        .def("is_aligned", &NDArray::is_aligned, py::arg("alignment") = 64)
+        .def_property_readonly("data_ptr", [](const NDArray& arr) {
+            return reinterpret_cast<uintptr_t>(arr.raw_data());
+        })
+        .def_property_readonly("format_descriptor", &NDArray::format_descriptor)
+        .def_property_readonly("typestr", &NDArray::typestr)
+        .def_property_readonly("has_base", [](const NDArray& arr) {
+            return arr.base() != nullptr;
+        })
+        .def_property_readonly("__array_interface__", [](const NDArray& arr) {
+            py::dict d;
+            py::tuple py_shape(arr.ndim());
+            py::tuple py_strides(arr.ndim());
+            for (size_t i = 0; i < arr.ndim(); ++i) {
+                py_shape[i] = py::cast(arr.shape()[i]);
+                py_strides[i] = py::cast(arr.strides()[i]);
+            }
+            d["shape"] = py_shape;
+            d["typestr"] = arr.typestr();
+            d["data"] = py::make_tuple(reinterpret_cast<uintptr_t>(arr.raw_data()), false);
+            d["strides"] = py_strides;
+            d["version"] = 3;
+            return d;
+        })
+        .def("__dlpack__", [](std::shared_ptr<NDArray> self, py::object stream, py::object max_version, py::object dl_device, py::object copy) {
+            (void)stream; (void)max_version; (void)dl_device;
+            if (!copy.is_none() && copy.cast<bool>()) {
+                self = self->ascontiguousarray();
+            }
+            DLManagedTensor* dlmt = dlpack::export_ndarray_to_dlpack(self);
+            PyObject* cap = PyCapsule_New(dlmt, "dltensor", [](PyObject* capsule) {
+                const char* name = PyCapsule_GetName(capsule);
+                if (name && std::string(name) == "used_dltensor") {
+                    return;
+                }
+                void* ptr = PyCapsule_GetPointer(capsule, "dltensor");
+                if (ptr) {
+                    DLManagedTensor* self_dlmt = static_cast<DLManagedTensor*>(ptr);
+                    if (self_dlmt->deleter) {
+                        self_dlmt->deleter(self_dlmt);
+                    }
+                } else {
+                    PyErr_Clear();
+                }
+            });
+            if (!cap) {
+                throw py::error_already_set();
+            }
+            return py::reinterpret_steal<py::object>(cap);
+        }, py::arg("stream") = py::none(), py::arg("max_version") = py::none(), py::arg("dl_device") = py::none(), py::arg("copy") = py::none())
+        .def("__dlpack_device__", [](const std::shared_ptr<NDArray>& self) {
+            auto dev = dlpack::get_dlpack_device(self);
+            return py::make_tuple(dev.first, dev.second);
+        })
+        .def_static("from_dlpack", [](py::object obj) -> std::shared_ptr<NDArray> {
+            py::object cap;
+            if (py::hasattr(obj, "__dlpack__")) {
+                cap = obj.attr("__dlpack__")();
+            } else {
+                cap = obj;
+            }
+            PyObject* cap_ptr = cap.ptr();
+            if (!PyCapsule_CheckExact(cap_ptr)) {
+                throw std::invalid_argument("Expected a PyCapsule or an object with __dlpack__()");
+            }
+            const char* name = PyCapsule_GetName(cap_ptr);
+            if (!name || std::string(name) != "dltensor") {
+                throw std::invalid_argument("Invalid capsule name for DLPack tensor");
+            }
+            void* ptr = PyCapsule_GetPointer(cap_ptr, "dltensor");
+            if (!ptr) {
+                throw std::invalid_argument("Null DLPack pointer in capsule");
+            }
+            DLManagedTensor* dlmt = static_cast<DLManagedTensor*>(ptr);
+            PyCapsule_SetName(cap_ptr, "used_dltensor");
+            return dlpack::import_ndarray_from_dlpack(dlmt);
+        }, py::arg("obj"))
+        .def("reshape", &NDArray::reshape, py::arg("new_shape"))
+        .def("transpose", &NDArray::transpose, py::arg("axes") = std::vector<int64_t>{})
+        .def("ascontiguousarray", &NDArray::ascontiguousarray)
+        .def("_slice", [](const NDArray& arr, py::object key) {
+            std::vector<Slice> slices;
+            std::vector<py::object> items;
+            if (py::isinstance<py::tuple>(key)) {
+                auto tup = key.cast<py::tuple>();
+                for (size_t i = 0; i < tup.size(); ++i) items.push_back(tup[i]);
+            } else {
+                items.push_back(key);
+            }
+            for (size_t dim = 0; dim < items.size(); ++dim) {
+                py::object item = items[dim];
+                int64_t dim_size = (dim < arr.ndim()) ? arr.shape()[dim] : 1;
+                if (py::isinstance<py::slice>(item)) {
+                    py::slice s = item.cast<py::slice>();
+                    Py_ssize_t start, stop, step, slicelength;
+                    if (PySlice_GetIndicesEx(s.ptr(), dim_size, &start, &stop, &step, &slicelength) < 0) {
+                        throw py::error_already_set();
+                    }
+                    Slice sl;
+                    sl.start = static_cast<int64_t>(start);
+                    sl.stop = static_cast<int64_t>(stop);
+                    sl.step = static_cast<int64_t>(step);
+                    sl.is_index = false;
+                    slices.push_back(sl);
+                } else if (py::isinstance<py::int_>(item)) {
+                    int64_t idx = item.cast<int64_t>();
+                    Slice sl;
+                    sl.start = idx;
+                    sl.is_index = true;
+                    slices.push_back(sl);
+                } else {
+                    throw std::invalid_argument("Unsupported index/slice type in NDArray slice");
+                }
+            }
+            return arr.slice(slices);
+        })
+        .def("to_device", [parse_ndarray_device](const NDArray& arr, const std::string& dev_str) {
+            return arr.to_device(parse_ndarray_device(dev_str));
+        }, py::arg("device"))
+        .def("astype", [parse_ndarray_dtype](const NDArray& arr, const std::string& dtype_str, bool copy, const std::string& casting) {
+            return arr.astype(parse_ndarray_dtype(dtype_str), copy, casting);
+        }, py::arg("dtype"), py::arg("copy") = true, py::arg("casting") = "unsafe")
+        .def("swapaxes", &NDArray::swapaxes, py::arg("axis1"), py::arg("axis2"))
+        .def("asfortranarray", &NDArray::asfortranarray)
+        .def("broadcast_to", &NDArray::broadcast_to, py::arg("target_shape"))
+        .def("add", &NDArray::add, py::arg("other"))
+        .def("subtract", &NDArray::subtract, py::arg("other"))
+        .def("multiply", &NDArray::multiply, py::arg("other"))
+        .def("divide", &NDArray::divide, py::arg("other"))
+        .def("floor_divide", &NDArray::floor_divide, py::arg("other"))
+        .def("remainder", &NDArray::remainder, py::arg("other"))
+        .def("power", &NDArray::power, py::arg("other"))
+        .def("negative", &NDArray::negative)
+        .def("abs", &NDArray::abs)
+        .def("add_scalar", &NDArray::add_scalar, py::arg("scalar"))
+        .def("subtract_scalar", &NDArray::subtract_scalar, py::arg("scalar"))
+        .def("rsubtract_scalar", &NDArray::rsubtract_scalar, py::arg("scalar"))
+        .def("multiply_scalar", &NDArray::multiply_scalar, py::arg("scalar"))
+        .def("divide_scalar", &NDArray::divide_scalar, py::arg("scalar"))
+        .def("rdivide_scalar", &NDArray::rdivide_scalar, py::arg("scalar"))
+        .def("power_scalar", &NDArray::power_scalar, py::arg("scalar"))
+        .def("rpower_scalar", &NDArray::rpower_scalar, py::arg("scalar"))
+        .def("__add__", [](const NDArray& a, const NDArray& b) { return a.add(b); })
+        .def("__add__", [](const NDArray& a, double s) { return a.add_scalar(s); })
+        .def("__radd__", [](const NDArray& a, double s) { return a.add_scalar(s); })
+        .def("__sub__", [](const NDArray& a, const NDArray& b) { return a.subtract(b); })
+        .def("__sub__", [](const NDArray& a, double s) { return a.subtract_scalar(s); })
+        .def("__rsub__", [](const NDArray& a, double s) { return a.rsubtract_scalar(s); })
+        .def("__mul__", [](const NDArray& a, const NDArray& b) { return a.multiply(b); })
+        .def("__mul__", [](const NDArray& a, double s) { return a.multiply_scalar(s); })
+        .def("__rmul__", [](const NDArray& a, double s) { return a.multiply_scalar(s); })
+        .def("__truediv__", [](const NDArray& a, const NDArray& b) { return a.divide(b); })
+        .def("__truediv__", [](const NDArray& a, double s) { return a.divide_scalar(s); })
+        .def("__rtruediv__", [](const NDArray& a, double s) { return a.rdivide_scalar(s); })
+        .def("__floordiv__", [](const NDArray& a, const NDArray& b) { return a.floor_divide(b); })
+        .def("__mod__", [](const NDArray& a, const NDArray& b) { return a.remainder(b); })
+        .def("__pow__", [](const NDArray& a, const NDArray& b) { return a.power(b); })
+        .def("__pow__", [](const NDArray& a, double s) { return a.power_scalar(s); })
+        .def("__rpow__", [](const NDArray& a, double s) { return a.rpower_scalar(s); })
+        .def("__neg__", [](const NDArray& a) { return a.negative(); })
+        .def("__abs__", [](const NDArray& a) { return a.abs(); })
+        // Phase 115: Transcendental Math
+        .def("sin", &NDArray::sin)
+        .def("cos", &NDArray::cos)
+        .def("tan", &NDArray::tan)
+        .def("arcsin", &NDArray::arcsin)
+        .def("arccos", &NDArray::arccos)
+        .def("arctan", &NDArray::arctan)
+        .def("exp", &NDArray::exp)
+        .def("log", &NDArray::log)
+        .def("log2", &NDArray::log2)
+        .def("log10", &NDArray::log10)
+        .def("sqrt", &NDArray::sqrt)
+        .def("sinh", &NDArray::sinh)
+        .def("cosh", &NDArray::cosh)
+        .def("tanh", &NDArray::tanh)
+        // Phase 116: Comparisons & Bitwise
+        .def("equal", &NDArray::equal, py::arg("other"))
+        .def("not_equal", &NDArray::not_equal, py::arg("other"))
+        .def("less", &NDArray::less, py::arg("other"))
+        .def("less_equal", &NDArray::less_equal, py::arg("other"))
+        .def("greater", &NDArray::greater, py::arg("other"))
+        .def("greater_equal", &NDArray::greater_equal, py::arg("other"))
+        .def("__eq__", [](const NDArray& a, const NDArray& b) { return a.equal(b); })
+        .def("__eq__", [](const NDArray& a, double s) { return a.equal_scalar(s); })
+        .def("__ne__", [](const NDArray& a, const NDArray& b) { return a.not_equal(b); })
+        .def("__ne__", [](const NDArray& a, double s) { return a.not_equal_scalar(s); })
+        .def("__lt__", [](const NDArray& a, const NDArray& b) { return a.less(b); })
+        .def("__lt__", [](const NDArray& a, double s) { return a.less_scalar(s); })
+        .def("__le__", [](const NDArray& a, const NDArray& b) { return a.less_equal(b); })
+        .def("__le__", [](const NDArray& a, double s) { return a.less_equal_scalar(s); })
+        .def("__gt__", [](const NDArray& a, const NDArray& b) { return a.greater(b); })
+        .def("__gt__", [](const NDArray& a, double s) { return a.greater_scalar(s); })
+        .def("__ge__", [](const NDArray& a, const NDArray& b) { return a.greater_equal(b); })
+        .def("__ge__", [](const NDArray& a, double s) { return a.greater_equal_scalar(s); })
+        .def("bitwise_and", &NDArray::bitwise_and, py::arg("other"))
+        .def("bitwise_or", &NDArray::bitwise_or, py::arg("other"))
+        .def("bitwise_xor", &NDArray::bitwise_xor, py::arg("other"))
+        .def("bitwise_not", &NDArray::bitwise_not)
+        .def("left_shift", &NDArray::left_shift, py::arg("other"))
+        .def("right_shift", &NDArray::right_shift, py::arg("other"))
+        .def("__and__", [](const NDArray& a, const NDArray& b) { return a.bitwise_and(b); })
+        .def("__or__", [](const NDArray& a, const NDArray& b) { return a.bitwise_or(b); })
+        .def("__xor__", [](const NDArray& a, const NDArray& b) { return a.bitwise_xor(b); })
+        .def("__invert__", [](const NDArray& a) { return a.bitwise_not(); })
+        .def("__lshift__", [](const NDArray& a, const NDArray& b) { return a.left_shift(b); })
+        .def("__rshift__", [](const NDArray& a, const NDArray& b) { return a.right_shift(b); })
+        // Phase 118: Rounding & Clipping
+        .def("floor", &NDArray::floor)
+        .def("ceil", &NDArray::ceil)
+        .def("trunc", &NDArray::trunc)
+        .def("round", &NDArray::round)
+        .def("clip", &NDArray::clip, py::arg("a_min"), py::arg("a_max"))
+        .def("copysign", &NDArray::copysign, py::arg("other"))
+        // Phase 119: In-Place Arithmetic
+        .def("shares_memory_with", &NDArray::shares_memory_with, py::arg("other"))
+        .def("add_inplace", &NDArray::add_inplace, py::arg("other"))
+        .def("subtract_inplace", &NDArray::subtract_inplace, py::arg("other"))
+        .def("multiply_inplace", &NDArray::multiply_inplace, py::arg("other"))
+        .def("divide_inplace", &NDArray::divide_inplace, py::arg("other"))
+        .def("__iadd__", [](NDArray& a, const NDArray& b) -> NDArray& { a.add_inplace(b); return a; })
+        .def("__isub__", [](NDArray& a, const NDArray& b) -> NDArray& { a.subtract_inplace(b); return a; })
+        .def("__imul__", [](NDArray& a, const NDArray& b) -> NDArray& { a.multiply_inplace(b); return a; })
+        .def("__itruediv__", [](NDArray& a, const NDArray& b) -> NDArray& { a.divide_inplace(b); return a; })
+        // Phase 120: Generalized Reductions
+        .def("sum", &NDArray::sum, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        .def("prod", &NDArray::prod, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        .def("min", &NDArray::min, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        .def("max", &NDArray::max, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        .def("mean", &NDArray::mean, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        .def("cumsum", &NDArray::cumsum, py::arg("axis") = -1)
+        // Phase 121–122: Matrix Multiplication & Contractions
+        .def("matmul", &NDArray::matmul, py::arg("other"))
+        .def("dot", &NDArray::dot, py::arg("other"))
+        .def("trace", &NDArray::trace, py::arg("offset") = 0, py::arg("axis1") = 0, py::arg("axis2") = 1)
+        .def("__matmul__", [](const NDArray& a, const NDArray& b) { return a.matmul(b); })
+        // Phase 131: Fancy Indexing & Take / Put
+        .def("take", &NDArray::take, py::arg("indices"), py::arg("axis") = -1)
+        .def("put", &NDArray::put, py::arg("indices"), py::arg("values"), py::arg("axis") = -1)
+        .def("fancy_index", &NDArray::fancy_index, py::arg("index_arrays"))
+        .def("fancy_assign", &NDArray::fancy_assign, py::arg("index_arrays"), py::arg("values"))
+        // Phase 132: Boolean Masking
+        .def("boolean_mask", &NDArray::boolean_mask, py::arg("mask"))
+        .def("boolean_assign", &NDArray::boolean_assign, py::arg("mask"), py::arg("values"))
+        .def("boolean_assign_scalar", &NDArray::boolean_assign_scalar, py::arg("mask"), py::arg("value"))
+        // Phase 133: Multi-Axis Reductions
+        .def("var", &NDArray::var, py::arg("axes") = std::vector<int64_t>{}, py::arg("ddof") = 0, py::arg("keepdims") = false)
+        .def("std", &NDArray::std_dev, py::arg("axes") = std::vector<int64_t>{}, py::arg("ddof") = 0, py::arg("keepdims") = false)
+        // Phase 134: Extremum & Search Kernels
+        .def("argmin", &NDArray::argmin, py::arg("axis") = -1, py::arg("keepdims") = false)
+        .def("argmax", &NDArray::argmax, py::arg("axis") = -1, py::arg("keepdims") = false)
+        .def("nanmin", &NDArray::nanmin, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        .def("nanmax", &NDArray::nanmax, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        .def("nanargmin", &NDArray::nanargmin, py::arg("axis") = -1, py::arg("keepdims") = false)
+        .def("nanargmax", &NDArray::nanargmax, py::arg("axis") = -1, py::arg("keepdims") = false)
+        // Phase 135: Sorting
+        .def("sort", &NDArray::sort, py::arg("axis") = -1, py::arg("kind") = "quicksort")
+        .def("argsort", &NDArray::argsort, py::arg("axis") = -1, py::arg("kind") = "quicksort")
+        // Phase 136: Quantiles
+        .def("quantile", &NDArray::quantile, py::arg("q"), py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        .def("percentile", &NDArray::percentile, py::arg("q"), py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        .def("median", &NDArray::median, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
+        // Phase 137: Cumulative
+        .def("cumprod", &NDArray::cumprod, py::arg("axis") = -1)
+        .def("cummin", &NDArray::cummin, py::arg("axis") = -1)
+        .def("cummax", &NDArray::cummax, py::arg("axis") = -1)
+        // Phase 138: Reshaping & Squeezing
+        .def("ravel", &NDArray::ravel)
+        .def("flatten", &NDArray::flatten)
+        .def("squeeze", &NDArray::squeeze, py::arg("axes") = std::vector<int64_t>{})
+        .def("expand_dims", &NDArray::expand_dims, py::arg("axes"))
+        // Phase 139: Splitting
+        .def("split_sections", py::overload_cast<int64_t, int64_t>(&NDArray::split, py::const_), py::arg("sections"), py::arg("axis") = 0)
+        .def("split_indices", py::overload_cast<const std::vector<int64_t>&, int64_t>(&NDArray::split, py::const_), py::arg("indices"), py::arg("axis") = 0)
+        // Phase 140: Unique
+        .def("unique", [](const NDArray& self, bool return_index, bool return_inverse, bool return_counts) {
+            auto [u, idx, inv, cnt] = self.unique(return_index, return_inverse, return_counts);
+            return py::make_tuple(u, idx, inv, cnt);
+        }, py::arg("return_index") = false, py::arg("return_inverse") = false, py::arg("return_counts") = false)
+        .def("__repr__", &NDArray::to_string, py::arg("max_elements") = 20);
+
+    m.def("ndarray_create", [parse_ndarray_dtype, parse_ndarray_device](
+            const std::vector<int64_t>& shape,
+            const std::string& dtype_str,
+            const std::string& device_str,
+            bool fortran_order) {
+        DataType dt = parse_ndarray_dtype(dtype_str);
+        DeviceType dev = parse_ndarray_device(device_str);
+        return NDArray::create(shape, dt, dev, fortran_order);
+    }, py::arg("shape"), py::arg("dtype") = "float64", py::arg("device") = "cpu", py::arg("fortran_order") = false);
+
+    m.def("ndarray_zeros", [parse_ndarray_dtype, parse_ndarray_device](
+            const std::vector<int64_t>& shape,
+            const std::string& dtype_str,
+            const std::string& device_str) {
+        DataType dt = parse_ndarray_dtype(dtype_str);
+        DeviceType dev = parse_ndarray_device(device_str);
+        return NDArray::zeros(shape, dt, dev);
+    }, py::arg("shape"), py::arg("dtype") = "float64", py::arg("device") = "cpu");
+
+    m.def("ndarray_ones", [parse_ndarray_dtype, parse_ndarray_device](
+            const std::vector<int64_t>& shape,
+            const std::string& dtype_str,
+            const std::string& device_str) {
+        DataType dt = parse_ndarray_dtype(dtype_str);
+        DeviceType dev = parse_ndarray_device(device_str);
+        return NDArray::ones(shape, dt, dev);
+    }, py::arg("shape"), py::arg("dtype") = "float64", py::arg("device") = "cpu");
+
+    m.def("ndarray_from_buffer", [parse_ndarray_dtype, parse_ndarray_device](
+            py::buffer b,
+            const std::string& dtype_str,
+            const std::string& device_str,
+            bool copy) -> std::shared_ptr<NDArray> {
+        py::buffer_info info = b.request();
+        std::vector<int64_t> shape;
+        std::vector<int64_t> strides;
+        for (ssize_t s : info.shape) shape.push_back(static_cast<int64_t>(s));
+        for (ssize_t s : info.strides) strides.push_back(static_cast<int64_t>(s));
+
+        DataType dt;
+        if (!dtype_str.empty()) {
+            dt = parse_ndarray_dtype(dtype_str);
+        } else {
+            if (info.format == "d") dt = DataType::Float64;
+            else if (info.format == "f") dt = DataType::Float32;
+            else if (info.format == "e") dt = DataType::Float16;
+            else if (info.format == "q" || info.format == "l") dt = DataType::Int64;
+            else if (info.format == "i") dt = DataType::Int32;
+            else if (info.format == "h") dt = DataType::Int16;
+            else if (info.format == "b") dt = DataType::Int8;
+            else if (info.format == "Q") dt = DataType::UInt64;
+            else if (info.format == "I") dt = DataType::UInt32;
+            else if (info.format == "H") dt = DataType::UInt16;
+            else if (info.format == "B") dt = DataType::UInt8;
+            else if (info.format == "?") dt = DataType::Bool;
+            else dt = DataType::Float64;
+        }
+
+        DeviceType dev = parse_ndarray_device(device_str);
+        size_t total_bytes = static_cast<size_t>(info.itemsize);
+        for (auto d : shape) total_bytes *= static_cast<size_t>(d);
+
+        if (copy) {
+            auto arr = NDArray::create(shape, dt, dev, false);
+            if (arr->raw_data() && info.ptr) {
+                std::memcpy(arr->raw_data(), info.ptr, std::min(arr->nbytes(), total_bytes));
+            }
+            return arr;
+        } else {
+            py::object py_obj = py::reinterpret_borrow<py::object>(b);
+            Py_INCREF(py_obj.ptr());
+            auto deleter = [py_ptr = py_obj.ptr()]() {
+                py::gil_scoped_acquire gil;
+                Py_DECREF(py_ptr);
+            };
+            auto buf = Buffer::from_unowned(info.ptr, total_bytes, dev, deleter);
+            return NDArray::from_buffer(buf, shape, strides, 0, dt, nullptr);
+        }
+    }, py::arg("buffer"), py::arg("dtype") = "", py::arg("device") = "cpu", py::arg("copy") = false);
+
+    m.def("promote_types", [parse_ndarray_dtype](const std::string& t1, const std::string& t2) {
+        return data_type_name(NDArray::promote_types(parse_ndarray_dtype(t1), parse_ndarray_dtype(t2)));
+    }, py::arg("type1"), py::arg("type2"));
+
+    m.def("can_cast", [parse_ndarray_dtype](const std::string& from_t, const std::string& to_t, const std::string& casting) {
+        return NDArray::can_cast(parse_ndarray_dtype(from_t), parse_ndarray_dtype(to_t), casting);
+    }, py::arg("from_type"), py::arg("to_type"), py::arg("casting") = "safe");
+
+    m.def("save_npy", [](const std::string& filepath, const NDArray& arr) {
+        NDArray::save_npy(filepath, arr);
+    }, py::arg("filepath"), py::arg("arr"));
+
+    m.def("load_npy", [](const std::string& filepath, bool use_mmap) {
+        return NDArray::load_npy(filepath, use_mmap);
+    }, py::arg("filepath"), py::arg("use_mmap") = true);
+
+    m.def("ndarray_from_column", [](const Column& col) {
+        return NDArray::from_column(col.buffer(), col.size(), col.type(), col.device());
+    }, py::arg("col"));
+
+    m.def("export_column_to_dlpack", [](const Column& col) {
+        auto arr = NDArray::from_column(col.buffer(), col.size(), col.type(), col.device());
+        DLManagedTensor* dlmt = dlpack::export_ndarray_to_dlpack(arr);
+        PyObject* cap = PyCapsule_New(dlmt, "dltensor", [](PyObject* capsule) {
+            const char* name = PyCapsule_GetName(capsule);
+            if (name && std::string(name) == "used_dltensor") {
+                return;
+            }
+            void* ptr = PyCapsule_GetPointer(capsule, "dltensor");
+            if (ptr) {
+                DLManagedTensor* self_dlmt = static_cast<DLManagedTensor*>(ptr);
+                if (self_dlmt->deleter) {
+                    self_dlmt->deleter(self_dlmt);
+                }
+            } else {
+                PyErr_Clear();
+            }
+        });
+        if (!cap) throw py::error_already_set();
+        return py::reinterpret_steal<py::object>(cap);
+    }, py::arg("col"));
+
+    m.def("broadcast_shapes", [](const std::vector<int64_t>& s1, const std::vector<int64_t>& s2) {
+        return NDArray::broadcast_shapes(s1, s2);
+    }, py::arg("shape1"), py::arg("shape2"));
+
+    m.def("broadcast_arrays", [](const NDArray& a, const NDArray& b) {
+        auto [a_bc, b_bc] = NDArray::broadcast_arrays(a, b);
+        return py::make_tuple(a_bc, b_bc);
+    }, py::arg("a"), py::arg("b"));
+
+    m.def("ndarray_where", &NDArray::where, py::arg("condition"), py::arg("x"), py::arg("y"));
+    m.def("ndarray_outer", &NDArray::outer, py::arg("a"), py::arg("b"));
+
+    // Module 3: Linear Algebra & Matrix Acceleration (Phases 121–130)
+    m.def("linalg_matmul", &linalg::matmul, py::arg("a"), py::arg("b"));
+    m.def("linalg_dot", &linalg::dot, py::arg("a"), py::arg("b"));
+    m.def("linalg_bmm", &linalg::bmm, py::arg("a"), py::arg("b"));
+    m.def("linalg_cholesky", &linalg::cholesky, py::arg("a"), py::arg("upper") = false);
+    m.def("linalg_lu", &linalg::lu, py::arg("a"));
+    m.def("linalg_svd", &linalg::svd, py::arg("a"), py::arg("full_matrices") = true, py::arg("compute_uv") = true);
+    m.def("linalg_qr", &linalg::qr, py::arg("a"), py::arg("mode") = "reduced");
+    m.def("linalg_eigh", &linalg::eigh, py::arg("a"), py::arg("uplo") = "L");
+    m.def("linalg_eig", &linalg::eig, py::arg("a"));
+    m.def("linalg_inv", &linalg::inv, py::arg("a"));
+    m.def("linalg_pinv", &linalg::pinv, py::arg("a"), py::arg("rcond") = 1e-15);
+    m.def("linalg_det", &linalg::det, py::arg("a"));
+    m.def("linalg_matrix_rank", &linalg::matrix_rank, py::arg("a"), py::arg("tol") = -1.0);
+    m.def("linalg_cond", &linalg::cond, py::arg("a"), py::arg("p") = "2");
+    m.def("linalg_solve", &linalg::solve, py::arg("a"), py::arg("b"));
+    m.def("linalg_lstsq", &linalg::lstsq, py::arg("a"), py::arg("b"), py::arg("rcond") = -1.0);
+    m.def("linalg_norm", &linalg::norm, py::arg("a"), py::arg("ord") = "fro", py::arg("axis") = std::vector<int64_t>{}, py::arg("keepdims") = false);
+    m.def("linalg_einsum", &linalg::einsum, py::arg("subscripts"), py::arg("operands"));
+
+    // Module 4: Structural Array Functions (Phases 131–140)
+    m.def("ndarray_concatenate", &NDArray::concatenate, py::arg("arrays"), py::arg("axis") = 0);
+    m.def("ndarray_stack", &NDArray::stack, py::arg("arrays"), py::arg("axis") = 0);
+    m.def("ndarray_vstack", &NDArray::vstack, py::arg("arrays"));
+    m.def("ndarray_hstack", &NDArray::hstack, py::arg("arrays"));
+    m.def("ndarray_dstack", &NDArray::dstack, py::arg("arrays"));
+    m.def("ndarray_intersect1d", &NDArray::intersect1d, py::arg("ar1"), py::arg("ar2"), py::arg("assume_unique") = false);
+    m.def("ndarray_isin", &NDArray::isin, py::arg("element"), py::arg("test_elements"));
+    m.def("ndarray_setdiff1d", &NDArray::setdiff1d, py::arg("ar1"), py::arg("ar2"), py::arg("assume_unique") = false);
+    m.def("ndarray_union1d", &NDArray::union1d, py::arg("ar1"), py::arg("ar2"));
+
+    // Module 5: Random, FFT & Signal Processing (Phases 141–150)
+    m.def("random_seed", &random::seed, py::arg("seed"));
+    m.def("random_uniform", [parse_ndarray_dtype](double low, double high, const std::vector<int64_t>& size, const std::string& dtype_str) {
+        return random::uniform(low, high, size, parse_ndarray_dtype(dtype_str));
+    }, py::arg("low") = 0.0, py::arg("high") = 1.0, py::arg("size") = std::vector<int64_t>{}, py::arg("dtype") = "float64");
+    m.def("random_random", &random::random, py::arg("size") = std::vector<int64_t>{});
+    m.def("random_randn", &random::randn, py::arg("size") = std::vector<int64_t>{});
+    m.def("random_normal", &random::normal, py::arg("loc") = 0.0, py::arg("scale") = 1.0, py::arg("size") = std::vector<int64_t>{});
+    m.def("random_randint", [parse_ndarray_dtype](int64_t low, int64_t high, const std::vector<int64_t>& size, const std::string& dtype_str) {
+        return random::randint(low, high, size, parse_ndarray_dtype(dtype_str));
+    }, py::arg("low"), py::arg("high"), py::arg("size") = std::vector<int64_t>{}, py::arg("dtype") = "int64");
+    m.def("random_poisson", &random::poisson, py::arg("lam") = 1.0, py::arg("size") = std::vector<int64_t>{});
+    m.def("random_binomial", &random::binomial, py::arg("n"), py::arg("p"), py::arg("size") = std::vector<int64_t>{});
+    m.def("random_exponential", &random::exponential, py::arg("scale") = 1.0, py::arg("size") = std::vector<int64_t>{});
+    m.def("random_gamma", &random::gamma, py::arg("shape"), py::arg("scale") = 1.0, py::arg("size") = std::vector<int64_t>{});
+    m.def("random_geometric", &random::geometric, py::arg("p"), py::arg("size") = std::vector<int64_t>{});
+    m.def("random_permutation_n", py::overload_cast<int64_t>(&random::permutation), py::arg("n"));
+    m.def("random_permutation_arr", py::overload_cast<const NDArray&>(&random::permutation), py::arg("x"));
+    m.def("random_shuffle", &random::shuffle, py::arg("x"));
+    m.def("random_choice", &random::choice, py::arg("a"), py::arg("size"), py::arg("replace") = true, py::arg("p") = nullptr);
+
+    // FFT
+    m.def("fft_fft", &fft::fft, py::arg("a"), py::arg("n") = -1, py::arg("axis") = -1);
+    m.def("fft_ifft", &fft::ifft, py::arg("a"), py::arg("n") = -1, py::arg("axis") = -1);
+    m.def("fft_rfft", &fft::rfft, py::arg("a"), py::arg("n") = -1, py::arg("axis") = -1);
+    m.def("fft_irfft", &fft::irfft, py::arg("a"), py::arg("n") = -1, py::arg("axis") = -1);
+    m.def("fft_fft2", &fft::fft2, py::arg("a"));
+    m.def("fft_ifft2", &fft::ifft2, py::arg("a"));
+    m.def("fft_fftshift", &fft::fftshift, py::arg("x"), py::arg("axes") = std::vector<int64_t>{});
+    m.def("fft_ifftshift", &fft::ifftshift, py::arg("x"), py::arg("axes") = std::vector<int64_t>{});
+
+    // Numerical, Signal & Stencils
+    m.def("signal_convolve", &convolve, py::arg("a"), py::arg("v"), py::arg("mode") = "full");
+    m.def("signal_correlate", &correlate, py::arg("a"), py::arg("v"), py::arg("mode") = "valid");
+    m.def("polyval", &polyval, py::arg("p"), py::arg("x"));
+    m.def("polyfit", &polyfit, py::arg("x"), py::arg("y"), py::arg("deg"));
+    m.def("roots", &roots, py::arg("p"));
+    m.def("diff", &diff, py::arg("a"), py::arg("n") = 1, py::arg("axis") = -1);
+    m.def("ediff1d", &ediff1d, py::arg("ary"));
+    m.def("gradient", &gradient, py::arg("f"));
+    m.def("interp", &interp, py::arg("x"), py::arg("xp"), py::arg("fp"), py::arg("left") = 0.0, py::arg("right") = 0.0);
+
+    // Module 6 & 7 & 8 & 9: GPU Hardware Rasterization & Matplotlib Drop-In Pipeline (openkl.plot)
+    py::class_<plot::Framebuffer>(m, "Framebuffer")
+        .def_property_readonly("width", &plot::Framebuffer::width)
+        .def_property_readonly("height", &plot::Framebuffer::height)
+        .def_property_readonly("size_bytes", &plot::Framebuffer::size_bytes)
+        .def("to_ndarray", &plot::Framebuffer::to_ndarray)
+        .def("encode_png", [](const plot::Framebuffer& fb) {
+            auto b = fb.encode_png();
+            return py::bytes(reinterpret_cast<const char*>(b.data()), b.size());
+        })
+        .def("encode_bmp", [](const plot::Framebuffer& fb) {
+            auto b = fb.encode_bmp();
+            return py::bytes(reinterpret_cast<const char*>(b.data()), b.size());
+        })
+        .def("encode_ppm", [](const plot::Framebuffer& fb) {
+            auto b = fb.encode_ppm();
+            return py::bytes(reinterpret_cast<const char*>(b.data()), b.size());
+        })
+        .def("save_png", &plot::Framebuffer::save_png, py::arg("filepath"))
+        .def("save_bmp", &plot::Framebuffer::save_bmp, py::arg("filepath"))
+        .def("save_ppm", &plot::Framebuffer::save_ppm, py::arg("filepath"));
+
+    py::class_<plot::Figure>(m, "Figure")
+        .def(py::init<int, int, double>(), py::arg("width") = 800, py::arg("height") = 600, py::arg("dpi") = 100.0)
+        .def_property_readonly("framebuffer", &plot::Figure::framebuffer, py::return_value_policy::reference)
+        .def_property_readonly("width", &plot::Figure::width)
+        .def_property_readonly("height", &plot::Figure::height)
+        .def_property_readonly("dpi", &plot::Figure::dpi)
+        .def("plot", &plot::Figure::plot, py::arg("x"), py::arg("y"), py::arg("label") = "", py::arg("color") = "blue", py::arg("line_width") = 1.5)
+        .def("scatter", &plot::Figure::scatter, py::arg("x"), py::arg("y"), py::arg("s") = 4.0, py::arg("color") = "red", py::arg("alpha") = 1.0, py::arg("label") = "")
+        .def("bar", [](plot::Figure& fig, const NDArray& x, const NDArray& height, double width, py::object bottom, const std::string& color, const std::string& label) {
+            const NDArray* b_ptr = bottom.is_none() ? nullptr : &bottom.cast<const NDArray&>();
+            fig.bar(x, height, width, b_ptr, color, label);
+        }, py::arg("x"), py::arg("height"), py::arg("width") = 0.8, py::arg("bottom") = py::none(), py::arg("color") = "blue", py::arg("label") = "")
+        .def("barh", [](plot::Figure& fig, const NDArray& y, const NDArray& width, double height, py::object left, const std::string& color, const std::string& label) {
+            const NDArray* l_ptr = left.is_none() ? nullptr : &left.cast<const NDArray&>();
+            fig.barh(y, width, height, l_ptr, color, label);
+        }, py::arg("y"), py::arg("width"), py::arg("height") = 0.8, py::arg("left") = py::none(), py::arg("color") = "blue", py::arg("label") = "")
+        .def("hist", &plot::Figure::hist, py::arg("x"), py::arg("bins") = 10, py::arg("density") = false, py::arg("cumulative") = false, py::arg("color") = "blue", py::arg("label") = "")
+        .def("hist2d", &plot::Figure::hist2d, py::arg("x"), py::arg("y"), py::arg("bins_x") = 50, py::arg("bins_y") = 50, py::arg("cmap") = "viridis")
+        .def("candlestick", &plot::Figure::candlestick, py::arg("x"), py::arg("open"), py::arg("high"), py::arg("low"), py::arg("close"), py::arg("width") = 0.6)
+        .def("waveform", &plot::Figure::waveform, py::arg("y"), py::arg("color") = "blue")
+        .def("fill_between", &plot::Figure::fill_between, py::arg("x"), py::arg("y1"), py::arg("y2"), py::arg("color") = "blue", py::arg("alpha") = 0.3, py::arg("label") = "")
+        .def("axvline", &plot::Figure::axvline, py::arg("x"), py::arg("color") = "gray", py::arg("width") = 1.0)
+        .def("axhline", &plot::Figure::axhline, py::arg("y"), py::arg("color") = "gray", py::arg("width") = 1.0)
+        .def("axvspan", &plot::Figure::axvspan, py::arg("xmin"), py::arg("xmax"), py::arg("color") = "blue", py::arg("alpha") = 0.2)
+        .def("axhspan", &plot::Figure::axhspan, py::arg("ymin"), py::arg("ymax"), py::arg("color") = "blue", py::arg("alpha") = 0.2)
+        .def("text", &plot::Figure::text, py::arg("x"), py::arg("y"), py::arg("s"), py::arg("color") = "black", py::arg("size") = 12)
+        .def("imshow", &plot::Figure::imshow, py::arg("img"), py::arg("cmap") = "viridis", py::arg("vmin") = 0.0, py::arg("vmax") = 0.0)
+        .def("set_title", &plot::Figure::set_title, py::arg("title"))
+        .def("set_xlabel", &plot::Figure::set_xlabel, py::arg("label"))
+        .def("set_ylabel", &plot::Figure::set_ylabel, py::arg("label"))
+        .def("set_xlim", &plot::Figure::set_xlim, py::arg("min_val"), py::arg("max_val"))
+        .def("set_ylim", &plot::Figure::set_ylim, py::arg("min_val"), py::arg("max_val"))
+        .def("grid", &plot::Figure::grid, py::arg("enable") = true)
+        .def("legend", &plot::Figure::legend, py::arg("loc") = "best")
+        .def("render", &plot::Figure::render)
+        .def("to_numpy", &plot::Figure::to_numpy)
+        .def("to_png_bytes", [](plot::Figure& fig) {
+            auto b = fig.to_png_bytes();
+            return py::bytes(reinterpret_cast<const char*>(b.data()), b.size());
+        })
+        .def("to_svg", &plot::Figure::to_svg)
+        .def("scatter3d", &plot::Figure::scatter3d, py::arg("x"), py::arg("y"), py::arg("z"), py::arg("s") = 4.0, py::arg("color") = "blue", py::arg("elev") = 30.0, py::arg("azim") = -60.0)
+        .def("surface3d", &plot::Figure::surface3d, py::arg("X"), py::arg("Y"), py::arg("Z"), py::arg("cmap") = "viridis", py::arg("elev") = 30.0, py::arg("azim") = -60.0)
+        .def("hit_test", &plot::Figure::hit_test, py::arg("screen_x"), py::arg("screen_y"), py::arg("max_dist") = 10.0)
+        .def("select_rect", &plot::Figure::select_rect, py::arg("x0"), py::arg("y0"), py::arg("x1"), py::arg("y1"))
+        .def("savefig", &plot::Figure::savefig, py::arg("filepath"))
+        .def("save_svg", &plot::Figure::save_svg, py::arg("filepath"))
+        .def("save_pdf", &plot::Figure::save_pdf, py::arg("filepath"))
+        .def("save_eps", &plot::Figure::save_eps, py::arg("filepath"))
+        .def("save_html", &plot::Figure::save_html, py::arg("filepath"));
 }
 
 

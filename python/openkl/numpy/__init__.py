@@ -1,0 +1,757 @@
+"""
+openkl.numpy: Hardware-Accelerated Array Computing Engine.
+Written 100% from scratch in C++20 with 64-byte aligned SIMD memory,
+Metal/CUDA acceleration, and zero dependency on NumPy runtime.
+"""
+
+from typing import Any, Union, Tuple, List, Optional
+from ..ndarray import NDArray
+
+ndarray = NDArray
+
+# Standard data types
+float64 = "float64"
+float32 = "float32"
+float16 = "float16"
+int64 = "int64"
+int32 = "int32"
+int16 = "int16"
+int8 = "int8"
+uint64 = "uint64"
+uint32 = "uint32"
+uint16 = "uint16"
+uint8 = "uint8"
+bool_ = "bool"
+
+import array as _py_array
+
+def _shape_and_flatten(obj: Any) -> Tuple[Tuple[int, ...], List[Any]]:
+    if not isinstance(obj, (list, tuple, range)):
+        return (), [obj]
+    if len(obj) == 0:
+        return (0,), []
+    shape = [len(obj)]
+    first_sub = obj[0]
+    if isinstance(first_sub, (list, tuple, range)):
+        sub_shape, _ = _shape_and_flatten(first_sub)
+        shape.extend(sub_shape)
+    flat: List[Any] = []
+    def _flat_rec(o: Any) -> None:
+        for item in o:
+            if isinstance(item, (list, tuple, range)):
+                _flat_rec(item)
+            else:
+                flat.append(item)
+    _flat_rec(obj)
+    return tuple(shape), flat
+
+def array(object: Any, 
+          dtype: Optional[str] = None, 
+          copy: bool = True, 
+          device: str = "cpu", 
+          order: str = "C") -> NDArray:
+    """
+    Create an OpenKL NDArray from any sequence, buffer, or array.
+    100% standalone implementation with zero runtime dependency on NumPy.
+    """
+    if isinstance(object, NDArray):
+        if copy:
+            return NDArray.from_buffer(object._handle, dtype=dtype or object.dtype, device=device, copy=True)
+        return object
+
+    if hasattr(object, "_col"):
+        arr = NDArray.from_column(object._col)
+        if dtype and arr.dtype != dtype:
+            arr = arr.astype(dtype)
+        return arr
+
+    if hasattr(object, "__array_interface__") or isinstance(object, (bytes, bytearray, memoryview)):
+        return NDArray.from_buffer(object, dtype=dtype or "", device=device, copy=copy)
+
+    if hasattr(object, "__dlpack__"):
+        arr = NDArray.from_dlpack(object)
+        if dtype and arr.dtype != dtype:
+            arr = arr.astype(dtype)
+        if copy:
+            arr = arr.copy()
+        if device and device.lower() != "cpu":
+            arr = arr.to_device(device)
+        return arr
+
+    shape, flat = _shape_and_flatten(object)
+    if len(flat) == 0:
+        return empty(shape, dtype=dtype or "float64", device=device, order=order)
+
+    if dtype is None:
+        if all(isinstance(x, bool) for x in flat):
+            target_dt = "bool"
+        elif all(isinstance(x, int) and not isinstance(x, bool) for x in flat):
+            target_dt = "int64"
+        elif any(isinstance(x, float) for x in flat):
+            target_dt = "float64"
+        else:
+            target_dt = "float64"
+    else:
+        target_dt = str(dtype).lower()
+
+    if target_dt == "float64":
+        buf = _py_array.array('d', [float(x) for x in flat])
+    elif target_dt in ("float16", "f2", "half"):
+        import struct as _py_struct
+        raw_bytes = _py_struct.pack(f"{len(flat)}e", *[float(x) for x in flat])
+        buf = memoryview(raw_bytes).cast("e")
+        target_dt = "float16"
+    elif target_dt == "float32":
+        buf = _py_array.array('f', [float(x) for x in flat])
+    elif target_dt == "int64":
+        buf = _py_array.array('q', [int(x) for x in flat])
+    elif target_dt == "int32":
+        buf = _py_array.array('i', [int(x) for x in flat])
+    elif target_dt == "int16":
+        buf = _py_array.array('h', [int(x) for x in flat])
+    elif target_dt == "int8":
+        buf = _py_array.array('b', [int(x) for x in flat])
+    elif target_dt == "uint64":
+        buf = _py_array.array('Q', [int(x) for x in flat])
+    elif target_dt == "uint32":
+        buf = _py_array.array('I', [int(x) for x in flat])
+    elif target_dt == "uint16":
+        buf = _py_array.array('H', [int(x) for x in flat])
+    elif target_dt == "uint8":
+        buf = _py_array.array('B', [int(x) for x in flat])
+    elif target_dt in ("bool", "bool_"):
+        buf = _py_array.array('B', [1 if x else 0 for x in flat])
+        target_dt = "bool"
+    else:
+        buf = _py_array.array('d', [float(x) for x in flat])
+
+    arr = NDArray.from_buffer(buf, dtype=target_dt, device=device, copy=True)
+    if len(shape) > 1 or shape == ():
+        arr = arr.reshape(shape)
+    if order == "F":
+        arr = arr.asfortranarray()
+    return arr
+
+def zeros(shape: Union[int, Tuple[int, ...], List[int]], 
+          dtype: str = "float64", 
+          device: str = "cpu") -> NDArray:
+    return NDArray.zeros(shape, dtype=dtype, device=device)
+
+def ones(shape: Union[int, Tuple[int, ...], List[int]], 
+         dtype: str = "float64", 
+         device: str = "cpu") -> NDArray:
+    return NDArray.ones(shape, dtype=dtype, device=device)
+
+def empty(shape: Union[int, Tuple[int, ...], List[int]], 
+          dtype: str = "float64", 
+          device: str = "cpu", 
+          order: str = "C") -> NDArray:
+    return NDArray.create(shape, dtype=dtype, device=device, fortran_order=(order == "F"))
+
+def arange(*args: Any, dtype: Optional[str] = None) -> NDArray:
+    import math
+    if len(args) == 1:
+        st, sp, sk = 0.0, float(args[0]), 1.0
+    elif len(args) == 2:
+        st, sp, sk = float(args[0]), float(args[1]), 1.0
+    elif len(args) == 3:
+        st, sp, sk = float(args[0]), float(args[1]), float(args[2])
+    else:
+        raise ValueError("arange: invalid number of arguments")
+    n_count = int(math.ceil((sp - st) / sk))
+    n = n_count if n_count > 0 else 0
+    vals = [st + i * sk for i in range(n)]
+    dt = dtype or ("int64" if all(float(x).is_integer() for x in [st, sk]) else "float64")
+    return array(vals, dtype=dt)
+
+def linspace(start: float, stop: float, num: int = 50, endpoint: bool = True, dtype: Optional[str] = None) -> NDArray:
+    if num <= 0:
+        return empty(0, dtype=dtype or "float64")
+    if num == 1:
+        return array([float(start)], dtype=dtype or "float64")
+    step = (float(stop) - float(start)) / (num - 1 if endpoint else num)
+    vals = [float(start) + i * step for i in range(num)]
+    return array(vals, dtype=dtype or "float64")
+
+def asarray(a: Any, dtype: Optional[str] = None, device: str = "cpu") -> NDArray:
+    if isinstance(a, NDArray) and (dtype is None or a.dtype == dtype):
+        return a
+    return array(a, dtype=dtype, copy=False, device=device)
+
+def ascontiguousarray(a: Any) -> NDArray:
+    if isinstance(a, NDArray):
+        return a.ascontiguousarray()
+    return asarray(a).ascontiguousarray()
+
+def asfortranarray(a: Any) -> NDArray:
+    """
+    Phase 107: Return an array (dimension >= 1) laid out in Fortran order in memory.
+    """
+    if isinstance(a, NDArray):
+        return a.asfortranarray()
+    return asarray(a).asfortranarray()
+
+def from_dlpack(x: Any) -> NDArray:
+    """
+    Zero-copy ingestion of an array conforming to the Python DLPack data interchange standard
+    (PyTorch, JAX, CuPy, NumPy 2.x, Polars, etc.).
+    """
+    return NDArray.from_dlpack(x)
+
+def from_torch(tensor: Any) -> NDArray:
+    """Zero-copy import from PyTorch tensor via DLPack."""
+    return NDArray.from_torch(tensor)
+
+def from_jax(arr: Any) -> NDArray:
+    """Zero-copy import from JAX array via DLPack."""
+    return NDArray.from_jax(arr)
+
+def swapaxes(a: Any, axis1: int, axis2: int) -> NDArray:
+    """
+    Phase 107: Interchange two axes of an array.
+    """
+    if isinstance(a, NDArray):
+        return a.swapaxes(axis1, axis2)
+    return asarray(a).swapaxes(axis1, axis2)
+
+def save(file: str, arr: Any) -> None:
+    """
+    Phase 108: Save an array to a binary file in NumPy .npy format.
+    """
+    from .. import _openkl
+    if not isinstance(arr, NDArray):
+        arr = asarray(arr)
+    _openkl.save_npy(str(file), arr._handle)
+
+def load(file: str, mmap_mode: Optional[str] = None) -> NDArray:
+    """
+    Phase 108: Load an array from a .npy file.
+    When mmap_mode is given ('r', 'r+', etc.), memory-maps the file with zero-copy.
+    """
+    from .. import _openkl
+    use_mmap = (mmap_mode is not None)
+    handle = _openkl.load_npy(str(file), use_mmap)
+    return NDArray(handle)
+
+def reshape(a: Any, newshape: Any) -> NDArray:
+    if isinstance(a, NDArray):
+        return a.reshape(newshape)
+    return asarray(a).reshape(newshape)
+
+def broadcast_to(array: Any, shape: Any) -> NDArray:
+    """
+    Phase 111: Broadcast an array to a new shape.
+    """
+    if not isinstance(array, NDArray):
+        array = asarray(array)
+    return array.broadcast_to(shape)
+
+def broadcast_arrays(*args: Any) -> Tuple[NDArray, ...]:
+    """
+    Phase 111: Broadcast any number of arrays against one another.
+    """
+    from .. import _openkl
+    arrs = [asarray(a) for a in args]
+    if len(arrs) == 0:
+        return ()
+    if len(arrs) == 1:
+        return (arrs[0],)
+    
+    # Compute combined common shape
+    curr_shape = list(arrs[0].shape)
+    for a in arrs[1:]:
+        curr_shape = _openkl.broadcast_shapes(curr_shape, list(a.shape))
+    return tuple(a.broadcast_to(curr_shape) for a in arrs)
+
+# Phase 112–114: Universal Arithmetic Functions
+def add(x1: Any, x2: Any) -> NDArray:
+    a = asarray(x1) if not isinstance(x1, NDArray) else x1
+    return a + x2
+
+def subtract(x1: Any, x2: Any) -> NDArray:
+    a = asarray(x1) if not isinstance(x1, NDArray) else x1
+    return a - x2
+
+def multiply(x1: Any, x2: Any) -> NDArray:
+    a = asarray(x1) if not isinstance(x1, NDArray) else x1
+    return a * x2
+
+def divide(x1: Any, x2: Any) -> NDArray:
+    a = asarray(x1) if not isinstance(x1, NDArray) else x1
+    return a / x2
+
+def true_divide(x1: Any, x2: Any) -> NDArray:
+    return divide(x1, x2)
+
+def floor_divide(x1: Any, x2: Any) -> NDArray:
+    a = asarray(x1) if not isinstance(x1, NDArray) else x1
+    return a // x2
+
+def remainder(x1: Any, x2: Any) -> NDArray:
+    a = asarray(x1) if not isinstance(x1, NDArray) else x1
+    return a % x2
+
+def mod(x1: Any, x2: Any) -> NDArray:
+    return remainder(x1, x2)
+
+def power(x1: Any, x2: Any) -> NDArray:
+    a = asarray(x1) if not isinstance(x1, NDArray) else x1
+    return a ** x2
+
+def negative(x: Any) -> NDArray:
+    a = asarray(x) if not isinstance(x, NDArray) else x
+    return -a
+
+def absolute(x: Any) -> NDArray:
+    a = asarray(x) if not isinstance(x, NDArray) else x
+    return abs(a)
+
+def transpose(a: Any, axes: Optional[List[int]] = None) -> NDArray:
+    if isinstance(a, NDArray):
+        return a.transpose(axes or [])
+    return asarray(a).transpose(axes or [])
+
+def promote_types(type1: str, type2: str) -> str:
+    """
+    Phase 106: Returns the data type with the smallest size and smallest scalar kind
+    to which both type1 and type2 can safely be cast.
+    """
+    from .. import _openkl
+    return _openkl.promote_types(str(type1).lower(), str(type2).lower())
+
+def can_cast(from_: str, to: str, casting: str = "safe") -> bool:
+    """
+    Phase 106: Returns True if cast between data types can occur according to the casting rule.
+    """
+    from .. import _openkl
+    return _openkl.can_cast(str(from_).lower(), str(to).lower(), str(casting).lower())
+
+# Phase 115: Transcendental Math Functions
+def sin(x: Any) -> NDArray: return asarray(x).sin()
+def cos(x: Any) -> NDArray: return asarray(x).cos()
+def tan(x: Any) -> NDArray: return asarray(x).tan()
+def arcsin(x: Any) -> NDArray: return asarray(x).arcsin()
+def arccos(x: Any) -> NDArray: return asarray(x).arccos()
+def arctan(x: Any) -> NDArray: return asarray(x).arctan()
+def exp(x: Any) -> NDArray: return asarray(x).exp()
+def log(x: Any) -> NDArray: return asarray(x).log()
+def log2(x: Any) -> NDArray: return asarray(x).log2()
+def log10(x: Any) -> NDArray: return asarray(x).log10()
+def sqrt(x: Any) -> NDArray: return asarray(x).sqrt()
+def sinh(x: Any) -> NDArray: return asarray(x).sinh()
+def cosh(x: Any) -> NDArray: return asarray(x).cosh()
+def tanh(x: Any) -> NDArray: return asarray(x).tanh()
+
+# Phase 116: Comparisons, Bitwise Operators & Where
+def equal(x1: Any, x2: Any) -> NDArray: return asarray(x1) == x2
+def not_equal(x1: Any, x2: Any) -> NDArray: return asarray(x1) != x2
+def less(x1: Any, x2: Any) -> NDArray: return asarray(x1) < x2
+def less_equal(x1: Any, x2: Any) -> NDArray: return asarray(x1) <= x2
+def greater(x1: Any, x2: Any) -> NDArray: return asarray(x1) > x2
+def greater_equal(x1: Any, x2: Any) -> NDArray: return asarray(x1) >= x2
+
+def bitwise_and(x1: Any, x2: Any) -> NDArray: return asarray(x1) & x2
+def bitwise_or(x1: Any, x2: Any) -> NDArray: return asarray(x1) | x2
+def bitwise_xor(x1: Any, x2: Any) -> NDArray: return asarray(x1) ^ x2
+def invert(x: Any) -> NDArray: return ~asarray(x)
+def bitwise_not(x: Any) -> NDArray: return ~asarray(x)
+def left_shift(x1: Any, x2: Any) -> NDArray: return asarray(x1) << x2
+def right_shift(x1: Any, x2: Any) -> NDArray: return asarray(x1) >> x2
+
+def nonzero(a: Any) -> Tuple[NDArray, ...]:
+    """
+    Return the indices of the elements that are non-zero.
+    Zero dependency on NumPy.
+    """
+    arr = asarray(a)
+    shape = arr.shape
+    ndim = len(shape)
+    if ndim == 0:
+        val = bool(memoryview(arr._handle).tolist())
+        return (array([0], dtype="int64"),) if val else (array([], dtype="int64"),)
+
+    flat_arr = arr.ravel()
+    flat_list = memoryview(flat_arr._handle).tolist()
+    nz_indices = [i for i, x in enumerate(flat_list) if x != 0 and x is not False]
+
+    if ndim == 1:
+        return (array(nz_indices, dtype="int64"),)
+
+    coords: List[List[int]] = [[] for _ in range(ndim)]
+    for idx in nz_indices:
+        rem = idx
+        for d in range(ndim - 1, -1, -1):
+            dim_size = shape[d]
+            coords[d].append(rem % dim_size)
+            rem //= dim_size
+    return tuple(array(c, dtype="int64") for c in coords)
+
+def where(condition: Any, x: Any = None, y: Any = None) -> Union[NDArray, Tuple[NDArray, ...]]:
+    from .. import _openkl
+    cond = asarray(condition)
+    if x is None and y is None:
+        return nonzero(cond)
+    x_arr = asarray(x)
+    y_arr = asarray(y)
+    return NDArray(_openkl.ndarray_where(cond._handle, x_arr._handle, y_arr._handle))
+
+def maximum(x1: Any, x2: Any) -> NDArray:
+    a1 = asarray(x1)
+    a2 = asarray(x2)
+    return where(a1 >= a2, a1, a2)
+
+def minimum(x1: Any, x2: Any) -> NDArray:
+    a1 = asarray(x1)
+    a2 = asarray(x2)
+    return where(a1 <= a2, a1, a2)
+
+# Phase 117: Custom Function Vectorizer
+class vectorize:
+    """
+    Phase 117: Custom Python UFunc Vectorization.
+    Directly leverages C++ SIMD arithmetic operator vectorization over OpenKL NDArray buffers.
+    """
+    def __init__(self, pyfunc: Any, otypes: Optional[Any] = None):
+        self.pyfunc = pyfunc
+        self.otypes = otypes
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        converted_args = [asarray(a) if isinstance(a, (list, tuple, NDArray)) or hasattr(a, "__array_interface__") else a for a in args]
+        if not any(isinstance(a, NDArray) for a in converted_args):
+            return self.pyfunc(*args, **kwargs)
+        try:
+            res = self.pyfunc(*converted_args, **kwargs)
+            if isinstance(res, NDArray):
+                return res
+            elif isinstance(res, (int, float, bool)):
+                return asarray([res])
+        except Exception:
+            pass
+        # Fallback elementwise iteration
+        bc_args = broadcast_arrays(*[asarray(a) for a in converted_args])
+        flat_arrays = [memoryview(a.ravel()._handle).tolist() for a in bc_args]
+        out = [self.pyfunc(*elems) for elems in zip(*flat_arrays)]
+        out_arr = array(out)
+        return out_arr.reshape(bc_args[0].shape)
+
+# Phase 118: Floating-Point Rounding & Clipping
+def floor(x: Any) -> NDArray: return asarray(x).floor()
+def ceil(x: Any) -> NDArray: return asarray(x).ceil()
+def trunc(x: Any) -> NDArray: return asarray(x).trunc()
+def round_(x: Any, decimals: int = 0) -> NDArray: return asarray(x).round()
+def around(x: Any, decimals: int = 0) -> NDArray: return asarray(x).round()
+def clip(a: Any, a_min: float, a_max: float) -> NDArray: return asarray(a).clip(a_min, a_max)
+def copysign(x1: Any, x2: Any) -> NDArray: return asarray(x1).copysign(x2)
+
+# Phase 119: Memory Aliasing Detection
+def shares_memory(a: Any, b: Any) -> bool:
+    if isinstance(a, NDArray) and isinstance(b, NDArray):
+        return a.shares_memory_with(b)
+    return False
+
+def may_share_memory(a: Any, b: Any) -> bool:
+    return shares_memory(a, b)
+
+# Phase 120: Generalized Reductions
+def sum(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).sum(axis=axis, keepdims=keepdims)
+
+def prod(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).prod(axis=axis, keepdims=keepdims)
+
+def amin(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).min(axis=axis, keepdims=keepdims)
+
+def amax(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).max(axis=axis, keepdims=keepdims)
+
+min = amin
+max = amax
+
+def mean(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).mean(axis=axis, keepdims=keepdims)
+
+def cumsum(a: Any, axis: Any = None) -> NDArray:
+    return asarray(a).cumsum(axis=axis)
+
+def outer(a: Any, b: Any) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.ndarray_outer(asarray(a)._handle, asarray(b)._handle))
+
+# Module 3: Linear Algebra & Contractions (Phases 121–130)
+from . import linalg
+
+def matmul(x1: Any, x2: Any) -> NDArray:
+    return asarray(x1).matmul(x2)
+
+def dot(a: Any, b: Any) -> NDArray:
+    return asarray(a).dot(b)
+
+def vdot(a: Any, b: Any) -> NDArray:
+    a_f = asarray(a).reshape([-1])
+    b_f = asarray(b).reshape([-1])
+    return dot(a_f, b_f)
+
+def inner(a: Any, b: Any) -> NDArray:
+    return dot(a, b)
+
+def trace(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> NDArray:
+    return asarray(a).trace(offset, axis1, axis2)
+
+def einsum(subscripts: str, *operands: Any) -> NDArray:
+    from .. import _openkl
+    ops = [asarray(o)._handle for o in operands]
+    return NDArray(_openkl.linalg_einsum(subscripts, ops))
+
+# Module 4: Structural, Reductions, Indexing & Sets (Phases 131–140)
+def concatenate(arrays: Any, axis: int = 0) -> NDArray:
+    from .. import _openkl
+    arrs = [asarray(a)._handle for a in arrays]
+    return NDArray(_openkl.ndarray_concatenate(arrs, axis))
+
+def stack(arrays: Any, axis: int = 0) -> NDArray:
+    from .. import _openkl
+    arrs = [asarray(a)._handle for a in arrays]
+    return NDArray(_openkl.ndarray_stack(arrs, axis))
+
+def vstack(arrays: Any) -> NDArray:
+    from .. import _openkl
+    arrs = [asarray(a)._handle for a in arrays]
+    return NDArray(_openkl.ndarray_vstack(arrs))
+
+def hstack(arrays: Any) -> NDArray:
+    from .. import _openkl
+    arrs = [asarray(a)._handle for a in arrays]
+    return NDArray(_openkl.ndarray_hstack(arrs))
+
+def dstack(arrays: Any) -> NDArray:
+    from .. import _openkl
+    arrs = [asarray(a)._handle for a in arrays]
+    return NDArray(_openkl.ndarray_dstack(arrs))
+
+def split(ary: Any, indices_or_sections: Any, axis: int = 0) -> List[NDArray]:
+    arr = asarray(ary)
+    if isinstance(indices_or_sections, int):
+        return [NDArray(h) for h in arr._handle.split_sections(indices_or_sections, axis)]
+    else:
+        cuts = [int(i) for i in indices_or_sections]
+        return [NDArray(h) for h in arr._handle.split_indices(cuts, axis)]
+
+def array_split(ary: Any, indices_or_sections: Any, axis: int = 0) -> List[NDArray]:
+    return split(ary, indices_or_sections, axis)
+
+def unique(ar: Any, return_index: bool = False, return_inverse: bool = False, return_counts: bool = False) -> Any:
+    return asarray(ar).unique(return_index, return_inverse, return_counts)
+
+def intersect1d(ar1: Any, ar2: Any, assume_unique: bool = False) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.ndarray_intersect1d(asarray(ar1)._handle, asarray(ar2)._handle, assume_unique))
+
+def isin(element: Any, test_elements: Any) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.ndarray_isin(asarray(element)._handle, asarray(test_elements)._handle))
+
+def setdiff1d(ar1: Any, ar2: Any, assume_unique: bool = False) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.ndarray_setdiff1d(asarray(ar1)._handle, asarray(ar2)._handle, assume_unique))
+
+def union1d(ar1: Any, ar2: Any) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.ndarray_union1d(asarray(ar1)._handle, asarray(ar2)._handle))
+
+def var(a: Any, axis: Any = None, ddof: int = 0, keepdims: bool = False) -> NDArray:
+    return asarray(a).var(axis, ddof, keepdims)
+
+def std(a: Any, axis: Any = None, ddof: int = 0, keepdims: bool = False) -> NDArray:
+    return asarray(a).std(axis, ddof, keepdims)
+
+def argmin(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).argmin(axis, keepdims)
+
+def argmax(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).argmax(axis, keepdims)
+
+def nanmin(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).nanmin(axis, keepdims)
+
+def nanmax(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).nanmax(axis, keepdims)
+
+def nanargmin(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).nanargmin(axis, keepdims)
+
+def nanargmax(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).nanargmax(axis, keepdims)
+
+def sort(a: Any, axis: int = -1, kind: str = "quicksort") -> NDArray:
+    return asarray(a).sort(axis, kind)
+
+def argsort(a: Any, axis: int = -1, kind: str = "quicksort") -> NDArray:
+    return asarray(a).argsort(axis, kind)
+
+def quantile(a: Any, q: float, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).quantile(q, axis, keepdims)
+
+def percentile(a: Any, q: float, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).percentile(q, axis, keepdims)
+
+def median(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
+    return asarray(a).median(axis, keepdims)
+
+def cumprod(a: Any, axis: Any = None) -> NDArray:
+    return asarray(a).cumprod(axis)
+
+def cummin(a: Any, axis: Any = None) -> NDArray:
+    return asarray(a).cummin(axis)
+
+def cummax(a: Any, axis: Any = None) -> NDArray:
+    return asarray(a).cummax(axis)
+
+def ravel(a: Any) -> NDArray:
+    return asarray(a).ravel()
+
+def squeeze(a: Any, axis: Any = None) -> NDArray:
+    return asarray(a).squeeze(axis)
+
+def expand_dims(a: Any, axis: Any) -> NDArray:
+    return asarray(a).expand_dims(axis)
+
+# Module 5: Numerical & Signal Processing (Phases 146–149)
+def convolve(a: Any, v: Any, mode: str = "full") -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.signal_convolve(asarray(a)._handle, asarray(v)._handle, mode))
+
+def correlate(a: Any, v: Any, mode: str = "valid") -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.signal_correlate(asarray(a)._handle, asarray(v)._handle, mode))
+
+def polyval(p: Any, x: Any) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.polyval(asarray(p)._handle, asarray(x)._handle))
+
+def polyfit(x: Any, y: Any, deg: int) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.polyfit(asarray(x)._handle, asarray(y)._handle, deg))
+
+def roots(p: Any) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.roots(asarray(p)._handle))
+
+def diff(a: Any, n: int = 1, axis: int = -1) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.diff(asarray(a)._handle, n, axis))
+
+def ediff1d(ary: Any) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.ediff1d(asarray(ary)._handle))
+
+def gradient(f: Any) -> List[NDArray]:
+    from .. import _openkl
+    res = _openkl.gradient(asarray(f)._handle)
+    return [NDArray(h) for h in res]
+
+def interp(x: Any, xp: Any, fp: Any, left: float = 0.0, right: float = 0.0) -> NDArray:
+    from .. import _openkl
+    return NDArray(_openkl.interp(asarray(x)._handle, asarray(xp)._handle, asarray(fp)._handle, left, right))
+
+from . import random
+from . import fft
+
+__all__ = [
+    "NDArray",
+    "ndarray",
+    "array",
+    "zeros",
+    "ones",
+    "empty",
+    "asarray",
+    "ascontiguousarray",
+    "asfortranarray",
+    "swapaxes",
+    "save",
+    "load",
+    "reshape",
+    "transpose",
+    "broadcast_to",
+    "broadcast_arrays",
+    "add",
+    "subtract",
+    "multiply",
+    "divide",
+    "true_divide",
+    "floor_divide",
+    "remainder",
+    "mod",
+    "power",
+    "negative",
+    "absolute",
+    "promote_types",
+    "can_cast",
+    "sin",
+    "cos",
+    "tan",
+    "arcsin",
+    "arccos",
+    "arctan",
+    "exp",
+    "log",
+    "log2",
+    "log10",
+    "sqrt",
+    "sinh",
+    "cosh",
+    "tanh",
+    "equal",
+    "not_equal",
+    "less",
+    "less_equal",
+    "greater",
+    "greater_equal",
+    "bitwise_and",
+    "bitwise_or",
+    "bitwise_xor",
+    "invert",
+    "bitwise_not",
+    "left_shift",
+    "right_shift",
+    "where",
+    "nonzero",
+    "vectorize",
+    "floor",
+    "ceil",
+    "trunc",
+    "round_",
+    "around",
+    "clip",
+    "copysign",
+    "shares_memory",
+    "may_share_memory",
+    "sum",
+    "prod",
+    "amin",
+    "amax",
+    "min",
+    "max",
+    "mean",
+    "cumsum",
+    "outer",
+    "matmul",
+    "dot",
+    "vdot",
+    "inner",
+    "trace",
+    "einsum",
+    "linalg",
+    "float64",
+    "float32",
+    "float16",
+    "int64",
+    "int32",
+    "int16",
+    "int8",
+    "uint64",
+    "uint32",
+    "uint16",
+    "uint8",
+    "bool_"
+]

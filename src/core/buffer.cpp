@@ -26,10 +26,13 @@ Buffer::Buffer(Buffer&& other) noexcept
     : data_(other.data_),
       size_(other.size_),
       device_(other.device_),
-      native_handle_(other.native_handle_) {
+      native_handle_(other.native_handle_),
+      is_owned_(other.is_owned_),
+      custom_deleter_(std::move(other.custom_deleter_)) {
     other.data_ = nullptr;
     other.size_ = 0;
     other.native_handle_ = nullptr;
+    other.is_owned_ = true;
 }
 
 Buffer& Buffer::operator=(Buffer&& other) noexcept {
@@ -39,9 +42,12 @@ Buffer& Buffer::operator=(Buffer&& other) noexcept {
         size_ = other.size_;
         device_ = other.device_;
         native_handle_ = other.native_handle_;
+        is_owned_ = other.is_owned_;
+        custom_deleter_ = std::move(other.custom_deleter_);
         other.data_ = nullptr;
         other.size_ = 0;
         other.native_handle_ = nullptr;
+        other.is_owned_ = true;
     }
     return *this;
 }
@@ -97,6 +103,17 @@ void Buffer::allocate() {
 }
 
 void Buffer::deallocate() {
+    if (custom_deleter_) {
+        custom_deleter_();
+        custom_deleter_ = nullptr;
+    }
+
+    if (!is_owned_) {
+        data_ = nullptr;
+        native_handle_ = nullptr;
+        return;
+    }
+
     if (!data_ && !native_handle_) {
         return;
     }
@@ -138,6 +155,15 @@ std::shared_ptr<Buffer> Buffer::from_data(const void* src, size_t size_in_bytes,
     if (src && size_in_bytes > 0 && buf->data()) {
         std::memcpy(buf->data(), src, size_in_bytes);
     }
+    return buf;
+}
+
+std::shared_ptr<Buffer> Buffer::from_unowned(void* ptr, size_t size_in_bytes, DeviceType device, std::function<void()> deleter) {
+    auto buf = std::shared_ptr<Buffer>(new Buffer(0, device));
+    buf->data_ = ptr;
+    buf->size_ = size_in_bytes;
+    buf->is_owned_ = false;
+    buf->custom_deleter_ = std::move(deleter);
     return buf;
 }
 

@@ -1247,7 +1247,7 @@ def test_benchmarks_and_packaging():
     import sys
     # 1. Packaging & Metadata Verification
     assert hasattr(okl, "__version__")
-    assert okl.__version__ in ("0.1.0", "1.0.0rc1", "1.0.0")
+    assert okl.__version__ in ("0.1.0", "1.0.0rc1", "1.0.0", "2.0.0")
     assert os.path.exists("pyproject.toml")
     assert os.path.exists(".github/workflows/ci.yml")
     assert os.path.exists(".github/workflows/wheels.yml")
