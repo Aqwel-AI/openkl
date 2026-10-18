@@ -276,6 +276,49 @@ flowchart TD
 
 ---
 
+### 7. Track I: Vector Search, Quantized Embeddings & Hybrid RAG Engine (Phases 246–250) - [COMPLETED]
+
+#### Phase 246: High-Throughput Vector Distance Kernels & Metric Engine
+* **Objective**: Bare-metal SIMD-accelerated vector similarity and metric computation with top-k selection.
+* **Technical Scope**:
+  - Distance metrics: Euclidean L2, Squared L2, Cosine similarity/distance, Dot product, and Manhattan L1.
+  - Multi-threaded batch top-$k$ nearest neighbor search (`batch_top_k`) with min-heap / max-heap selection.
+  - Integration with OpenKL `NDArray` row views without data copy.
+  - High-level distance API exposed under `openkl.vector`.
+
+#### Phase 247: Product Quantization (PQ) & Quantized Inverted File Index (IVF-PQ)
+* **Objective**: High-ratio memory compression (8x–32x) and fast Asymmetric Distance Computation (ADC) for billion-scale embeddings.
+* **Technical Scope**:
+  - `ProductQuantizer` with $M$ sub-vectors and $K$ centroids per subspace via k-means clustering.
+  - Asymmetric Distance Computation (ADC) with precomputed query-to-centroid lookup tables.
+  - `IVFPQIndex` coarse quantizer partitioning vector space into inverted lists (Voronoi cells).
+  - Multi-probe search (`nprobe`) scanning candidate inverted lists with lookup table distance evaluation.
+
+#### Phase 248: Hierarchical Navigable Small World (HNSW) Graph Index
+* **Objective**: Sub-millisecond approximate nearest neighbor search with logarithmic graph traversal scaling.
+* **Technical Scope**:
+  - Multi-layer skip-graph hierarchy based on Malkov & Yashunin (2018).
+  - Configurable construction parameters ($M$, $M_0$, `ef_construction`) and query parameter (`ef_search`).
+  - Greedy layer routing from top level followed by priority-queue beam search at layer 0.
+  - Dynamic vector addition and real-time index mutation.
+
+#### Phase 249: Hybrid Dense-Sparse RAG Search (BM25 + HNSW + RRF)
+* **Objective**: Enterprise retrieval combining lexical keyword matching and semantic vector similarity.
+* **Technical Scope**:
+  - `BM25LexicalIndex` with Okapi BM25 scoring ($k_1=1.5, b=0.75$), tokenization, inverted postings, and document frequency statistics.
+  - `HybridRAGIndex` unifying dense HNSW graph and sparse BM25 inverted index.
+  - Reciprocal Rank Fusion (`RRF`, $1 / (k + \text{rank})$) and linear convex score combination ($\alpha \cdot \text{dense} + (1 - \alpha) \cdot \text{sparse}$).
+  - Document metadata storage and arbitrary 64-bit document IDs.
+
+#### Phase 250: Unified Vector Search Engine & Dynamic Index Mutations
+* **Objective**: Production vector database engine supporting multiple index backends, dynamic updates, and filter pushdown.
+* **Technical Scope**:
+  - `UnifiedVectorIndex` backend dispatcher supporting Flat (exact), IVFPQ (quantized), and HNSW (graph).
+  - Dynamic index mutations: in-place vector updates, concurrent additions, and soft deletions with bitmask filtering.
+  - Attribute filter pushdown evaluating boolean predicates during candidate traversal.
+  - Comprehensive Python wrapper under `openkl.vector` with seamless NumPy and `NDArray` interop.
+
+---
 
 ## 📈 Engineering Priority & Execution Matrix
 

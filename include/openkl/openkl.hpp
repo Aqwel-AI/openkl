@@ -55,6 +55,7 @@
 #include "openkl/ai/ml_engine.hpp"
 #include "openkl/ai/dl_loader.hpp"
 #include "openkl/transformer.hpp"
+#include "openkl/vector.hpp"
 
 // Distributed
 #include "openkl/distributed/consensus.hpp"

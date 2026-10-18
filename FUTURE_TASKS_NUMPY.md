@@ -57,6 +57,11 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-243** | **243** | **PagedAttention Virtual Memory KV-Cache** | `src/core/paged_cache.cpp`, `python/openkl/nn.py` | Very High | 🔴 High | Multi-Sequence LLM Serving | ✅ Done |
 | **TSK-244** | **244** | **Quantized KV-Cache (INT8/FP8) & Streaming Dequant** | `src/core/paged_cache.cpp`, `python/openkl/nn.py` | High | 🔴 High | Low-Memory LLM Inference | ✅ Done |
 | **TSK-245** | **245** | **Fused SwiGLU / GeGLU & Speculative Decoding** | `src/core/transformer_ops.cpp`, `python/openkl/nn.py` | High | 🔴 High | High-Throughput LLM Serving | ✅ Done |
+| **TSK-246** | **246** | **Vector Distance Kernels & Metric Engine** | `include/openkl/vector/distance.hpp`, `src/core/vector_distance.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-247** | **247** | **Product Quantization (PQ) & IVF-PQ Index** | `include/openkl/vector/pq.hpp`, `src/core/vector_pq.cpp` | High | 🔴 High | Low-Memory Vector Search | ✅ Done |
+| **TSK-248** | **248** | **Hierarchical Navigable Small World (HNSW)** | `include/openkl/vector/hnsw.hpp`, `src/core/vector_hnsw.cpp` | Very High | 🔴 High | Multi-Layer Graph Search | ✅ Done |
+| **TSK-249** | **249** | **Hybrid Dense-Sparse RAG Search (BM25 + HNSW)** | `include/openkl/vector/hybrid_rag.hpp`, `src/core/vector_hybrid_rag.cpp` | High | 🔴 High | Reciprocal Rank Fusion | ✅ Done |
+| **TSK-250** | **250** | **Unified Vector Search Engine & Dynamic Mutations** | `include/openkl/vector/vector_index.hpp`, `src/core/vector_index.cpp` | High | 🔴 High | Full Pipeline RAG Engine | ✅ Done |
 
 See **[docs/FUTURE_CUSTOM_NUMPY_TASKS.md](docs/FUTURE_CUSTOM_NUMPY_TASKS.md)** for detailed phase specifications, mathematical formulations, and engineering architecture.
 

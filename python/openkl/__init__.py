@@ -620,7 +620,6 @@ _compat_map = {
     "openkl.codegen": "openkl.compute.codegen",
     "openkl.multi_gpu": "openkl.compute.multi_gpu",
     # AI
-    "openkl.vector": "openkl.ai.vector",
     "openkl.rag": "openkl.ai.rag",
     "openkl.ml": "openkl.ai.ml",
     "openkl.dl": "openkl.ai.dl",
@@ -1240,5 +1239,9 @@ __all__.extend([
     "coo_matrix",
     "bsr_matrix",
 ])
+
+from . import vector
+__all__.append("vector")
+
 
 

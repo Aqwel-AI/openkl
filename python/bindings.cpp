@@ -22,6 +22,7 @@
 #include "openkl/storage/parquet_tensor.hpp"
 #include "openkl/storage/shm_tensor.hpp"
 #include "openkl/transformer.hpp"
+#include "openkl/vector.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -3223,6 +3224,177 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("speculative_verify", &transformer::speculative_verify,
           py::arg("target_logits"), py::arg("draft_tokens"), py::arg("draft_probs"),
           py::arg("temperature") = 1.0, py::arg("random_seed") = 0);
+
+    // ==============================================================================
+    // Track I: Vector Search, Quantized Embeddings & Hybrid RAG (Phases 246–250)
+    // ==============================================================================
+
+    // Phase 246: Distance Kernels & Metric Engine
+    py::enum_<vector::DistanceMetric>(m, "DistanceMetric")
+        .value("Cosine", vector::DistanceMetric::Cosine)
+        .value("DotProduct", vector::DistanceMetric::DotProduct)
+        .value("Euclidean", vector::DistanceMetric::Euclidean)
+        .value("SquaredL2", vector::DistanceMetric::SquaredL2)
+        .value("Manhattan", vector::DistanceMetric::Manhattan)
+        .export_values();
+
+    py::class_<vector::TopKResult>(m, "TopKResult")
+        .def_readonly("indices", &vector::TopKResult::indices)
+        .def_readonly("scores", &vector::TopKResult::scores);
+
+    m.def("compute_vector_distance", &vector::compute_vector_distance,
+          py::arg("u"), py::arg("v"), py::arg("metric") = vector::DistanceMetric::Cosine);
+
+    m.def("compute_query_distances", &vector::compute_query_distances,
+          py::arg("query"), py::arg("vectors"), py::arg("metric") = vector::DistanceMetric::Cosine);
+
+    m.def("compute_pairwise_distances", &vector::compute_pairwise_distances,
+          py::arg("queries"), py::arg("vectors"), py::arg("metric") = vector::DistanceMetric::Cosine);
+
+    m.def("batch_top_k", &vector::batch_top_k,
+          py::arg("queries"), py::arg("vectors"), py::arg("k"),
+          py::arg("metric") = vector::DistanceMetric::Cosine,
+          py::arg("filter_mask") = nullptr);
+
+    // Phase 247: Product Quantization (PQ) & IVF-PQ
+    py::class_<vector::ProductQuantizer, std::shared_ptr<vector::ProductQuantizer>>(m, "ProductQuantizer")
+        .def(py::init<int64_t, int64_t, int64_t>(),
+             py::arg("dim"), py::arg("num_subvectors"), py::arg("num_centroids") = 256)
+        .def("train", &vector::ProductQuantizer::train, py::arg("vectors"), py::arg("max_iters") = 25)
+        .def("is_trained", &vector::ProductQuantizer::is_trained)
+        .def("encode", &vector::ProductQuantizer::encode, py::arg("vectors"))
+        .def("decode", &vector::ProductQuantizer::decode, py::arg("codes"))
+        .def("compute_adc_table", &vector::ProductQuantizer::compute_adc_table, py::arg("query"))
+        .def("adc_distances", &vector::ProductQuantizer::adc_distances, py::arg("query"), py::arg("codes"))
+        .def("compression_ratio", &vector::ProductQuantizer::compression_ratio)
+        .def("centroids", &vector::ProductQuantizer::centroids)
+        .def_property_readonly("dim", &vector::ProductQuantizer::dim)
+        .def_property_readonly("num_subvectors", &vector::ProductQuantizer::num_subvectors)
+        .def_property_readonly("sub_dim", &vector::ProductQuantizer::sub_dim)
+        .def_property_readonly("num_centroids", &vector::ProductQuantizer::num_centroids);
+
+    py::class_<vector::IVFPQIndex, std::shared_ptr<vector::IVFPQIndex>>(m, "IVFPQIndex")
+        .def(py::init<int64_t, int64_t, int64_t, vector::DistanceMetric>(),
+             py::arg("dim"), py::arg("nlist") = 16, py::arg("num_subvectors") = 8,
+             py::arg("metric") = vector::DistanceMetric::SquaredL2)
+        .def("build", &vector::IVFPQIndex::build, py::arg("vectors"), py::arg("max_iters") = 20)
+        .def("search", &vector::IVFPQIndex::search,
+             py::arg("queries"), py::arg("k"), py::arg("nprobe") = 4, py::arg("filter_mask") = nullptr)
+        .def("compression_ratio", &vector::IVFPQIndex::compression_ratio)
+        .def_property_readonly("size", &vector::IVFPQIndex::size)
+        .def_property_readonly("dim", &vector::IVFPQIndex::dim)
+        .def_property_readonly("nlist", &vector::IVFPQIndex::nlist)
+        .def_property_readonly("num_subvectors", &vector::IVFPQIndex::num_subvectors)
+        .def_property_readonly("metric", &vector::IVFPQIndex::metric);
+
+    // Phase 248: HNSW Index
+    py::class_<vector::HNSWConfig>(m, "HNSWConfig")
+        .def(py::init<>())
+        .def_readwrite("M", &vector::HNSWConfig::M)
+        .def_readwrite("M0", &vector::HNSWConfig::M0)
+        .def_readwrite("ef_construction", &vector::HNSWConfig::ef_construction)
+        .def_readwrite("ef_search", &vector::HNSWConfig::ef_search)
+        .def_readwrite("metric", &vector::HNSWConfig::metric)
+        .def_readwrite("random_seed", &vector::HNSWConfig::random_seed);
+
+    py::class_<vector::HNSWIndex, std::shared_ptr<vector::HNSWIndex>>(m, "HNSWIndex")
+        .def(py::init<int64_t, const vector::HNSWConfig&>(),
+             py::arg("dim"), py::arg("config") = vector::HNSWConfig{})
+        .def("build", &vector::HNSWIndex::build, py::arg("vectors"))
+        .def("add", &vector::HNSWIndex::add, py::arg("vector"), py::arg("id") = -1)
+        .def("add_batch", &vector::HNSWIndex::add_batch, py::arg("vectors"))
+        .def("search", &vector::HNSWIndex::search,
+             py::arg("queries"), py::arg("k"), py::arg("ef") = -1, py::arg("filter_mask") = nullptr)
+        .def_property_readonly("size", &vector::HNSWIndex::size)
+        .def_property_readonly("dim", &vector::HNSWIndex::dim)
+        .def_property_readonly("max_level", &vector::HNSWIndex::max_level)
+        .def_property_readonly("entry_point", &vector::HNSWIndex::entry_point)
+        .def_property_readonly("metric", &vector::HNSWIndex::metric);
+
+    // Phase 249: Hybrid Dense-Sparse RAG Index
+    py::enum_<vector::VectorFusionMode>(m, "VectorFusionMode")
+        .value("RRF", vector::VectorFusionMode::RRF)
+        .value("LinearCombination", vector::VectorFusionMode::LinearCombination)
+        .value("DenseOnly", vector::VectorFusionMode::DenseOnly)
+        .value("SparseOnly", vector::VectorFusionMode::SparseOnly);
+
+    py::class_<vector::HybridRAGHit>(m, "VectorRAGHit")
+        .def_readonly("doc_id", &vector::HybridRAGHit::doc_id)
+        .def_readonly("text", &vector::HybridRAGHit::text)
+        .def_readonly("dense_score", &vector::HybridRAGHit::dense_score)
+        .def_readonly("sparse_score", &vector::HybridRAGHit::sparse_score)
+        .def_readonly("fused_score", &vector::HybridRAGHit::fused_score)
+        .def_readonly("dense_rank", &vector::HybridRAGHit::dense_rank)
+        .def_readonly("sparse_rank", &vector::HybridRAGHit::sparse_rank);
+
+    py::class_<vector::HybridRAGConfig>(m, "VectorRAGConfig")
+        .def(py::init<>())
+        .def_readwrite("bm25_k1", &vector::HybridRAGConfig::bm25_k1)
+        .def_readwrite("bm25_b", &vector::HybridRAGConfig::bm25_b)
+        .def_readwrite("mode", &vector::HybridRAGConfig::mode)
+        .def_readwrite("alpha", &vector::HybridRAGConfig::alpha)
+        .def_readwrite("rrf_k", &vector::HybridRAGConfig::rrf_k)
+        .def_readwrite("candidate_pool", &vector::HybridRAGConfig::candidate_pool)
+        .def_readwrite("metric", &vector::HybridRAGConfig::metric);
+
+    py::class_<vector::BM25LexicalIndex, std::shared_ptr<vector::BM25LexicalIndex>>(m, "VectorBM25Index")
+        .def(py::init<double, double>(), py::arg("k1") = 1.5, py::arg("b") = 0.75)
+        .def("build", &vector::BM25LexicalIndex::build, py::arg("corpus"))
+        .def("add_document", &vector::BM25LexicalIndex::add_document, py::arg("doc_id"), py::arg("text"))
+        .def("search", [](const vector::BM25LexicalIndex& idx, const std::string& query, int64_t top_k) {
+            return idx.search(query, top_k);
+        }, py::arg("query"), py::arg("top_k"))
+        .def_property_readonly("num_documents", &vector::BM25LexicalIndex::num_documents)
+        .def_property_readonly("avg_doc_len", &vector::BM25LexicalIndex::avg_doc_len)
+        .def_property_readonly("vocab_size", &vector::BM25LexicalIndex::vocab_size)
+        .def_static("tokenize", &vector::BM25LexicalIndex::tokenize, py::arg("text"));
+
+    py::class_<vector::HybridRAGIndex, std::shared_ptr<vector::HybridRAGIndex>>(m, "VectorHybridRAGIndex")
+        .def(py::init<int64_t, const vector::HybridRAGConfig&>(),
+             py::arg("dim"), py::arg("config") = vector::HybridRAGConfig{})
+        .def("build", &vector::HybridRAGIndex::build, py::arg("documents"), py::arg("vectors"))
+        .def("add", &vector::HybridRAGIndex::add, py::arg("doc_id"), py::arg("text"), py::arg("vector"))
+        .def("search", &vector::HybridRAGIndex::search,
+             py::arg("query_text"), py::arg("query_vector"), py::arg("k"),
+             py::arg("mode") = vector::VectorFusionMode::RRF,
+             py::arg("alpha") = 0.5f, py::arg("rrf_k") = 60.0f,
+             py::arg("candidate_pool") = 64,
+             py::arg("filter_mask") = nullptr)
+        .def_property_readonly("size", &vector::HybridRAGIndex::size)
+        .def_property_readonly("dim", &vector::HybridRAGIndex::dim);
+
+    // Phase 250: Unified Vector Search Engine
+    py::enum_<vector::IndexAlgorithm>(m, "IndexAlgorithm")
+        .value("Flat", vector::IndexAlgorithm::Flat)
+        .value("IVFFlat", vector::IndexAlgorithm::IVFFlat)
+        .value("IVFPQ", vector::IndexAlgorithm::IVFPQ)
+        .value("HNSW", vector::IndexAlgorithm::HNSW)
+        .export_values();
+
+    py::class_<vector::IndexOptions>(m, "IndexOptions")
+        .def(py::init<>())
+        .def_readwrite("algorithm", &vector::IndexOptions::algorithm)
+        .def_readwrite("metric", &vector::IndexOptions::metric)
+        .def_readwrite("nlist", &vector::IndexOptions::nlist)
+        .def_readwrite("nprobe", &vector::IndexOptions::nprobe)
+        .def_readwrite("num_subvectors", &vector::IndexOptions::num_subvectors)
+        .def_readwrite("M", &vector::IndexOptions::M)
+        .def_readwrite("ef_construction", &vector::IndexOptions::ef_construction)
+        .def_readwrite("ef_search", &vector::IndexOptions::ef_search);
+
+    py::class_<vector::UnifiedVectorIndex, std::shared_ptr<vector::UnifiedVectorIndex>>(m, "UnifiedVectorIndex")
+        .def(py::init<int64_t, const vector::IndexOptions&>(),
+             py::arg("dim"), py::arg("options") = vector::IndexOptions{})
+        .def("build", &vector::UnifiedVectorIndex::build, py::arg("vectors"))
+        .def("add", &vector::UnifiedVectorIndex::add, py::arg("vector"), py::arg("id") = -1)
+        .def("add_batch", &vector::UnifiedVectorIndex::add_batch, py::arg("vectors"))
+        .def("remove", &vector::UnifiedVectorIndex::remove, py::arg("id"))
+        .def("search", &vector::UnifiedVectorIndex::search,
+             py::arg("queries"), py::arg("k"), py::arg("filter_mask") = nullptr)
+        .def_property_readonly("size", &vector::UnifiedVectorIndex::size)
+        .def_property_readonly("dim", &vector::UnifiedVectorIndex::dim)
+        .def_property_readonly("algorithm", &vector::UnifiedVectorIndex::algorithm)
+        .def_property_readonly("metric", &vector::UnifiedVectorIndex::metric);
 }
 
 

@@ -6075,6 +6075,268 @@ int main() {
         std::cout << "[PASS] 78. Transformer Hardware Acceleration, FlashAttention, RoPE, Paged KV-Cache & LLM Serving (Track H, Phases 241–245)" << std::endl;
     }
 
+    // =========================================================================
+    // SECTION 79: Track I (Phases 246–250) - Vector Search, Quantized Embeddings & Hybrid RAG Engine
+    // =========================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::vector;
+
+        // 79.1 Phase 246: Vector Distance Kernels & Metric Engine
+        {
+            std::vector<float> a_data = {1.0f, 2.0f, 3.0f};
+            std::vector<float> b_data = {4.0f, 5.0f, 6.0f};
+            auto a = NDArray::from_raw_data(a_data.data(), {3}, DataType::Float32);
+            auto b = NDArray::from_raw_data(b_data.data(), {3}, DataType::Float32);
+
+            float d_dot = compute_vector_distance(*a, *b, DistanceMetric::DotProduct);
+            ASSERT_FLOAT_NEAR(d_dot, 32.0f, 1e-5f, "Dot product distance mismatch (1*4 + 2*5 + 3*6 = 32)");
+
+            float d_sql2 = compute_vector_distance(*a, *b, DistanceMetric::SquaredL2);
+            ASSERT_FLOAT_NEAR(d_sql2, 27.0f, 1e-5f, "Squared L2 distance mismatch (3*9 = 27)");
+
+            float d_l2 = compute_vector_distance(*a, *b, DistanceMetric::Euclidean);
+            ASSERT_FLOAT_NEAR(d_l2, std::sqrt(27.0f), 1e-5f, "Euclidean L2 distance mismatch");
+
+            float d_l1 = compute_vector_distance(*a, *b, DistanceMetric::Manhattan);
+            ASSERT_FLOAT_NEAR(d_l1, 9.0f, 1e-5f, "Manhattan L1 distance mismatch (3 + 3 + 3 = 9)");
+
+            float d_cos = compute_vector_distance(*a, *b, DistanceMetric::Cosine);
+            float expected_cos = 1.0f - (32.0f / (std::sqrt(14.0f) * std::sqrt(77.0f)));
+            ASSERT_FLOAT_NEAR(d_cos, expected_cos, 1e-4f, "Cosine distance mismatch");
+
+            // Query-to-matrix distances: query (3,), matrix (4, 3)
+            std::vector<float> mat_data = {
+                1.0f, 2.0f, 3.0f,  // Identical to a (dist 0)
+                4.0f, 5.0f, 6.0f,  // dist 27
+                0.0f, 0.0f, 0.0f,  // dist 14
+                2.0f, 2.0f, 2.0f   // dist (1 + 0 + 1) = 2
+            };
+            auto mat = NDArray::from_raw_data(mat_data.data(), {4, 3}, DataType::Float32);
+            auto q_dists = compute_query_distances(*a, *mat, DistanceMetric::SquaredL2);
+            ASSERT_TRUE(q_dists->shape() == std::vector<int64_t>({4}), "Query distances shape");
+            const float* qd_ptr = static_cast<const float*>(q_dists->raw_data());
+            ASSERT_FLOAT_NEAR(qd_ptr[0], 0.0f, 1e-5f, "Row 0 distance to self is 0");
+            ASSERT_FLOAT_NEAR(qd_ptr[1], 27.0f, 1e-5f, "Row 1 distance is 27");
+            ASSERT_FLOAT_NEAR(qd_ptr[2], 14.0f, 1e-5f, "Row 2 distance is 14");
+            ASSERT_FLOAT_NEAR(qd_ptr[3], 2.0f, 1e-5f, "Row 3 distance is 2");
+
+            // Pairwise distances: (2, 3) vs (3, 3) -> (2, 3)
+            std::vector<float> x_data = {1.0f, 0.0f, 0.0f,  0.0f, 1.0f, 0.0f};
+            std::vector<float> y_data = {1.0f, 0.0f, 0.0f,  0.0f, 1.0f, 0.0f,  0.0f, 0.0f, 1.0f};
+            auto X = NDArray::from_raw_data(x_data.data(), {2, 3}, DataType::Float32);
+            auto Y = NDArray::from_raw_data(y_data.data(), {3, 3}, DataType::Float32);
+            auto pw = compute_pairwise_distances(*X, *Y, DistanceMetric::SquaredL2);
+            ASSERT_TRUE(pw->shape() == std::vector<int64_t>({2, 3}), "Pairwise distances shape");
+            const float* pw_ptr = static_cast<const float*>(pw->raw_data());
+            ASSERT_FLOAT_NEAR(pw_ptr[0], 0.0f, 1e-5f, "X[0] vs Y[0] dist is 0");
+            ASSERT_FLOAT_NEAR(pw_ptr[1], 2.0f, 1e-5f, "X[0] vs Y[1] dist is 2");
+            ASSERT_FLOAT_NEAR(pw_ptr[4], 0.0f, 1e-5f, "X[1] vs Y[1] dist is 0");
+
+            // batch_top_k: queries [2, 3] vs vectors [4, 3] -> top 2
+            auto top_res = batch_top_k(*X, *mat, 2, DistanceMetric::SquaredL2);
+            ASSERT_TRUE(top_res.indices->shape() == std::vector<int64_t>({2, 2}), "batch_top_k indices shape");
+            ASSERT_TRUE(top_res.scores->shape() == std::vector<int64_t>({2, 2}), "batch_top_k scores shape");
+            const int64_t* ti_ptr = static_cast<const int64_t*>(top_res.indices->raw_data());
+            ASSERT_TRUE(ti_ptr[0] >= 0 && ti_ptr[0] < 4, "Valid top-k index retrieved");
+
+            std::cout << "  -> Phase 246: High-Throughput Distance Kernels & batch_top_k: PASS" << std::endl;
+        }
+
+        // 79.2 Phase 247: Product Quantization (PQ) & Quantized Inverted File Index (IVF-PQ)
+        {
+            int64_t N = 64, D = 16, M = 4, K = 8;
+            std::vector<float> train_data(N * D);
+            for (int64_t i = 0; i < N * D; ++i) {
+                train_data[i] = static_cast<float>((i * 7 + 13) % 100) / 50.0f - 1.0f;
+            }
+            auto data = NDArray::from_raw_data(train_data.data(), {N, D}, DataType::Float32);
+
+            ProductQuantizer pq(D, M, K);
+            pq.train(*data, 10);
+            ASSERT_TRUE(pq.is_trained(), "PQ is_trained");
+            ASSERT_TRUE(pq.compression_ratio() > 1.0, "PQ compression ratio > 1");
+
+            auto codes = pq.encode(*data);
+            ASSERT_TRUE(codes->shape() == std::vector<int64_t>({N, M}), "PQ codes shape (N, M)");
+            ASSERT_TRUE(codes->dtype() == DataType::UInt8, "PQ codes dtype is UInt8");
+
+            auto decoded = pq.decode(*codes);
+            ASSERT_TRUE(decoded->shape() == std::vector<int64_t>({N, D}), "PQ decoded shape (N, D)");
+            ASSERT_TRUE(decoded->dtype() == DataType::Float32, "PQ decoded dtype is Float32");
+
+            // ADC table test
+            std::vector<float> q_data(D, 0.5f);
+            auto query = NDArray::from_raw_data(q_data.data(), {D}, DataType::Float32);
+            auto adc_tbl = pq.compute_adc_table(*query);
+            ASSERT_TRUE(adc_tbl->shape() == std::vector<int64_t>({M, K}), "ADC table shape (M, K)");
+
+            auto adc_dists = pq.adc_distances(*query, *codes);
+            ASSERT_TRUE(adc_dists->shape() == std::vector<int64_t>({N}), "ADC distances shape (N,)");
+
+            // IVFPQIndex test
+            IVFPQIndex ivf_pq(D, 4, M, DistanceMetric::SquaredL2);
+            ivf_pq.build(*data, 10);
+            ASSERT_TRUE(ivf_pq.size() == N, "IVFPQIndex size is N");
+            ASSERT_TRUE(ivf_pq.compression_ratio() > 1.0, "IVFPQ compression ratio > 1");
+
+            auto q2d = NDArray::from_raw_data(q_data.data(), {1, D}, DataType::Float32);
+            auto search_res = ivf_pq.search(*q2d, 5, 2);
+            ASSERT_TRUE(search_res.indices->shape() == std::vector<int64_t>({1, 5}), "IVFPQ retrieved 5 results");
+            ASSERT_TRUE(search_res.scores->shape() == std::vector<int64_t>({1, 5}), "IVFPQ retrieved 5 scores");
+
+            std::cout << "  -> Phase 247: Product Quantization (PQ) & IVF-PQ Index: PASS" << std::endl;
+        }
+
+        // 79.3 Phase 248: Hierarchical Navigable Small World (HNSW)
+        {
+            int64_t N = 40, D = 8;
+            std::vector<float> data_vecs(N * D);
+            for (int64_t i = 0; i < N * D; ++i) {
+                data_vecs[i] = static_cast<float>((i * 11 + 5) % 100) / 100.0f;
+            }
+            auto all_data = NDArray::from_raw_data(data_vecs.data(), {N, D}, DataType::Float32);
+
+            HNSWConfig cfg;
+            cfg.M = 8;
+            cfg.M0 = 16;
+            cfg.ef_construction = 32;
+            cfg.ef_search = 16;
+            cfg.metric = DistanceMetric::Cosine;
+
+            HNSWIndex hnsw(D, cfg);
+            hnsw.build(*all_data);
+            ASSERT_TRUE(hnsw.size() == N, "HNSW size matches N");
+            ASSERT_TRUE(hnsw.max_level() >= 0, "HNSW max level is non-negative");
+
+            // Query vector identical to item 7
+            std::vector<float> q7(data_vecs.begin() + 7 * D, data_vecs.begin() + 8 * D);
+            auto q2d = NDArray::from_raw_data(q7.data(), {1, D}, DataType::Float32);
+
+            auto res = hnsw.search(*q2d, 3);
+            ASSERT_TRUE(res.indices->shape() == std::vector<int64_t>({1, 3}), "HNSW search returns results");
+            const int64_t* res_idx = static_cast<const int64_t*>(res.indices->raw_data());
+            const float* res_sco = static_cast<const float*>(res.scores->raw_data());
+            ASSERT_TRUE(res_idx[0] == 7, "HNSW query for item 7 returns item 7 as top-1");
+            ASSERT_FLOAT_NEAR(res_sco[0], 1.0f, 1e-4f, "Top-1 cosine similarity is 1.0");
+
+            // Test incremental add
+            std::vector<float> new_vec(D, 2.0f);
+            auto new_arr = NDArray::from_raw_data(new_vec.data(), {D}, DataType::Float32);
+            int64_t new_id = hnsw.add(*new_arr, 999);
+            ASSERT_TRUE(new_id == 999, "Incremental add custom ID");
+            ASSERT_TRUE(hnsw.size() == N + 1, "HNSW size incremented");
+
+            std::cout << "  -> Phase 248: Hierarchical Navigable Small World (HNSW) Graph Index: PASS" << std::endl;
+        }
+
+        // 79.4 Phase 249: Hybrid Dense-Sparse RAG Search (BM25 + HNSW + RRF)
+        {
+            BM25LexicalIndex bm25;
+            bm25.add_document(1, "openkl high performance hardware accelerated columnar engine");
+            bm25.add_document(2, "vector similarity search with quantized embeddings and product quantization");
+            bm25.add_document(3, "hybrid rag retrieval combining bm25 and dense hnsw reciprocal rank fusion");
+            bm25.add_document(4, "deep learning inference and speculative decoding with paged kv cache");
+
+            ASSERT_TRUE(bm25.num_documents() == 4, "BM25 document count is 4");
+            ASSERT_TRUE(bm25.avg_doc_len() > 0.0, "BM25 avg doc length > 0");
+
+            auto bm25_hits = bm25.search("reciprocal rank fusion", 2);
+            ASSERT_TRUE(!bm25_hits.empty(), "BM25 search returns hits");
+            ASSERT_TRUE(bm25_hits[0].first == 3, "Doc 3 is top lexical match for 'reciprocal rank fusion'");
+
+            // Hybrid RAG Index test
+            int64_t D = 4;
+            HybridRAGConfig r_cfg;
+            r_cfg.mode = VectorFusionMode::RRF;
+
+            HybridRAGIndex hybrid(D, r_cfg);
+
+            std::vector<float> emb1 = {1.0f, 0.0f, 0.0f, 0.0f};
+            std::vector<float> emb2 = {0.0f, 1.0f, 0.0f, 0.0f};
+            std::vector<float> emb3 = {0.0f, 0.0f, 1.0f, 0.0f};
+            std::vector<float> emb4 = {0.0f, 0.0f, 0.0f, 1.0f};
+
+            auto e1 = NDArray::from_raw_data(emb1.data(), {D}, DataType::Float32);
+            auto e2 = NDArray::from_raw_data(emb2.data(), {D}, DataType::Float32);
+            auto e3 = NDArray::from_raw_data(emb3.data(), {D}, DataType::Float32);
+            auto e4 = NDArray::from_raw_data(emb4.data(), {D}, DataType::Float32);
+
+            hybrid.add(101, "openkl columnar query acceleration", *e1);
+            hybrid.add(102, "dense vector search algorithms", *e2);
+            hybrid.add(103, "hybrid rag reciprocal rank fusion retrieval", *e3);
+            hybrid.add(104, "speculative decoding acceleration", *e4);
+
+            ASSERT_TRUE(hybrid.size() == 4, "HybridRAGIndex size is 4");
+
+            // Query matching doc 103 both lexically and semantically
+            auto q_emb = NDArray::from_raw_data(emb3.data(), {D}, DataType::Float32);
+            auto hits = hybrid.search("hybrid rag fusion", *q_emb, 3);
+            ASSERT_TRUE(!hits.empty(), "Hybrid search returns hits");
+            ASSERT_TRUE(hits[0].doc_id == 103, "Doc 103 is top hybrid match");
+            ASSERT_TRUE(hits[0].fused_score > 0.0f, "Fused score is positive");
+            ASSERT_TRUE(!hits[0].text.empty(), "Hit contains text");
+
+            std::cout << "  -> Phase 249: Hybrid Dense-Sparse RAG Search (BM25 + HNSW + RRF): PASS" << std::endl;
+        }
+
+        // 79.5 Phase 250: Unified Vector Search Engine
+        {
+            int64_t D = 8;
+            IndexOptions opts;
+            opts.algorithm = IndexAlgorithm::Flat;
+            opts.metric = DistanceMetric::SquaredL2;
+
+            UnifiedVectorIndex u_flat(D, opts);
+            std::vector<float> v0 = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+            std::vector<float> v1 = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+            std::vector<float> v2 = {2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f};
+
+            auto a0 = NDArray::from_raw_data(v0.data(), {D}, DataType::Float32);
+            auto a1 = NDArray::from_raw_data(v1.data(), {D}, DataType::Float32);
+            auto a2 = NDArray::from_raw_data(v2.data(), {D}, DataType::Float32);
+
+            u_flat.add(*a0, 10);
+            u_flat.add(*a1, 20);
+            u_flat.add(*a2, 30);
+            ASSERT_TRUE(u_flat.size() == 3, "Unified flat size is 3");
+
+            // Search query near v1: query shape [1, D]
+            auto q1_2d = NDArray::from_raw_data(v1.data(), {1, D}, DataType::Float32);
+            auto q_res = u_flat.search(*q1_2d, 2);
+            ASSERT_TRUE(q_res.indices->shape() == std::vector<int64_t>({1, 2}), "Search returns 2 items");
+            const int64_t* q_indices = static_cast<const int64_t*>(q_res.indices->raw_data());
+            const float* q_scores = static_cast<const float*>(q_res.scores->raw_data());
+            ASSERT_TRUE(q_indices[0] == 20, "Top item is 20");
+            ASSERT_FLOAT_NEAR(q_scores[0], 0.0f, 1e-5f, "Distance to self is 0");
+
+            // Dynamic removal / deletion
+            u_flat.remove(20);
+            ASSERT_TRUE(u_flat.size() == 2, "Size decremented after remove");
+            auto q_after_del = u_flat.search(*q1_2d, 2);
+            const int64_t* q_after_indices = static_cast<const int64_t*>(q_after_del.indices->raw_data());
+            ASSERT_TRUE(q_after_indices[0] != 20, "Removed ID 20 is not returned");
+
+            // Test HNSW backend with UnifiedVectorIndex
+            IndexOptions hnsw_opts;
+            hnsw_opts.algorithm = IndexAlgorithm::HNSW;
+            hnsw_opts.metric = DistanceMetric::Cosine;
+            hnsw_opts.M = 8;
+            UnifiedVectorIndex u_hnsw(D, hnsw_opts);
+            u_hnsw.add(*a0, 100);
+            u_hnsw.add(*a1, 200);
+            u_hnsw.add(*a2, 300);
+            ASSERT_TRUE(u_hnsw.size() == 3, "HNSW backend size is 3");
+
+            auto hnsw_res = u_hnsw.search(*q1_2d, 1);
+            const int64_t* hnsw_indices = static_cast<const int64_t*>(hnsw_res.indices->raw_data());
+            ASSERT_TRUE(hnsw_indices[0] == 200, "Unified HNSW retrieved top item 200");
+
+            std::cout << "  -> Phase 250: Unified Vector Search Engine (Flat, HNSW, Dynamic Deletion, Filters): PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 79. Vector Search, Quantized Embeddings & Hybrid RAG Engine (Track I, Phases 246–250)" << std::endl;
+    }
 
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;

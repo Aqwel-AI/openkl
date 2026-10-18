@@ -128,6 +128,11 @@ set(OPENKL_CORE_SOURCES
     src/core/rope.cpp
     src/core/paged_cache.cpp
     src/core/transformer_ops.cpp
+    src/core/vector_distance.cpp
+    src/core/vector_pq.cpp
+    src/core/vector_hnsw.cpp
+    src/core/vector_hybrid_rag.cpp
+    src/core/vector_index.cpp
     src/wasm/simd128.cpp
     src/wasm/wgsl.cpp
     src/wasm/typed_array.cpp
