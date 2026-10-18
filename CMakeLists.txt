@@ -124,6 +124,10 @@ set(OPENKL_CORE_SOURCES
     src/core/sparse_spmm.cpp
     src/core/sparse_solvers.cpp
     src/core/sparse_graph.cpp
+    src/core/attention_flash.cpp
+    src/core/rope.cpp
+    src/core/paged_cache.cpp
+    src/core/transformer_ops.cpp
     src/wasm/simd128.cpp
     src/wasm/wgsl.cpp
     src/wasm/typed_array.cpp

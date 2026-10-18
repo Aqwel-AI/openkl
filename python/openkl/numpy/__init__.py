@@ -1083,6 +1083,9 @@ def __getattr__(name: str) -> Any:
     if name == "sparse":
         from .. import sparse
         return sparse
+    if name == "nn":
+        from .. import nn
+        return nn
     raise AttributeError(f"module 'openkl.numpy' has no attribute '{name}'")
 
 

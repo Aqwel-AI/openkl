@@ -52,6 +52,11 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-238** | **238** | **Sparse-Sparse SpGEMM & Linear Algebra** | `src/core/sparse_spmm.cpp` | High | 🟡 Medium | CPU SIMD | ✅ Done |
 | **TSK-239** | **239** | **Iterative Krylov Solvers (CG, BiCGSTAB)** | `src/core/sparse_solvers.cpp` | Medium | 🟡 Medium | CPU SIMD | ✅ Done |
 | **TSK-240** | **240** | **Graph Neural Algebra & GCNConv Layer** | `src/core/sparse_graph.cpp`, `python/openkl/nn.py` | High | 🔴 High | GNN / Graph AI | ✅ Done |
+| **TSK-241** | **241** | **Fused Memory-Efficient FlashAttention** | `src/core/attention_flash.cpp`, `openkl/transformer/` | Very High | 🔴 High | CPU SIMD, Metal, CUDA | ✅ Done |
+| **TSK-242** | **242** | **Rotary Position Embeddings (RoPE) & ALiBi** | `src/core/rope.cpp`, `python/openkl/nn.py` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-243** | **243** | **PagedAttention Virtual Memory KV-Cache** | `src/core/paged_cache.cpp`, `python/openkl/nn.py` | Very High | 🔴 High | Multi-Sequence LLM Serving | ✅ Done |
+| **TSK-244** | **244** | **Quantized KV-Cache (INT8/FP8) & Streaming Dequant** | `src/core/paged_cache.cpp`, `python/openkl/nn.py` | High | 🔴 High | Low-Memory LLM Inference | ✅ Done |
+| **TSK-245** | **245** | **Fused SwiGLU / GeGLU & Speculative Decoding** | `src/core/transformer_ops.cpp`, `python/openkl/nn.py` | High | 🔴 High | High-Throughput LLM Serving | ✅ Done |
 
 See **[docs/FUTURE_CUSTOM_NUMPY_TASKS.md](docs/FUTURE_CUSTOM_NUMPY_TASKS.md)** for detailed phase specifications, mathematical formulations, and engineering architecture.
 

@@ -5862,6 +5862,219 @@ int main() {
         std::cout << "[PASS] 77. Sparse Tensors, Compressed Formats & Graph Neural Algebra (Track G, Phases 236–240)" << std::endl;
     }
 
+    // ==============================================================================
+    // 78. Track H: Transformer Acceleration & LLM Serving (Phases 241–245)
+    // ==============================================================================
+    {
+        std::cout << "\n--- Running Section 78: Transformer Acceleration, FlashAttention, RoPE, Paged KV-Cache & LLM Serving (Track H) ---" << std::endl;
+
+        // 78.1 Phase 241: FlashAttention-2/3 Forward and Backward
+        {
+            int64_t B = 2, H = 4, N = 64, d = 32;
+            std::vector<float> q_data(B * H * N * d, 0.05f);
+            std::vector<float> k_data(B * H * N * d, 0.02f);
+            std::vector<float> v_data(B * H * N * d, 0.10f);
+
+            // Give some variation
+            for (size_t i = 0; i < q_data.size(); ++i) q_data[i] = static_cast<float>((i % 17) - 8) * 0.05f;
+            for (size_t i = 0; i < k_data.size(); ++i) k_data[i] = static_cast<float>((i % 13) - 6) * 0.04f;
+            for (size_t i = 0; i < v_data.size(); ++i) v_data[i] = static_cast<float>((i % 19) - 9) * 0.03f;
+
+            auto Q = openkl::NDArray::from_raw_data(q_data.data(), {B, H, N, d}, openkl::DataType::Float32);
+            auto K = openkl::NDArray::from_raw_data(k_data.data(), {B, H, N, d}, openkl::DataType::Float32);
+            auto V = openkl::NDArray::from_raw_data(v_data.data(), {B, H, N, d}, openkl::DataType::Float32);
+
+            openkl::transformer::FlashAttentionConfig cfg;
+            cfg.is_causal = true;
+            cfg.block_r = 16;
+            cfg.block_c = 16;
+
+            auto fwd = openkl::transformer::flash_attention_forward(*Q, *K, *V, cfg);
+            ASSERT_TRUE(fwd.output != nullptr, "FlashAttention output not null");
+            ASSERT_TRUE(fwd.output->shape() == std::vector<int64_t>({B, H, N, d}), "FlashAttention output shape");
+            ASSERT_TRUE(fwd.logsumexp->shape() == std::vector<int64_t>({B, H, N}), "FlashAttention logsumexp shape");
+
+            // Check non-zero output
+            const float* o_ptr = static_cast<const float*>(fwd.output->raw_data());
+            float sum_abs = 0.0f;
+            for (int64_t i = 0; i < fwd.output->size(); ++i) sum_abs += std::abs(o_ptr[i]);
+            ASSERT_TRUE(sum_abs > 1.0f, "FlashAttention output contains non-trivial activations");
+
+            // Backward pass
+            auto grad_out = openkl::NDArray::from_raw_data(q_data.data(), {B, H, N, d}, openkl::DataType::Float32);
+            auto bwd = openkl::transformer::flash_attention_backward(*grad_out, *Q, *K, *V, *fwd.output, *fwd.logsumexp, cfg);
+            ASSERT_TRUE(bwd.grad_q != nullptr && bwd.grad_k != nullptr && bwd.grad_v != nullptr, "FlashAttention backward gradients not null");
+            ASSERT_TRUE(bwd.grad_q->shape() == Q->shape(), "grad_q shape");
+            ASSERT_TRUE(bwd.grad_k->shape() == K->shape(), "grad_k shape");
+            ASSERT_TRUE(bwd.grad_v->shape() == V->shape(), "grad_v shape");
+
+            std::cout << "  -> Phase 241: Fused Memory-Efficient FlashAttention-2/3 (Forward, Backward, Causal): PASS" << std::endl;
+        }
+
+        // 78.2 Phase 242: Rotary Position Embeddings (RoPE) & ALiBi Slopes
+        {
+            int64_t max_seq = 128, dim = 64;
+            auto freqs = openkl::transformer::compute_rope_freqs(max_seq, dim, 10000.0);
+            ASSERT_TRUE(freqs.cos->shape() == std::vector<int64_t>({max_seq, dim / 2}), "RoPE cos shape");
+            ASSERT_TRUE(freqs.sin->shape() == std::vector<int64_t>({max_seq, dim / 2}), "RoPE sin shape");
+
+            // Test cos^2 + sin^2 = 1.0
+            const float* c_ptr = static_cast<const float*>(freqs.cos->raw_data());
+            const float* s_ptr = static_cast<const float*>(freqs.sin->raw_data());
+            for (int64_t i = 0; i < max_seq * (dim / 2); ++i) {
+                float norm_sq = c_ptr[i] * c_ptr[i] + s_ptr[i] * s_ptr[i];
+                ASSERT_FLOAT_NEAR(norm_sq, 1.0f, 1e-5, "RoPE cos^2 + sin^2 = 1");
+            }
+
+            // Test rotation and norm preservation
+            std::vector<float> x_data(2 * 4 * max_seq * dim, 1.0f);
+            for (int64_t i = 0; i < static_cast<int64_t>(x_data.size()); ++i) {
+                x_data[i] = static_cast<float>((i % 23) - 11) * 0.1f;
+            }
+            auto X = openkl::NDArray::from_raw_data(x_data.data(), {2, 4, max_seq, dim}, openkl::DataType::Float32);
+
+            auto X_rot = openkl::transformer::apply_rotary_pos_emb(*X, *freqs.cos, *freqs.sin, "split_half");
+            ASSERT_TRUE(X_rot->shape() == X->shape(), "RoPE rotated shape");
+
+            // Test backward (adjoint rotation)
+            auto X_recon = openkl::transformer::rope_backward(*X_rot, *freqs.cos, *freqs.sin, "split_half");
+            const float* x_orig = static_cast<const float*>(X->raw_data());
+            const float* x_rec = static_cast<const float*>(X_recon->raw_data());
+            for (int64_t i = 0; i < X->size(); ++i) {
+                ASSERT_FLOAT_NEAR(x_rec[i], x_orig[i], 1e-4, "RoPE forward then backward reconstructs original");
+            }
+
+            // Test ALiBi bias
+            auto alibi = openkl::transformer::compute_alibi_bias(8, 32, 32, true);
+            ASSERT_TRUE(alibi->shape() == std::vector<int64_t>({8, 32, 32}), "ALiBi bias shape");
+            const float* alibi_ptr = static_cast<const float*>(alibi->raw_data());
+            ASSERT_FLOAT_NEAR(alibi_ptr[0], 0.0f, 1e-6, "ALiBi diagonal bias is 0");
+            ASSERT_TRUE(alibi_ptr[1] <= -1e8f, "ALiBi causal upper triangle is masked");
+
+            std::cout << "  -> Phase 242: Rotary Position Embeddings (RoPE) & ALiBi Context Encodings: PASS" << std::endl;
+        }
+
+        // 78.3 Phase 243: PagedAttention & Continuous Virtual Memory KV-Cache
+        {
+            openkl::transformer::PagedCacheConfig cfg;
+            cfg.num_blocks = 64;
+            cfg.block_size = 16;
+            cfg.num_heads = 4;
+            cfg.head_dim = 32;
+
+            openkl::transformer::PagedKVCache paged_cache(cfg);
+            ASSERT_TRUE(paged_cache.num_free_blocks() == 64, "Initial free physical blocks");
+
+            int64_t seq1 = paged_cache.create_sequence();
+            int64_t seq2 = paged_cache.create_sequence();
+
+            // Append 35 tokens to seq1 (requires ceil(35/16) = 3 blocks)
+            std::vector<float> tok_data(cfg.num_heads * cfg.head_dim, 0.5f);
+            auto k_tok = openkl::NDArray::from_raw_data(tok_data.data(), {cfg.num_heads, cfg.head_dim}, openkl::DataType::Float32);
+            auto v_tok = openkl::NDArray::from_raw_data(tok_data.data(), {cfg.num_heads, cfg.head_dim}, openkl::DataType::Float32);
+
+            for (int i = 0; i < 35; ++i) {
+                paged_cache.append_token(seq1, *k_tok, *v_tok);
+            }
+
+            ASSERT_TRUE(paged_cache.get_seq_length(seq1) == 35, "Seq1 length is 35");
+            ASSERT_TRUE(paged_cache.get_block_table(seq1).size() == 3, "Seq1 allocated 3 physical blocks");
+            ASSERT_TRUE(paged_cache.num_free_blocks() == 61, "61 blocks remaining");
+
+            // Fork sequence (prefix caching / prompt sharing)
+            int64_t seq1_child = paged_cache.fork_sequence(seq1);
+            ASSERT_TRUE(paged_cache.get_seq_length(seq1_child) == 35, "Forked seq inherits length");
+            ASSERT_TRUE(paged_cache.num_free_blocks() == 61, "Forked seq shares physical blocks without allocation");
+
+            // Decode attention across sequences
+            std::vector<float> q_data(2 * cfg.num_heads * cfg.head_dim, 0.2f);
+            auto Q_dec = openkl::NDArray::from_raw_data(q_data.data(), {2, cfg.num_heads, cfg.head_dim}, openkl::DataType::Float32);
+            auto dec_out = paged_cache.paged_attention_decode(*Q_dec, {seq1, seq1_child});
+            ASSERT_TRUE(dec_out->shape() == std::vector<int64_t>({2, cfg.num_heads, cfg.head_dim}), "Decode attention shape");
+
+            // Free sequences
+            paged_cache.free_sequence(seq1);
+            paged_cache.free_sequence(seq1_child);
+            paged_cache.free_sequence(seq2);
+            ASSERT_TRUE(paged_cache.num_free_blocks() == 64, "All physical blocks reclaimed after free");
+
+            std::cout << "  -> Phase 243: PagedAttention & Continuous Virtual Memory KV-Cache (Blocks, Fork, Decode): PASS" << std::endl;
+        }
+
+        // 78.4 Phase 244: Quantized KV Cache (INT8 & FP8) with Streaming Dequantization
+        {
+            openkl::transformer::PagedCacheConfig cfg;
+            cfg.num_blocks = 32;
+            cfg.block_size = 16;
+            cfg.num_heads = 4;
+            cfg.head_dim = 32;
+
+            openkl::transformer::QuantizedPagedKVCache q_cache(cfg, openkl::transformer::CacheQuantMode::INT8);
+            ASSERT_TRUE(q_cache.compression_ratio() > 3.5, "INT8 KV cache compression ratio > 3.5x");
+
+            int64_t seq = q_cache.create_sequence();
+            std::vector<float> tok_data(cfg.num_heads * cfg.head_dim, 1.25f);
+            auto k_tok = openkl::NDArray::from_raw_data(tok_data.data(), {cfg.num_heads, cfg.head_dim}, openkl::DataType::Float32);
+            auto v_tok = openkl::NDArray::from_raw_data(tok_data.data(), {cfg.num_heads, cfg.head_dim}, openkl::DataType::Float32);
+
+            for (int i = 0; i < 20; ++i) {
+                q_cache.append_token_quantized(seq, *k_tok, *v_tok);
+            }
+            ASSERT_TRUE(q_cache.get_seq_length(seq) == 20, "Quantized seq length is 20");
+
+            // Streaming dequantized decode attention
+            std::vector<float> q_data(1 * cfg.num_heads * cfg.head_dim, 0.3f);
+            auto Q_dec = openkl::NDArray::from_raw_data(q_data.data(), {1, cfg.num_heads, cfg.head_dim}, openkl::DataType::Float32);
+            auto q_dec_out = q_cache.paged_attention_decode_quantized(*Q_dec, {seq});
+            ASSERT_TRUE(q_dec_out->shape() == std::vector<int64_t>({1, cfg.num_heads, cfg.head_dim}), "Quantized decode attention shape");
+            const float* qd_ptr = static_cast<const float*>(q_dec_out->raw_data());
+            ASSERT_FLOAT_NEAR(qd_ptr[0], 1.25f, 0.05f, "Streaming dequantized attention matches expected value");
+
+            q_cache.free_sequence(seq);
+            std::cout << "  -> Phase 244: Quantized KV Cache & Dynamic Streaming Dequantization (INT8, FP8): PASS" << std::endl;
+        }
+
+        // 78.5 Phase 245: Fused Transformer Inference Pipeline & Speculative Decoding
+        {
+            int64_t M = 8, in_f = 16, h_dim = 32, out_f = 16;
+            std::vector<float> x_data(M * in_f, 0.2f);
+            std::vector<float> wg_data(h_dim * in_f, 0.1f);
+            std::vector<float> wu_data(h_dim * in_f, 0.15f);
+            std::vector<float> wd_data(out_f * h_dim, 0.05f);
+
+            auto X = openkl::NDArray::from_raw_data(x_data.data(), {M, in_f}, openkl::DataType::Float32);
+            auto Wg = openkl::NDArray::from_raw_data(wg_data.data(), {h_dim, in_f}, openkl::DataType::Float32);
+            auto Wu = openkl::NDArray::from_raw_data(wu_data.data(), {h_dim, in_f}, openkl::DataType::Float32);
+            auto Wd = openkl::NDArray::from_raw_data(wd_data.data(), {out_f, h_dim}, openkl::DataType::Float32);
+
+            auto swiglu_out = openkl::transformer::fused_swiglu(*X, *Wg, *Wu, *Wd);
+            ASSERT_TRUE(swiglu_out->shape() == std::vector<int64_t>({M, out_f}), "Fused SwiGLU shape");
+
+            auto geglu_out = openkl::transformer::fused_geglu(*X, *Wg, *Wu, *Wd);
+            ASSERT_TRUE(geglu_out->shape() == std::vector<int64_t>({M, out_f}), "Fused GeGLU shape");
+
+            // Test speculative decoding verification
+            int64_t K = 4, vocab = 100;
+            std::vector<float> logits(5 * vocab, 0.0f);
+            std::vector<int64_t> draft_tokens = {10, 20, 30, 40};
+            std::vector<double> draft_probs = {0.8, 0.7, 0.6, 0.5};
+
+            // Set high logits for the draft tokens so target model accepts them
+            for (int k = 0; k < 4; ++k) {
+                logits[k * vocab + draft_tokens[k]] = 10.0f;
+            }
+            auto target_logits = openkl::NDArray::from_raw_data(logits.data(), {5, vocab}, openkl::DataType::Float32);
+
+            auto spec_res = openkl::transformer::speculative_verify(*target_logits, draft_tokens, draft_probs, 1.0, 12345);
+            ASSERT_TRUE(spec_res.num_accepted >= 3, "High probability draft tokens accepted in speculative verification");
+            ASSERT_TRUE(spec_res.bonus_token >= 0 && spec_res.bonus_token < vocab, "Valid bonus token sampled");
+
+            std::cout << "  -> Phase 245: Fused SwiGLU/GeGLU & Speculative Decoding Rejection Sampling: PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 78. Transformer Hardware Acceleration, FlashAttention, RoPE, Paged KV-Cache & LLM Serving (Track H, Phases 241–245)" << std::endl;
+    }
+
 
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;

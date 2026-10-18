@@ -91,6 +91,11 @@ flowchart TD
 | **TSK-238** | **238** | **Sparse-Sparse SpGEMM & Linear Algebra** | `src/core/sparse_spmm.cpp` | High | 🟡 Medium | CPU SIMD | ✅ Done | Gustavson's symbolic structure prediction and dense row accumulator SpGEMM ($C = A \times B$), plus sparse addition. |
 | **TSK-239** | **239** | **Iterative Krylov Solvers (CG, BiCGSTAB)** | `src/core/sparse_solvers.cpp` | Medium | 🟡 Medium | CPU SIMD | ✅ Done | Vectorized Conjugate Gradient (`cg`) and BiCGSTAB (`bicgstab`) solvers with Jacobi diagonal preconditioning. |
 | **TSK-240** | **240** | **Graph Neural Algebra & GCNConv Layer** | `src/core/sparse_graph.cpp`, `python/openkl/nn.py` | High | 🔴 High | GNN / Graph AI | ✅ Done | Symmetric normalized Graph Laplacian ($L_{\text{sym}} = I - D^{-1/2} A D^{-1/2}$), Kipf & Welling GCN normalized adjacency ($\hat{A}$), and `nn.GCNConv`. |
+| **TSK-241** | **241** | **Fused Memory-Efficient FlashAttention** | `src/core/attention_flash.cpp`, `openkl/transformer/` | Very High | 🔴 High | CPU SIMD, Metal, CUDA | ✅ Done | Online softmax tiling forward/backward pass with $O(N)$ SRAM footprint, causal masking, and logit softcapping. |
+| **TSK-242** | **242** | **Rotary Position Embeddings (RoPE) & ALiBi** | `src/core/rope.cpp`, `python/openkl/nn.py` | High | 🔴 High | CPU SIMD, Metal | ✅ Done | Complex frequency precomputation, split-half and interleaved rotation modes, backward adjoint, and ALiBi slope bias. |
+| **TSK-243** | **243** | **PagedAttention Virtual Memory KV-Cache** | `src/core/paged_cache.cpp`, `python/openkl/nn.py` | Very High | 🔴 High | Multi-Sequence LLM Serving | ✅ Done | Paged physical block allocator, BlockTable mapping, zero-copy COW fork sequence prompt sharing, and paged decode attention. |
+| **TSK-244** | **244** | **Quantized KV-Cache (INT8/FP8) & Streaming Dequant** | `src/core/paged_cache.cpp`, `python/openkl/nn.py` | High | 🔴 High | Low-Memory LLM Inference | ✅ Done | INT8 / FP8 quantized key-value pools, dynamic per-head scale factors, 3.5x–4x memory compression, register-level streaming dequant. |
+| **TSK-245** | **245** | **Fused SwiGLU / GeGLU & Speculative Decoding** | `src/core/transformer_ops.cpp`, `python/openkl/nn.py` | High | 🔴 High | High-Throughput LLM Serving | ✅ Done | Cache-blocked fused SwiGLU and GeGLU feed-forward networks, and vectorized speculative decoding parallel rejection sampler. |
 
 ---
 
@@ -222,6 +227,52 @@ flowchart TD
 * **Technical Scope**:
   - Complete standalone HTML5 test harness generator `generate_in_browser_harness_html()` with WebGPU and SIMD128 detection.
   - Software execution simulator benchmarking GFLOPS throughput and SIMD speedups.
+
+---
+
+### 6. Track H: Transformer Acceleration & LLM Serving (Phases 241–245) - [COMPLETED]
+
+#### Phase 241: Fused Memory-Efficient FlashAttention (FlashAttention-2/3 Algorithm)
+* **Objective**: Eliminate the $O(N^2)$ memory bandwidth bottleneck of standard scaled dot-product attention through online softmax tiling and register recomputation.
+* **Technical Scope**:
+  - Tiled online softmax algorithm maintaining running row maximums $m_i$ and normalizer sums $\ell_i$ directly in fast cache.
+  - Recomputation-based backward pass computing $\nabla Q, \nabla K, \nabla V$ from logsumexp values without storing the full $N \times N$ attention matrix in DRAM.
+  - Causal masking ($j > i$ masked) and Gemma-2 style logit softcapping ($\text{softcap} \times \tanh(S_{ij} / \text{softcap})$).
+  - High-level `FlashAttention` module in `openkl.nn`.
+
+#### Phase 242: Rotary Position Embeddings (RoPE) & ALiBi Context Encodings
+* **Objective**: Hardware-accelerated relative position encodings for modern open weights LLMs (LLaMA, Mistral, Gemma, Falcon).
+* **Technical Scope**:
+  - Precomputation of complex inverse frequencies and cosine/sine tables: $\Theta_i = b^{-2i/d} \cdot \text{scale}$.
+  - Split-half mode (first half and second half rotation) and interleaved mode (adjacent even-odd pairs).
+  - Exact backward adjoint kernel (`rope_backward`) recovering unrotated gradients.
+  - ALiBi relative position geometric slope generation ($m_h = 2^{-8(h+1)/H}$) and attention bias construction.
+  - `RotaryEmbedding` layer and `apply_rotary_pos_emb` / `alibi_bias` utilities in `openkl.nn`.
+
+#### Phase 243: PagedAttention & Continuous Virtual Memory KV-Cache
+* **Objective**: Zero-fragmentation virtual memory paging for multi-sequence Key-Value caching inspired by vLLM.
+* **Technical Scope**:
+  - Non-contiguous physical block allocator with lock-free block management and per-sequence `BlockTable`.
+  - Dynamic single-token append and multi-token prefix insertion across block boundaries.
+  - Zero-copy Prompt / Prefix Caching via Copy-On-Write (`fork_sequence`) referencing parent physical blocks without duplication.
+  - Paged decode attention kernel computing single-query attention across fragmented physical memory blocks.
+  - `PagedKVCache` high-level abstraction in `openkl.nn`.
+
+#### Phase 244: Quantized KV-Cache (INT8 / FP8) with Dynamic Streaming Dequantization
+* **Objective**: Compress KV-cache memory footprint by 50%–75% for massive context windows (32k–128k).
+* **Technical Scope**:
+  - `QuantizedPagedKVCache` supporting INT8 symmetric quantization and OCP FP8 formats (E4M3, E5M2).
+  - Dynamic per-head scale factor tracking: $x_{\text{int8}} = \text{round}(x / \text{scale})$.
+  - Streaming register-level dequantization during paged decode attention without writing float32 intermediate buffers to DRAM.
+  - `QuantizedKVCache` class in `openkl.nn`.
+
+#### Phase 245: Fused SwiGLU / GeGLU Feed-Forward Networks & Speculative Decoding Engine
+* **Objective**: End-to-end LLM Transformer acceleration combining fused non-linear MLP projections and speculative rejection sampling.
+* **Technical Scope**:
+  - Cache-blocked fused SwiGLU: $Y = (X W_{\text{gate}}^T \odot \text{silu}(X W_{\text{up}}^T)) W_{\text{down}}^T + b_{\text{down}}$.
+  - Cache-blocked fused GeGLU: $Y = (X W_{\text{gate}}^T \odot \text{gelu}(X W_{\text{up}}^T)) W_{\text{down}}^T + b_{\text{down}}$ with fast tanh approximation.
+  - Vectorized speculative decoding engine (`speculative_verify`): parallel rejection sampling verifying $K$ draft tokens against target logits in a single verification pass with bonus token generation.
+  - Complete `TransformerBlock` and `SpeculativeDecoder` in `openkl.nn`.
 
 ---
 

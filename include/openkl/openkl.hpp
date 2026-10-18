@@ -54,6 +54,7 @@
 #include "openkl/ai/rag_engine.hpp"
 #include "openkl/ai/ml_engine.hpp"
 #include "openkl/ai/dl_loader.hpp"
+#include "openkl/transformer.hpp"
 
 // Distributed
 #include "openkl/distributed/consensus.hpp"

@@ -21,6 +21,7 @@
 #include "openkl/storage/arrow_tensor.hpp"
 #include "openkl/storage/parquet_tensor.hpp"
 #include "openkl/storage/shm_tensor.hpp"
+#include "openkl/transformer.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -3106,6 +3107,122 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("sparse_adjacency_from_edges", &sparse::adjacency_from_edges,
           py::arg("src"), py::arg("dst"), py::arg("weights") = nullptr,
           py::arg("num_nodes") = -1, py::arg("symmetric") = false);
+
+    // ==============================================================================
+    // Track H: Transformer Acceleration & LLM Serving (Phases 241–245)
+    // ==============================================================================
+
+    // Phase 241: FlashAttention-2/3
+    py::class_<transformer::FlashAttentionConfig>(m, "FlashAttentionConfig")
+        .def(py::init<>())
+        .def_readwrite("scale", &transformer::FlashAttentionConfig::scale)
+        .def_readwrite("is_causal", &transformer::FlashAttentionConfig::is_causal)
+        .def_readwrite("block_r", &transformer::FlashAttentionConfig::block_r)
+        .def_readwrite("block_c", &transformer::FlashAttentionConfig::block_c)
+        .def_readwrite("dropout_p", &transformer::FlashAttentionConfig::dropout_p)
+        .def_readwrite("softcap", &transformer::FlashAttentionConfig::softcap);
+
+    py::class_<transformer::FlashAttentionForwardResult>(m, "FlashAttentionForwardResult")
+        .def_readonly("output", &transformer::FlashAttentionForwardResult::output)
+        .def_readonly("logsumexp", &transformer::FlashAttentionForwardResult::logsumexp);
+
+    py::class_<transformer::FlashAttentionBackwardResult>(m, "FlashAttentionBackwardResult")
+        .def_readonly("grad_q", &transformer::FlashAttentionBackwardResult::grad_q)
+        .def_readonly("grad_k", &transformer::FlashAttentionBackwardResult::grad_k)
+        .def_readonly("grad_v", &transformer::FlashAttentionBackwardResult::grad_v);
+
+    m.def("flash_attention_forward", &transformer::flash_attention_forward,
+          py::arg("q"), py::arg("k"), py::arg("v"),
+          py::arg("config") = transformer::FlashAttentionConfig{});
+
+    m.def("flash_attention_backward", &transformer::flash_attention_backward,
+          py::arg("grad_out"), py::arg("q"), py::arg("k"), py::arg("v"),
+          py::arg("out"), py::arg("logsumexp"),
+          py::arg("config") = transformer::FlashAttentionConfig{});
+
+    // Phase 242: Rotary Position Embeddings (RoPE) & ALiBi
+    py::class_<transformer::RoPEFreqs>(m, "RoPEFreqs")
+        .def_readonly("cos", &transformer::RoPEFreqs::cos)
+        .def_readonly("sin", &transformer::RoPEFreqs::sin);
+
+    m.def("compute_rope_freqs", &transformer::compute_rope_freqs,
+          py::arg("max_seq_len"), py::arg("dim"), py::arg("base") = 10000.0, py::arg("scale") = 1.0);
+
+    m.def("apply_rotary_pos_emb", &transformer::apply_rotary_pos_emb,
+          py::arg("x"), py::arg("cos"), py::arg("sin"), py::arg("mode") = "split_half");
+
+    m.def("rope_backward", &transformer::rope_backward,
+          py::arg("grad_out"), py::arg("cos"), py::arg("sin"), py::arg("mode") = "split_half");
+
+    m.def("compute_alibi_bias", &transformer::compute_alibi_bias,
+          py::arg("num_heads"), py::arg("seq_len_q"), py::arg("seq_len_k"), py::arg("causal") = true);
+
+    // Phase 243: PagedAttention & Continuous Virtual Memory KV-Cache
+    py::class_<transformer::PagedCacheConfig>(m, "PagedCacheConfig")
+        .def(py::init<>())
+        .def_readwrite("num_blocks", &transformer::PagedCacheConfig::num_blocks)
+        .def_readwrite("block_size", &transformer::PagedCacheConfig::block_size)
+        .def_readwrite("num_heads", &transformer::PagedCacheConfig::num_heads)
+        .def_readwrite("head_dim", &transformer::PagedCacheConfig::head_dim)
+        .def_readwrite("dtype", &transformer::PagedCacheConfig::dtype);
+
+    py::class_<transformer::PagedKVCache, std::shared_ptr<transformer::PagedKVCache>>(m, "PagedKVCache")
+        .def(py::init<const transformer::PagedCacheConfig&>(), py::arg("config"))
+        .def("create_sequence", &transformer::PagedKVCache::create_sequence)
+        .def("free_sequence", &transformer::PagedKVCache::free_sequence, py::arg("seq_id"))
+        .def("fork_sequence", &transformer::PagedKVCache::fork_sequence, py::arg("parent_seq_id"))
+        .def("append_token", &transformer::PagedKVCache::append_token, py::arg("seq_id"), py::arg("key_token"), py::arg("val_token"))
+        .def("append_sequence", &transformer::PagedKVCache::append_sequence, py::arg("seq_id"), py::arg("keys"), py::arg("values"))
+        .def("get_seq_length", &transformer::PagedKVCache::get_seq_length, py::arg("seq_id"))
+        .def("get_block_table", &transformer::PagedKVCache::get_block_table, py::arg("seq_id"))
+        .def("num_free_blocks", &transformer::PagedKVCache::num_free_blocks)
+        .def("total_blocks", &transformer::PagedKVCache::total_blocks)
+        .def("block_size", &transformer::PagedKVCache::block_size)
+        .def("num_heads", &transformer::PagedKVCache::num_heads)
+        .def("head_dim", &transformer::PagedKVCache::head_dim)
+        .def("key_pool", &transformer::PagedKVCache::key_pool)
+        .def("val_pool", &transformer::PagedKVCache::val_pool)
+        .def("paged_attention_decode", &transformer::PagedKVCache::paged_attention_decode,
+             py::arg("query"), py::arg("seq_ids"), py::arg("scale") = 0.0f);
+
+    // Phase 244: Quantized KV Cache
+    py::enum_<transformer::CacheQuantMode>(m, "CacheQuantMode")
+        .value("None", transformer::CacheQuantMode::None)
+        .value("INT8", transformer::CacheQuantMode::INT8)
+        .value("FP8_E4M3", transformer::CacheQuantMode::FP8_E4M3)
+        .value("FP8_E5M2", transformer::CacheQuantMode::FP8_E5M2)
+        .export_values();
+
+    py::class_<transformer::QuantizedPagedKVCache, transformer::PagedKVCache, std::shared_ptr<transformer::QuantizedPagedKVCache>>(m, "QuantizedPagedKVCache")
+        .def(py::init<const transformer::PagedCacheConfig&, transformer::CacheQuantMode>(),
+             py::arg("config"), py::arg("quant_mode") = transformer::CacheQuantMode::INT8)
+        .def("quant_mode", &transformer::QuantizedPagedKVCache::quant_mode)
+        .def("compression_ratio", &transformer::QuantizedPagedKVCache::compression_ratio)
+        .def("append_token_quantized", &transformer::QuantizedPagedKVCache::append_token_quantized,
+             py::arg("seq_id"), py::arg("key_token"), py::arg("val_token"))
+        .def("paged_attention_decode_quantized", &transformer::QuantizedPagedKVCache::paged_attention_decode_quantized,
+             py::arg("query"), py::arg("seq_ids"), py::arg("scale") = 0.0f)
+        .def("key_scales", &transformer::QuantizedPagedKVCache::key_scales)
+        .def("val_scales", &transformer::QuantizedPagedKVCache::val_scales);
+
+    // Phase 245: Fused SwiGLU / GeGLU & Speculative Decoding
+    m.def("fused_swiglu", &transformer::fused_swiglu,
+          py::arg("x"), py::arg("w_gate"), py::arg("w_up"), py::arg("w_down"),
+          py::arg("b_down") = nullptr);
+
+    m.def("fused_geglu", &transformer::fused_geglu,
+          py::arg("x"), py::arg("w_gate"), py::arg("w_up"), py::arg("w_down"),
+          py::arg("b_down") = nullptr);
+
+    py::class_<transformer::SpeculativeResult>(m, "SpeculativeResult")
+        .def_readonly("num_accepted", &transformer::SpeculativeResult::num_accepted)
+        .def_readonly("accepted_tokens", &transformer::SpeculativeResult::accepted_tokens)
+        .def_readonly("bonus_token", &transformer::SpeculativeResult::bonus_token)
+        .def_readonly("acceptance_rate", &transformer::SpeculativeResult::acceptance_rate);
+
+    m.def("speculative_verify", &transformer::speculative_verify,
+          py::arg("target_logits"), py::arg("draft_tokens"), py::arg("draft_probs"),
+          py::arg("temperature") = 1.0, py::arg("random_seed") = 0);
 }
 
 

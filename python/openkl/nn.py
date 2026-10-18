@@ -349,3 +349,325 @@ class GCNConv(Module):
             out = out + self.bias
         return out
 
+
+# ==============================================================================
+# Track H: Transformer Acceleration, FlashAttention, RoPE, KV-Cache & LLM Serving
+# ==============================================================================
+
+class FlashAttention(Module):
+    """
+    Phase 241: Fused Memory-Efficient FlashAttention (FlashAttention-2/3 Algorithm).
+    Computes scaled dot-product attention via online softmax tiling in O(N) memory,
+    bypassing the O(N^2) memory bandwidth bottleneck.
+    """
+    def __init__(
+        self,
+        embed_dim: int,
+        num_heads: int,
+        causal: bool = True,
+        dropout: float = 0.0,
+        softcap: float = 0.0,
+        bias: bool = False
+    ):
+        super().__init__()
+        assert embed_dim % num_heads == 0, "embed_dim must be divisible by num_heads"
+        self.embed_dim = embed_dim
+        self.num_heads = num_heads
+        self.head_dim = embed_dim // num_heads
+        self.causal = causal
+        self.dropout = dropout
+        self.softcap = softcap
+
+        self.q_proj = Linear(embed_dim, embed_dim, bias=bias)
+        self.k_proj = Linear(embed_dim, embed_dim, bias=bias)
+        self.v_proj = Linear(embed_dim, embed_dim, bias=bias)
+        self.out_proj = Linear(embed_dim, embed_dim, bias=bias)
+
+    def forward(
+        self,
+        x: NDArray,
+        causal: Optional[bool] = None,
+        rotary_emb: Optional['RotaryEmbedding'] = None
+    ) -> NDArray:
+        from . import _openkl
+        B, S, D = x.shape
+        H = self.num_heads
+        d = self.head_dim
+
+        q = self.q_proj(x).reshape([B, S, H, d]).transpose([0, 2, 1, 3])  # [B, H, S, d]
+        k = self.k_proj(x).reshape([B, S, H, d]).transpose([0, 2, 1, 3])  # [B, H, S, d]
+        v = self.v_proj(x).reshape([B, S, H, d]).transpose([0, 2, 1, 3])  # [B, H, S, d]
+
+        if rotary_emb is not None:
+            q = rotary_emb(q)
+            k = rotary_emb(k)
+
+        config = _openkl.FlashAttentionConfig()
+        config.scale = 1.0 / math.sqrt(d)
+        config.is_causal = self.causal if causal is None else causal
+        config.dropout_p = self.dropout
+        config.softcap = self.softcap
+        config.block_r = 32
+        config.block_c = 32
+
+        fwd_res = _openkl.flash_attention_forward(q._handle, k._handle, v._handle, config)
+        out_arr = NDArray(fwd_res.output)  # [B, H, S, d]
+
+        # Reshape to [B, S, D]
+        context = out_arr.transpose([0, 2, 1, 3]).reshape([B, S, D])
+        return self.out_proj(context)
+
+
+class RotaryEmbedding(Module):
+    """
+    Phase 242: Rotary Position Embedding (RoPE).
+    Precomputes complex exponential rotation tables and applies rotation to Q/K tensors.
+    """
+    def __init__(self, dim: int, max_seq_len: int = 4096, base: float = 10000.0, scale: float = 1.0):
+        super().__init__()
+        from . import _openkl
+        self.dim = dim
+        self.max_seq_len = max_seq_len
+        self.base = base
+        self.scale = scale
+
+        freqs = _openkl.compute_rope_freqs(max_seq_len, dim, base, scale)
+        self.cos = NDArray(freqs.cos)
+        self.sin = NDArray(freqs.sin)
+
+    def forward(self, x: NDArray, mode: str = "split_half") -> NDArray:
+        from . import _openkl
+        rotated = _openkl.apply_rotary_pos_emb(x._handle, self.cos._handle, self.sin._handle, mode)
+        return NDArray(rotated, requires_grad=x.requires_grad)
+
+
+def apply_rotary_pos_emb(x: NDArray, cos: NDArray, sin: NDArray, mode: str = "split_half") -> NDArray:
+    """Phase 242: Functional interface to apply RoPE rotation."""
+    from . import _openkl
+    return NDArray(_openkl.apply_rotary_pos_emb(x._handle, cos._handle, sin._handle, mode), requires_grad=x.requires_grad)
+
+
+def alibi_bias(num_heads: int, seq_len_q: int, seq_len_k: int, causal: bool = True) -> NDArray:
+    """Phase 242: Functional interface to compute ALiBi head slopes and biases."""
+    from . import _openkl
+    return NDArray(_openkl.compute_alibi_bias(num_heads, seq_len_q, seq_len_k, causal))
+
+
+class PagedKVCache:
+    """
+    Phase 243: Paged Virtual Memory Key-Value Cache.
+    Allocates non-contiguous physical blocks with a per-sequence BlockTable,
+    enabling dynamic token appending, prefix caching (prompt sharing), and paged decode FlashAttention.
+    """
+    def __init__(
+        self,
+        num_blocks: int = 512,
+        block_size: int = 16,
+        num_heads: int = 32,
+        head_dim: int = 64,
+        dtype: str = "float32"
+    ):
+        from . import _openkl
+        config = _openkl.PagedCacheConfig()
+        config.num_blocks = num_blocks
+        config.block_size = block_size
+        config.num_heads = num_heads
+        config.head_dim = head_dim
+        self._handle = _openkl.PagedKVCache(config)
+        self.block_size = block_size
+        self.num_heads = num_heads
+        self.head_dim = head_dim
+
+    def create_sequence(self) -> int:
+        return self._handle.create_sequence()
+
+    def free_sequence(self, seq_id: int) -> None:
+        self._handle.free_sequence(seq_id)
+
+    def fork_sequence(self, parent_seq_id: int) -> int:
+        """Zero-copy prompt / prefix sharing (Copy-On-Write block referencing)."""
+        return self._handle.fork_sequence(parent_seq_id)
+
+    def append_token(self, seq_id: int, key_token: NDArray, val_token: NDArray) -> None:
+        self._handle.append_token(seq_id, key_token._handle, val_token._handle)
+
+    def append_sequence(self, seq_id: int, keys: NDArray, values: NDArray) -> None:
+        self._handle.append_sequence(seq_id, keys._handle, values._handle)
+
+    def get_seq_length(self, seq_id: int) -> int:
+        return self._handle.get_seq_length(seq_id)
+
+    def get_block_table(self, seq_id: int) -> List[int]:
+        return self._handle.get_block_table(seq_id)
+
+    def num_free_blocks(self) -> int:
+        return self._handle.num_free_blocks()
+
+    def decode_attention(self, query: NDArray, seq_ids: List[int], scale: float = 0.0) -> NDArray:
+        """Single-query decode attention across paged physical memory blocks."""
+        out = self._handle.paged_attention_decode(query._handle, seq_ids, scale)
+        return NDArray(out)
+
+
+class QuantizedKVCache:
+    """
+    Phase 244: Quantized Paged KV Cache (INT8 / FP8) with Streaming Dequantization.
+    Compresses key-value pools to 8-bit storage, achieving 50%-75% memory footprint reduction.
+    """
+    def __init__(
+        self,
+        num_blocks: int = 512,
+        block_size: int = 16,
+        num_heads: int = 32,
+        head_dim: int = 64,
+        quant_mode: str = "INT8"
+    ):
+        from . import _openkl
+        config = _openkl.PagedCacheConfig()
+        config.num_blocks = num_blocks
+        config.block_size = block_size
+        config.num_heads = num_heads
+        config.head_dim = head_dim
+
+        q_enum = _openkl.CacheQuantMode.INT8
+        if quant_mode.upper() == "FP8_E4M3":
+            q_enum = _openkl.CacheQuantMode.FP8_E4M3
+        elif quant_mode.upper() == "FP8_E5M2":
+            q_enum = _openkl.CacheQuantMode.FP8_E5M2
+
+        self._handle = _openkl.QuantizedPagedKVCache(config, q_enum)
+
+    def create_sequence(self) -> int:
+        return self._handle.create_sequence()
+
+    def free_sequence(self, seq_id: int) -> None:
+        self._handle.free_sequence(seq_id)
+
+    def fork_sequence(self, parent_seq_id: int) -> int:
+        return self._handle.fork_sequence(parent_seq_id)
+
+    def append_token(self, seq_id: int, key_token: NDArray, val_token: NDArray) -> None:
+        self._handle.append_token_quantized(seq_id, key_token._handle, val_token._handle)
+
+    def get_seq_length(self, seq_id: int) -> int:
+        return self._handle.get_seq_length(seq_id)
+
+    def compression_ratio(self) -> float:
+        return self._handle.compression_ratio()
+
+    def decode_attention(self, query: NDArray, seq_ids: List[int], scale: float = 0.0) -> NDArray:
+        out = self._handle.paged_attention_decode_quantized(query._handle, seq_ids, scale)
+        return NDArray(out)
+
+
+class SwiGLU(Module):
+    """
+    Phase 245: Fused SwiGLU Feed-Forward Network.
+    Computes Y = (Linear_gate(X) * silu(Linear_up(X))) @ W_down.T + b_down
+    in a cache-blocked single memory pass.
+    """
+    def __init__(self, in_features: int, hidden_dim: int, out_features: Optional[int] = None, bias: bool = False):
+        super().__init__()
+        self.in_features = in_features
+        self.hidden_dim = hidden_dim
+        self.out_features = out_features or in_features
+
+        k = 1.0 / math.sqrt(in_features)
+        w_gate = np.random.uniform(-k, k, (hidden_dim, in_features)).astype(np.float32)
+        w_up = np.random.uniform(-k, k, (hidden_dim, in_features)).astype(np.float32)
+        w_down = np.random.uniform(-k, k, (self.out_features, hidden_dim)).astype(np.float32)
+
+        self.w_gate = Parameter(knp.array(w_gate))
+        self.w_up = Parameter(knp.array(w_up))
+        self.w_down = Parameter(knp.array(w_down))
+
+        if bias:
+            b_down = np.zeros((self.out_features,), dtype=np.float32)
+            self.b_down: Optional[Parameter] = Parameter(knp.array(b_down))
+        else:
+            self.b_down = None
+
+    def forward(self, x: NDArray) -> NDArray:
+        from . import _openkl
+        bd_handle = self.b_down._handle if self.b_down is not None else None
+        res = _openkl.fused_swiglu(x._handle, self.w_gate._handle, self.w_up._handle, self.w_down._handle, bd_handle)
+        return NDArray(res)
+
+
+class GeGLU(Module):
+    """
+    Phase 245: Fused GeGLU Feed-Forward Network.
+    Computes Y = (Linear_gate(X) * gelu(Linear_up(X))) @ W_down.T + b_down.
+    """
+    def __init__(self, in_features: int, hidden_dim: int, out_features: Optional[int] = None, bias: bool = False):
+        super().__init__()
+        self.in_features = in_features
+        self.hidden_dim = hidden_dim
+        self.out_features = out_features or in_features
+
+        k = 1.0 / math.sqrt(in_features)
+        w_gate = np.random.uniform(-k, k, (hidden_dim, in_features)).astype(np.float32)
+        w_up = np.random.uniform(-k, k, (hidden_dim, in_features)).astype(np.float32)
+        w_down = np.random.uniform(-k, k, (self.out_features, hidden_dim)).astype(np.float32)
+
+        self.w_gate = Parameter(knp.array(w_gate))
+        self.w_up = Parameter(knp.array(w_up))
+        self.w_down = Parameter(knp.array(w_down))
+
+        if bias:
+            b_down = np.zeros((self.out_features,), dtype=np.float32)
+            self.b_down: Optional[Parameter] = Parameter(knp.array(b_down))
+        else:
+            self.b_down = None
+
+    def forward(self, x: NDArray) -> NDArray:
+        from . import _openkl
+        bd_handle = self.b_down._handle if self.b_down is not None else None
+        res = _openkl.fused_geglu(x._handle, self.w_gate._handle, self.w_up._handle, self.w_down._handle, bd_handle)
+        return NDArray(res)
+
+
+class SpeculativeDecoder:
+    """
+    Phase 245: Vectorized Speculative Decoding Verification Engine.
+    Executes parallel rejection sampling for candidate tokens proposed by a small draft model.
+    """
+    @staticmethod
+    def verify(
+        target_logits: NDArray,
+        draft_tokens: List[int],
+        draft_probs: List[float],
+        temperature: float = 1.0,
+        random_seed: int = 0
+    ) -> Dict[str, Any]:
+        from . import _openkl
+        res = _openkl.speculative_verify(target_logits._handle, draft_tokens, draft_probs, temperature, random_seed)
+        return {
+            "num_accepted": res.num_accepted,
+            "accepted_tokens": res.accepted_tokens,
+            "bonus_token": res.bonus_token,
+            "acceptance_rate": res.acceptance_rate
+        }
+
+
+class TransformerBlock(Module):
+    """
+    Phase 245: Complete LLM Transformer Block.
+    Composes RMSNorm, FlashAttention with RoPE, residual connection, RMSNorm, SwiGLU MLP, and residual connection.
+    """
+    def __init__(self, embed_dim: int, num_heads: int, hidden_dim: int, eps: float = 1e-6):
+        super().__init__()
+        self.norm1 = RMSNorm(embed_dim, eps=eps)
+        self.attn = FlashAttention(embed_dim, num_heads, causal=True)
+        self.rotary = RotaryEmbedding(embed_dim // num_heads)
+        self.norm2 = RMSNorm(embed_dim, eps=eps)
+        self.mlp = SwiGLU(embed_dim, hidden_dim)
+
+    def forward(self, x: NDArray) -> NDArray:
+        # Pre-LN Self-Attention
+        h = x + self.attn(self.norm1(x), rotary_emb=self.rotary)
+        # Pre-LN Fused SwiGLU MLP
+        out = h + self.mlp(self.norm2(h))
+        return out
+
+
