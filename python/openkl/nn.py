@@ -304,3 +304,48 @@ class Sequential(Module):
         for m in self._layer_list:
             x = m(x)
         return x
+
+
+class GCNConv(Module):
+    """
+    Phase 240: Graph Convolutional Network (GCN) layer.
+    Computes Out = A_hat @ (X @ W) + bias using native sparse SpMM.
+    """
+    def __init__(self, in_features: int, out_features: int, bias: bool = True, add_self_loops: bool = True):
+        super().__init__()
+        self.in_features = in_features
+        self.out_features = out_features
+        self.use_bias = bias
+        self.add_self_loops = add_self_loops
+
+        # Xavier Glorot uniform weight initialization
+        scale = math.sqrt(2.0 / (in_features + out_features))
+        w_data = np.random.uniform(-scale, scale, (in_features, out_features)).astype(np.float32)
+        self.weight = Parameter(knp.array(w_data, dtype="float32"))
+
+        if bias:
+            b_data = np.zeros((out_features,), dtype=np.float32)
+            self.bias = Parameter(knp.array(b_data, dtype="float32"))
+        else:
+            self.bias = None
+
+    def forward(self, x: NDArray, edge_index_or_adj: Any) -> NDArray:
+        from openkl.sparse import csr_matrix, gcn_norm, spmm
+        if isinstance(edge_index_or_adj, csr_matrix):
+            adj = edge_index_or_adj
+        else:
+            adj = csr_matrix(edge_index_or_adj)
+
+        a_norm = gcn_norm(adj, add_self_loops=self.add_self_loops)
+
+        # 1. Feature linear transformation: X @ W
+        hw = x.matmul(self.weight)
+
+        # 2. Graph propagation via sparse SpMM: A_hat @ (X @ W)
+        out = spmm(a_norm, hw)
+
+        # 3. Add optional bias
+        if self.bias is not None:
+            out = out + self.bias
+        return out
+

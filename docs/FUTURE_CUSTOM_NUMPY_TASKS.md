@@ -86,6 +86,11 @@ flowchart TD
 | **TSK-213** | **213** | **Distributed Tensor Parallelism (Megatron)** | `python/openkl/distributed/tensor_parallel.py` | Very High | 🟡 Medium | Multi-GPU | ✅ Done | Column-parallel linear transformations followed by row-parallel linear layers with overlapped AllReduce communication pipelines. |
 | **TSK-226** | **226** | **WebAssembly (Wasm 2.0) SIMD128 Engine** | `src/wasm/simd128.cpp`, `python/openkl/wasm/` | High | 🟢 Low | Web Browsers | ✅ Done | Compiles OpenKL NDArray operations to WebAssembly with 128-bit vector instructions for ultra-fast in-browser scientific computing. |
 | **TSK-227** | **227** | **In-Browser WebGPU (WGSL) Shaders** | `src/wasm/wgsl.cpp`, `python/openkl/wasm/` | High | 🟢 Low | Web Browsers (WebGPU) | ✅ Done | W3C WebGPU compute shaders executing matrix multiplication and reductions directly on client GPU hardware inside the browser. |
+| **TSK-236** | **236** | **Sparse Compressed Formats (CSR, CSC, COO, BSR)** | `include/openkl/sparse/`, `src/core/sparse_matrix.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done | Compressed sparse representations with zero-overhead format conversions, slice views, and transpositions. |
+| **TSK-237** | **237** | **Hardware Accelerated SpMM & SpMV** | `src/core/sparse_spmm.cpp` | High | 🔴 High | CPU SIMD, GPU | ✅ Done | High-throughput parallel SpMV ($y = A x$) and cache-blocked SpMM ($C = A B$) with vector register accumulation. |
+| **TSK-238** | **238** | **Sparse-Sparse SpGEMM & Linear Algebra** | `src/core/sparse_spmm.cpp` | High | 🟡 Medium | CPU SIMD | ✅ Done | Gustavson's symbolic structure prediction and dense row accumulator SpGEMM ($C = A \times B$), plus sparse addition. |
+| **TSK-239** | **239** | **Iterative Krylov Solvers (CG, BiCGSTAB)** | `src/core/sparse_solvers.cpp` | Medium | 🟡 Medium | CPU SIMD | ✅ Done | Vectorized Conjugate Gradient (`cg`) and BiCGSTAB (`bicgstab`) solvers with Jacobi diagonal preconditioning. |
+| **TSK-240** | **240** | **Graph Neural Algebra & GCNConv Layer** | `src/core/sparse_graph.cpp`, `python/openkl/nn.py` | High | 🔴 High | GNN / Graph AI | ✅ Done | Symmetric normalized Graph Laplacian ($L_{\text{sym}} = I - D^{-1/2} A D^{-1/2}$), Kipf & Welling GCN normalized adjacency ($\hat{A}$), and `nn.GCNConv`. |
 
 ---
 

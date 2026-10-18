@@ -120,6 +120,10 @@ set(OPENKL_CORE_SOURCES
     src/core/arrow_tensor.cpp
     src/core/parquet_tensor.cpp
     src/core/shm_tensor.cpp
+    src/core/sparse_matrix.cpp
+    src/core/sparse_spmm.cpp
+    src/core/sparse_solvers.cpp
+    src/core/sparse_graph.cpp
     src/wasm/simd128.cpp
     src/wasm/wgsl.cpp
     src/wasm/typed_array.cpp

@@ -1053,6 +1053,7 @@ __all__ = [
     "load_parquet_tensor",
     "create_shared_tensor_ring",
     "attach_shared_tensor_ring",
+    "sparse",
 ]
 
 from ..safetensors import save_safetensors, load_safetensors, savez, savez_compressed, load_npz
@@ -1065,6 +1066,7 @@ from ..storage.tensor_storage import (
     save_parquet_tensors, load_parquet_tensor, inspect_parquet_tensors,
     SharedTensorRingBuffer, create_shared_tensor_ring, attach_shared_tensor_ring
 )
+from .. import sparse
 
 memmap = mmap_array
 
@@ -1078,7 +1080,11 @@ def __getattr__(name: str) -> Any:
     if name == "wasm":
         from .. import wasm
         return wasm
+    if name == "sparse":
+        from .. import sparse
+        return sparse
     raise AttributeError(f"module 'openkl.numpy' has no attribute '{name}'")
+
 
 
 

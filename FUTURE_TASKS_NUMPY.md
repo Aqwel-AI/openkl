@@ -47,5 +47,11 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-215** | **215** | **Fully Sharded Data Parallel (FSDP / ZeRO-3)** | `python/openkl/distributed/fsdp.py` | Very High | 🔴 High | Multi-Node / Multi-GPU | ✅ Done |
 | **TSK-226** | **226** | **WebAssembly (Wasm 2.0) SIMD128 Engine** | `src/wasm/simd128.cpp`, `openkl/wasm/` | High | 🟢 Low | Web Browsers | ✅ Done |
 | **TSK-227** | **227** | **In-Browser WebGPU (WGSL) Shaders** | `src/wasm/wgsl.cpp`, `openkl/wasm/` | High | 🟢 Low | Web Browsers (WebGPU) | ✅ Done |
+| **TSK-236** | **236** | **Sparse Compressed Formats (CSR, CSC, COO, BSR)** | `include/openkl/sparse/`, `src/core/sparse_matrix.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-237** | **237** | **Hardware Accelerated SpMM & SpMV** | `src/core/sparse_spmm.cpp` | High | 🔴 High | CPU SIMD, GPU | ✅ Done |
+| **TSK-238** | **238** | **Sparse-Sparse SpGEMM & Linear Algebra** | `src/core/sparse_spmm.cpp` | High | 🟡 Medium | CPU SIMD | ✅ Done |
+| **TSK-239** | **239** | **Iterative Krylov Solvers (CG, BiCGSTAB)** | `src/core/sparse_solvers.cpp` | Medium | 🟡 Medium | CPU SIMD | ✅ Done |
+| **TSK-240** | **240** | **Graph Neural Algebra & GCNConv Layer** | `src/core/sparse_graph.cpp`, `python/openkl/nn.py` | High | 🔴 High | GNN / Graph AI | ✅ Done |
 
 See **[docs/FUTURE_CUSTOM_NUMPY_TASKS.md](docs/FUTURE_CUSTOM_NUMPY_TASKS.md)** for detailed phase specifications, mathematical formulations, and engineering architecture.
+

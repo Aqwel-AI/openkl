@@ -1226,4 +1226,19 @@ from .distributed import (
     PipelineParallel,
     FSDP,
 )
+from . import sparse
+from .sparse import (
+    csr_matrix,
+    csc_matrix,
+    coo_matrix,
+    bsr_matrix,
+)
+__all__.extend([
+    "sparse",
+    "csr_matrix",
+    "csc_matrix",
+    "coo_matrix",
+    "bsr_matrix",
+])
+
 

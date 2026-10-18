@@ -5641,6 +5641,227 @@ int main() {
         std::cout << "[PASS] 76. Scientific Storage & Enterprise I/O Acceleration (Track F, Phases 186, 188, 231–235)" << std::endl;
     }
 
+    // =========================================================================
+    // SECTION 77: Sparse Tensors, Compressed Formats & Graph Neural Algebra (Track G, Phases 236–240)
+    // =========================================================================
+    {
+        std::cout << "\n--- Running Section 77: Sparse Tensors, Compressed Formats & Graph Neural Algebra (Track G) ---" << std::endl;
+
+        // 77.1 Phase 236: Sparse Compressed Formats (CSR, CSC, COO, BSR)
+        {
+            auto dense = openkl::NDArray::zeros({4, 4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+            double* d_ptr = dense->data<double>();
+            d_ptr[0 * 4 + 0] = 5.0;
+            d_ptr[0 * 4 + 2] = 2.0;
+            d_ptr[1 * 4 + 1] = 8.0;
+            d_ptr[2 * 4 + 0] = 3.0;
+            d_ptr[2 * 4 + 2] = 4.0;
+            d_ptr[3 * 4 + 3] = 9.0;
+
+            auto csr = openkl::sparse::CSRMatrix::from_dense(*dense);
+            ASSERT_TRUE(csr->rows() == 4, "CSR rows");
+            ASSERT_TRUE(csr->cols() == 4, "CSR cols");
+            ASSERT_TRUE(csr->nnz() == 6, "CSR nnz");
+
+            auto dense_rec = csr->to_dense();
+            for (int i = 0; i < 16; ++i) {
+                ASSERT_FLOAT_NEAR(dense_rec->data<double>()[i], d_ptr[i], 1e-9, "CSR to_dense reconstruction");
+            }
+
+            // CSR to COO
+            auto coo = csr->to_coo();
+            ASSERT_TRUE(coo->nnz() == 6, "COO nnz");
+            auto dense_coo = coo->to_dense();
+            for (int i = 0; i < 16; ++i) {
+                ASSERT_FLOAT_NEAR(dense_coo->data<double>()[i], d_ptr[i], 1e-9, "COO to_dense reconstruction");
+            }
+
+            // CSR to CSC
+            auto csc = csr->to_csc();
+            ASSERT_TRUE(csc->nnz() == 6, "CSC nnz");
+            auto dense_csc = csc->to_dense();
+            for (int i = 0; i < 16; ++i) {
+                ASSERT_FLOAT_NEAR(dense_csc->data<double>()[i], d_ptr[i], 1e-9, "CSC to_dense reconstruction");
+            }
+
+            // Transpose
+            auto csr_t = csr->transpose();
+            ASSERT_TRUE(csr_t->rows() == 4 && csr_t->cols() == 4, "CSR transpose dimensions");
+            auto dense_t = csr_t->to_dense();
+            for (int r = 0; r < 4; ++r) {
+                for (int c = 0; c < 4; ++c) {
+                    ASSERT_FLOAT_NEAR(dense_t->data<double>()[r * 4 + c], d_ptr[c * 4 + r], 1e-9, "CSR transpose value");
+                }
+            }
+
+            // Slice rows
+            auto csr_sliced = csr->slice_rows(1, 3);
+            ASSERT_TRUE(csr_sliced->rows() == 2 && csr_sliced->cols() == 4, "CSR slice dimensions");
+            auto dense_slice = csr_sliced->to_dense();
+            for (int r = 0; r < 2; ++r) {
+                for (int c = 0; c < 4; ++c) {
+                    ASSERT_FLOAT_NEAR(dense_slice->data<double>()[r * 4 + c], d_ptr[(r + 1) * 4 + c], 1e-9, "CSR slice value");
+                }
+            }
+
+            // BSR Matrix
+            auto bsr = csr->to_bsr(2, 2);
+            ASSERT_TRUE(bsr->block_r() == 2 && bsr->block_c() == 2, "BSR block size");
+            ASSERT_TRUE(bsr->num_blocks() >= 2, "BSR block count");
+            auto dense_bsr = bsr->to_dense();
+            for (int i = 0; i < 16; ++i) {
+                ASSERT_FLOAT_NEAR(dense_bsr->data<double>()[i], d_ptr[i], 1e-9, "BSR to_dense reconstruction");
+            }
+
+            std::cout << "  -> Phase 236: Sparse Compressed Formats (CSR, CSC, COO, BSR): PASS" << std::endl;
+        }
+
+        // 77.2 Phase 237: Hardware SpMM and SpMV
+        {
+            auto dense_A = openkl::NDArray::zeros({3, 4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+            double* a_ptr = dense_A->data<double>();
+            a_ptr[0 * 4 + 1] = 2.0; a_ptr[0 * 4 + 3] = 1.0;
+            a_ptr[1 * 4 + 0] = 4.0; a_ptr[1 * 4 + 2] = 3.0;
+            a_ptr[2 * 4 + 1] = 5.0;
+
+            auto A = openkl::sparse::CSRMatrix::from_dense(*dense_A);
+
+            // SpMV: y = A * x (shape 4 -> shape 3)
+            auto x = openkl::NDArray::zeros({4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+            double* x_ptr = x->data<double>();
+            x_ptr[0] = 1.0; x_ptr[1] = 2.0; x_ptr[2] = 3.0; x_ptr[3] = 4.0;
+
+            auto y = openkl::sparse::spmv(*A, *x);
+            ASSERT_TRUE(y->shape() == std::vector<int64_t>({3}), "SpMV output shape");
+            ASSERT_FLOAT_NEAR(y->data<double>()[0], 8.0, 1e-9, "SpMV y[0]");
+            ASSERT_FLOAT_NEAR(y->data<double>()[1], 13.0, 1e-9, "SpMV y[1]");
+            ASSERT_FLOAT_NEAR(y->data<double>()[2], 10.0, 1e-9, "SpMV y[2]");
+
+            // SpMM: C = A * B (shape 3x4 * 4x2 -> 3x2)
+            auto B = openkl::NDArray::zeros({4, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+            double* b_ptr = B->data<double>();
+            b_ptr[0 * 2 + 0] = 1.0; b_ptr[0 * 2 + 1] = 2.0;
+            b_ptr[1 * 2 + 0] = 3.0; b_ptr[1 * 2 + 1] = 4.0;
+            b_ptr[2 * 2 + 0] = 5.0; b_ptr[2 * 2 + 1] = 6.0;
+            b_ptr[3 * 2 + 0] = 7.0; b_ptr[3 * 2 + 1] = 8.0;
+
+            auto C = openkl::sparse::spmm(*A, *B);
+            ASSERT_TRUE(C->shape() == std::vector<int64_t>({3, 2}), "SpMM output shape");
+            ASSERT_FLOAT_NEAR(C->data<double>()[0 * 2 + 0], 13.0, 1e-9, "SpMM C[0,0]");
+            ASSERT_FLOAT_NEAR(C->data<double>()[0 * 2 + 1], 16.0, 1e-9, "SpMM C[0,1]");
+            ASSERT_FLOAT_NEAR(C->data<double>()[1 * 2 + 0], 19.0, 1e-9, "SpMM C[1,0]");
+            ASSERT_FLOAT_NEAR(C->data<double>()[1 * 2 + 1], 26.0, 1e-9, "SpMM C[1,1]");
+            ASSERT_FLOAT_NEAR(C->data<double>()[2 * 2 + 0], 15.0, 1e-9, "SpMM C[2,0]");
+            ASSERT_FLOAT_NEAR(C->data<double>()[2 * 2 + 1], 20.0, 1e-9, "SpMM C[2,1]");
+
+            std::cout << "  -> Phase 237: Hardware Sparse-Dense Matrix & Vector Multiply (SpMM, SpMV): PASS" << std::endl;
+        }
+
+        // 77.3 Phase 238: Sparse-Sparse Matrix Multiplication (SpGEMM) & Sparse Add
+        {
+            auto dense_A = openkl::NDArray::zeros({3, 3}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+            auto dense_B = openkl::NDArray::zeros({3, 3}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+            dense_A->data<double>()[0 * 3 + 1] = 2.0;
+            dense_A->data<double>()[1 * 3 + 2] = 3.0;
+            dense_A->data<double>()[2 * 3 + 0] = 4.0;
+
+            dense_B->data<double>()[1 * 3 + 0] = 5.0;
+            dense_B->data<double>()[2 * 3 + 1] = 6.0;
+            dense_B->data<double>()[0 * 3 + 2] = 7.0;
+
+            auto A = openkl::sparse::CSRMatrix::from_dense(*dense_A);
+            auto B = openkl::sparse::CSRMatrix::from_dense(*dense_B);
+
+            // SpGEMM: C = A * B
+            auto C = openkl::sparse::spgemm(*A, *B);
+            ASSERT_TRUE(C->rows() == 3 && C->cols() == 3, "SpGEMM shape");
+            ASSERT_TRUE(C->nnz() == 3, "SpGEMM nnz");
+
+            auto C_dense = C->to_dense();
+            ASSERT_FLOAT_NEAR(C_dense->data<double>()[0 * 3 + 0], 10.0, 1e-9, "SpGEMM C[0,0]");
+            ASSERT_FLOAT_NEAR(C_dense->data<double>()[1 * 3 + 1], 18.0, 1e-9, "SpGEMM C[1,1]");
+            ASSERT_FLOAT_NEAR(C_dense->data<double>()[2 * 3 + 2], 28.0, 1e-9, "SpGEMM C[2,2]");
+
+            // Sparse Add: 2.0 * A + 1.0 * B
+            auto S = openkl::sparse::sparse_add(*A, *B, 2.0, 1.0);
+            ASSERT_TRUE(S->nnz() == 6, "Sparse add nnz");
+            auto S_dense = S->to_dense();
+            ASSERT_FLOAT_NEAR(S_dense->data<double>()[0 * 3 + 1], 4.0, 1e-9, "Sparse add S[0,1]");
+            ASSERT_FLOAT_NEAR(S_dense->data<double>()[1 * 3 + 0], 5.0, 1e-9, "Sparse add S[1,0]");
+
+            std::cout << "  -> Phase 238: Sparse-Sparse SpGEMM & Sparse Linear Combinations: PASS" << std::endl;
+        }
+
+        // 77.4 Phase 239: Iterative Krylov Subspace Sparse Linear Solvers
+        {
+            int64_t n = 5;
+            auto dense_lap = openkl::NDArray::zeros({n, n}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+            double* l_ptr = dense_lap->data<double>();
+            for (int i = 0; i < n; ++i) {
+                l_ptr[i * n + i] = 2.0;
+                if (i > 0) l_ptr[i * n + (i - 1)] = -1.0;
+                if (i < n - 1) l_ptr[i * n + (i + 1)] = -1.0;
+            }
+
+            auto A = openkl::sparse::CSRMatrix::from_dense(*dense_lap);
+            auto b = openkl::NDArray::zeros({n}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+            for (int i = 0; i < n; ++i) b->data<double>()[i] = 1.0;
+
+            // CG with Jacobi preconditioning
+            auto res_cg = openkl::sparse::conjugate_gradient(*A, *b, nullptr, 1e-7, 100, "jacobi");
+            ASSERT_TRUE(res_cg.converged, "CG convergence");
+            ASSERT_TRUE(res_cg.residual_norm < 1e-6, "CG residual norm");
+
+            // Verify A * x == b
+            auto b_check = openkl::sparse::spmv(*A, *res_cg.x);
+            for (int i = 0; i < n; ++i) {
+                ASSERT_FLOAT_NEAR(b_check->data<double>()[i], 1.0, 1e-5, "CG solution verification");
+            }
+
+            // BiCGSTAB on the same system
+            auto res_bicg = openkl::sparse::bicgstab(*A, *b, nullptr, 1e-7, 100, "none");
+            ASSERT_TRUE(res_bicg.converged, "BiCGSTAB convergence");
+            auto b_check_bicg = openkl::sparse::spmv(*A, *res_bicg.x);
+            for (int i = 0; i < n; ++i) {
+                ASSERT_FLOAT_NEAR(b_check_bicg->data<double>()[i], 1.0, 1e-5, "BiCGSTAB solution verification");
+            }
+
+            std::cout << "  -> Phase 239: Iterative Krylov Subspace Solvers (CG, BiCGSTAB, Jacobi): PASS" << std::endl;
+        }
+
+        // 77.5 Phase 240: Graph Neural Network Algebra & GCN Norm
+        {
+            std::vector<int64_t> src = {0, 1, 2, 3};
+            std::vector<int64_t> dst = {1, 2, 3, 0};
+            auto src_arr = openkl::NDArray::from_raw_data(src.data(), {4}, openkl::DataType::Int64);
+            auto dst_arr = openkl::NDArray::from_raw_data(dst.data(), {4}, openkl::DataType::Int64);
+
+            auto adj = openkl::sparse::adjacency_from_edges(*src_arr, *dst_arr, nullptr, 4, true);
+            ASSERT_TRUE(adj->rows() == 4 && adj->cols() == 4, "Adjacency matrix shape");
+            ASSERT_TRUE(adj->nnz() == 8, "Adjacency matrix nnz (4 undirected edges = 8 directed)");
+
+            // Unnormalized Laplacian: L = D - A. Row sums must be 0!
+            auto L = openkl::sparse::graph_laplacian(*adj, false);
+            auto L_dense = L->to_dense();
+            for (int i = 0; i < 4; ++i) {
+                double rsum = 0.0;
+                for (int j = 0; j < 4; ++j) rsum += L_dense->data<double>()[i * 4 + j];
+                ASSERT_FLOAT_NEAR(rsum, 0.0, 1e-9, "Unnormalized Laplacian row sum is 0");
+            }
+
+            // GCN normalized adjacency: A_hat = D_tilde^(-1/2) * (A + I) * D_tilde^(-1/2)
+            auto A_hat = openkl::sparse::gcn_norm(*adj, true);
+            ASSERT_TRUE(A_hat->nnz() == 12, "GCN norm nnz (8 edges + 4 self loops)");
+            auto a_hat_dense = A_hat->to_dense();
+            ASSERT_FLOAT_NEAR(a_hat_dense->data<double>()[0 * 4 + 0], 1.0 / 3.0, 1e-6, "GCN norm diagonal");
+            ASSERT_FLOAT_NEAR(a_hat_dense->data<double>()[0 * 4 + 1], 1.0 / 3.0, 1e-6, "GCN norm edge");
+
+            std::cout << "  -> Phase 240: Graph Neural Network Algebra (Laplacian, GCN Norm, Edge Graphs): PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 77. Sparse Tensors, Compressed Formats & Graph Neural Algebra (Track G, Phases 236–240)" << std::endl;
+    }
+
 
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;

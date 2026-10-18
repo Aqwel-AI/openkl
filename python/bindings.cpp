@@ -2952,6 +2952,160 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("slot_bytes", &storage::SharedTensorRingBuffer::slot_bytes)
         .def_property_readonly("write_count", &storage::SharedTensorRingBuffer::write_count)
         .def_property_readonly("read_count", &storage::SharedTensorRingBuffer::read_count);
+
+    // ========================================================================
+    // Track G: Sparse Tensors, Compressed Formats & Graph Neural Algebra (Phases 236–240)
+    // ========================================================================
+
+    // Phase 236: Sparse Compressed Formats
+    py::class_<sparse::CSRMatrix, std::shared_ptr<sparse::CSRMatrix>>(m, "CSRMatrix")
+        .def(py::init(&sparse::CSRMatrix::create),
+             py::arg("rows"), py::arg("cols"), py::arg("values"), py::arg("indices"), py::arg("indptr"))
+        .def_static("create", &sparse::CSRMatrix::create,
+                    py::arg("rows"), py::arg("cols"), py::arg("values"), py::arg("indices"), py::arg("indptr"))
+        .def_static("from_dense", &sparse::CSRMatrix::from_dense, py::arg("dense"), py::arg("atol") = 1e-9)
+        .def_static("eye", &sparse::CSRMatrix::eye, py::arg("n"), py::arg("dtype") = DataType::Float64)
+        .def_static("diags", &sparse::CSRMatrix::diags, py::arg("diag_vals"), py::arg("offset") = 0)
+        .def_property_readonly("rows", &sparse::CSRMatrix::rows)
+        .def_property_readonly("cols", &sparse::CSRMatrix::cols)
+        .def_property_readonly("shape", &sparse::CSRMatrix::shape)
+        .def_property_readonly("nnz", &sparse::CSRMatrix::nnz)
+        .def_property_readonly("dtype", &sparse::CSRMatrix::dtype)
+        .def_property_readonly("values", &sparse::CSRMatrix::values)
+        .def_property_readonly("indices", &sparse::CSRMatrix::indices)
+        .def_property_readonly("indptr", &sparse::CSRMatrix::indptr)
+        .def("to_dense", &sparse::CSRMatrix::to_dense)
+        .def("to_coo", &sparse::CSRMatrix::to_coo)
+        .def("to_csc", &sparse::CSRMatrix::to_csc)
+        .def("to_bsr", &sparse::CSRMatrix::to_bsr, py::arg("block_r"), py::arg("block_c"))
+        .def("transpose", &sparse::CSRMatrix::transpose)
+        .def("scale", &sparse::CSRMatrix::scale, py::arg("alpha"))
+        .def("add", &sparse::CSRMatrix::add, py::arg("other"), py::arg("alpha") = 1.0, py::arg("beta") = 1.0)
+        .def("slice_rows", &sparse::CSRMatrix::slice_rows, py::arg("start_row"), py::arg("end_row"))
+        .def("__repr__", [](const sparse::CSRMatrix& mat) {
+            std::ostringstream ss;
+            ss << "<openkl.sparse.CSRMatrix shape=(" << mat.rows() << ", " << mat.cols()
+               << "), nnz=" << mat.nnz() << ", dtype=" << data_type_name(mat.dtype()) << ">";
+            return ss.str();
+        });
+
+    py::class_<sparse::CSCMatrix, std::shared_ptr<sparse::CSCMatrix>>(m, "CSCMatrix")
+        .def(py::init(&sparse::CSCMatrix::create),
+             py::arg("rows"), py::arg("cols"), py::arg("values"), py::arg("indices"), py::arg("indptr"))
+        .def_static("create", &sparse::CSCMatrix::create,
+                    py::arg("rows"), py::arg("cols"), py::arg("values"), py::arg("indices"), py::arg("indptr"))
+        .def_static("from_dense", &sparse::CSCMatrix::from_dense, py::arg("dense"), py::arg("atol") = 1e-9)
+        .def_property_readonly("rows", &sparse::CSCMatrix::rows)
+        .def_property_readonly("cols", &sparse::CSCMatrix::cols)
+        .def_property_readonly("shape", &sparse::CSCMatrix::shape)
+        .def_property_readonly("nnz", &sparse::CSCMatrix::nnz)
+        .def_property_readonly("dtype", &sparse::CSCMatrix::dtype)
+        .def_property_readonly("values", &sparse::CSCMatrix::values)
+        .def_property_readonly("indices", &sparse::CSCMatrix::indices)
+        .def_property_readonly("indptr", &sparse::CSCMatrix::indptr)
+        .def("to_dense", &sparse::CSCMatrix::to_dense)
+        .def("to_csr", &sparse::CSCMatrix::to_csr)
+        .def("to_coo", &sparse::CSCMatrix::to_coo)
+        .def("__repr__", [](const sparse::CSCMatrix& mat) {
+            std::ostringstream ss;
+            ss << "<openkl.sparse.CSCMatrix shape=(" << mat.rows() << ", " << mat.cols()
+               << "), nnz=" << mat.nnz() << ", dtype=" << data_type_name(mat.dtype()) << ">";
+            return ss.str();
+        });
+
+    py::class_<sparse::COOMatrix, std::shared_ptr<sparse::COOMatrix>>(m, "COOMatrix")
+        .def(py::init(&sparse::COOMatrix::create),
+             py::arg("rows"), py::arg("cols"), py::arg("data"), py::arg("row"), py::arg("col"))
+        .def_static("create", &sparse::COOMatrix::create,
+                    py::arg("rows"), py::arg("cols"), py::arg("data"), py::arg("row"), py::arg("col"))
+        .def_static("from_dense", &sparse::COOMatrix::from_dense, py::arg("dense"), py::arg("atol") = 1e-9)
+        .def_property_readonly("rows", &sparse::COOMatrix::rows)
+        .def_property_readonly("cols", &sparse::COOMatrix::cols)
+        .def_property_readonly("shape", &sparse::COOMatrix::shape)
+        .def_property_readonly("nnz", &sparse::COOMatrix::nnz)
+        .def_property_readonly("dtype", &sparse::COOMatrix::dtype)
+        .def_property_readonly("data", &sparse::COOMatrix::data)
+        .def_property_readonly("row", &sparse::COOMatrix::row)
+        .def_property_readonly("col", &sparse::COOMatrix::col)
+        .def("to_dense", &sparse::COOMatrix::to_dense)
+        .def("to_csr", &sparse::COOMatrix::to_csr)
+        .def("to_csc", &sparse::COOMatrix::to_csc)
+        .def("__repr__", [](const sparse::COOMatrix& mat) {
+            std::ostringstream ss;
+            ss << "<openkl.sparse.COOMatrix shape=(" << mat.rows() << ", " << mat.cols()
+               << "), nnz=" << mat.nnz() << ", dtype=" << data_type_name(mat.dtype()) << ">";
+            return ss.str();
+        });
+
+    py::class_<sparse::BSRMatrix, std::shared_ptr<sparse::BSRMatrix>>(m, "BSRMatrix")
+        .def(py::init(&sparse::BSRMatrix::create),
+             py::arg("rows"), py::arg("cols"), py::arg("block_r"), py::arg("block_c"),
+             py::arg("data"), py::arg("indices"), py::arg("indptr"))
+        .def_static("create", &sparse::BSRMatrix::create,
+                    py::arg("rows"), py::arg("cols"), py::arg("block_r"), py::arg("block_c"),
+                    py::arg("data"), py::arg("indices"), py::arg("indptr"))
+        .def_property_readonly("rows", &sparse::BSRMatrix::rows)
+        .def_property_readonly("cols", &sparse::BSRMatrix::cols)
+        .def_property_readonly("shape", &sparse::BSRMatrix::shape)
+        .def_property_readonly("block_r", &sparse::BSRMatrix::block_r)
+        .def_property_readonly("block_c", &sparse::BSRMatrix::block_c)
+        .def_property_readonly("block_size", &sparse::BSRMatrix::block_size)
+        .def_property_readonly("num_blocks", &sparse::BSRMatrix::num_blocks)
+        .def_property_readonly("dtype", &sparse::BSRMatrix::dtype)
+        .def_property_readonly("data", &sparse::BSRMatrix::data)
+        .def_property_readonly("indices", &sparse::BSRMatrix::indices)
+        .def_property_readonly("indptr", &sparse::BSRMatrix::indptr)
+        .def("to_dense", &sparse::BSRMatrix::to_dense)
+        .def("to_csr", &sparse::BSRMatrix::to_csr)
+        .def("__repr__", [](const sparse::BSRMatrix& mat) {
+            std::ostringstream ss;
+            ss << "<openkl.sparse.BSRMatrix shape=(" << mat.rows() << ", " << mat.cols()
+               << "), block_size=(" << mat.block_r() << ", " << mat.block_c()
+               << "), num_blocks=" << mat.num_blocks() << ">";
+            return ss.str();
+        });
+
+    // Phase 237: SpMM and SpMV
+    m.def("sparse_spmv", &sparse::spmv, py::arg("A"), py::arg("x"));
+    m.def("sparse_spmm", &sparse::spmm, py::arg("A"), py::arg("B"));
+    m.def("sparse_spmm_dense_sparse", &sparse::spmm_dense_sparse, py::arg("B"), py::arg("A"));
+    m.def("sparse_bsr_spmm", &sparse::bsr_spmm, py::arg("A"), py::arg("B"));
+
+    // Phase 238: SpGEMM and Sparse Add
+    m.def("sparse_spgemm", &sparse::spgemm, py::arg("A"), py::arg("B"));
+    m.def("sparse_add", &sparse::sparse_add, py::arg("A"), py::arg("B"), py::arg("alpha") = 1.0, py::arg("beta") = 1.0);
+
+    // Phase 239: Krylov Solvers
+    m.def("sparse_solve_cg", [](const sparse::CSRMatrix& A, const NDArray& b,
+                                 const NDArray* x0, double tol, int64_t maxiter, const std::string& precond) {
+        auto res = sparse::conjugate_gradient(A, b, x0, tol, maxiter, precond);
+        py::dict d;
+        d["x"] = res.x;
+        d["iterations"] = res.iterations;
+        d["residual_norm"] = res.residual_norm;
+        d["converged"] = res.converged;
+        return d;
+    }, py::arg("A"), py::arg("b"), py::arg("x0") = nullptr, py::arg("tol") = 1e-6,
+       py::arg("maxiter") = 1000, py::arg("precond") = "none");
+
+    m.def("sparse_solve_bicgstab", [](const sparse::CSRMatrix& A, const NDArray& b,
+                                     const NDArray* x0, double tol, int64_t maxiter, const std::string& precond) {
+        auto res = sparse::bicgstab(A, b, x0, tol, maxiter, precond);
+        py::dict d;
+        d["x"] = res.x;
+        d["iterations"] = res.iterations;
+        d["residual_norm"] = res.residual_norm;
+        d["converged"] = res.converged;
+        return d;
+    }, py::arg("A"), py::arg("b"), py::arg("x0") = nullptr, py::arg("tol") = 1e-6,
+       py::arg("maxiter") = 1000, py::arg("precond") = "none");
+
+    // Phase 240: Graph Neural Algebra
+    m.def("sparse_graph_laplacian", &sparse::graph_laplacian, py::arg("adj"), py::arg("normalized") = true);
+    m.def("sparse_gcn_norm", &sparse::gcn_norm, py::arg("adj"), py::arg("add_self_loops") = true);
+    m.def("sparse_adjacency_from_edges", &sparse::adjacency_from_edges,
+          py::arg("src"), py::arg("dst"), py::arg("weights") = nullptr,
+          py::arg("num_nodes") = -1, py::arg("symmetric") = false);
 }
 
 
