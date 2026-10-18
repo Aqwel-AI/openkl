@@ -1040,6 +1040,7 @@ __all__ = [
     "Replicate",
     "Partial",
     "distribute_tensor",
+    "wasm",
 ]
 
 from ..safetensors import save_safetensors, load_safetensors, savez, savez_compressed, load_npz
@@ -1051,6 +1052,9 @@ def __getattr__(name: str) -> Any:
     if name in ("DeviceMesh", "DTensor", "Shard", "Replicate", "Partial", "distribute_tensor"):
         from .. import distributed
         return getattr(distributed, name)
+    if name == "wasm":
+        from .. import wasm
+        return wasm
     raise AttributeError(f"module 'openkl.numpy' has no attribute '{name}'")
 
 

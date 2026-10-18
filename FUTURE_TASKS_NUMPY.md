@@ -45,7 +45,7 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-213** | **213** | **Distributed Tensor Parallelism (Megatron)** | `python/openkl/distributed/tensor_parallel.py` | Very High | 🔴 High | Multi-GPU | ✅ Done |
 | **TSK-214** | **214** | **Pipeline Parallelism 1F1B Schedule** | `python/openkl/distributed/pipeline.py` | High | 🟡 Medium | Multi-Node Cluster | ✅ Done |
 | **TSK-215** | **215** | **Fully Sharded Data Parallel (FSDP / ZeRO-3)** | `python/openkl/distributed/fsdp.py` | Very High | 🔴 High | Multi-Node / Multi-GPU | ✅ Done |
-| **TSK-226** | **226** | **WebAssembly (Wasm 2.0) SIMD128 Engine** | `src/wasm/wasm_engine.cpp` | High | 🟢 Low | Web Browsers | ⏳ Planned |
-| **TSK-227** | **227** | **In-Browser WebGPU (WGSL) Shaders** | `src/wasm/wgsl_shaders.cpp` | High | 🟢 Low | Web Browsers (WebGPU) | ⏳ Planned |
+| **TSK-226** | **226** | **WebAssembly (Wasm 2.0) SIMD128 Engine** | `src/wasm/simd128.cpp`, `openkl/wasm/` | High | 🟢 Low | Web Browsers | ✅ Done |
+| **TSK-227** | **227** | **In-Browser WebGPU (WGSL) Shaders** | `src/wasm/wgsl.cpp`, `openkl/wasm/` | High | 🟢 Low | Web Browsers (WebGPU) | ✅ Done |
 
 See **[docs/FUTURE_CUSTOM_NUMPY_TASKS.md](docs/FUTURE_CUSTOM_NUMPY_TASKS.md)** for detailed phase specifications, mathematical formulations, and engineering architecture.

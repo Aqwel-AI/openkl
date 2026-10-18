@@ -10,6 +10,10 @@
 #include "openkl/plot.hpp"
 #include "openkl/dlpack.hpp"
 #include "openkl/compute/mesh.hpp"
+#include "openkl/wasm/simd128.hpp"
+#include "openkl/wasm/wgsl.hpp"
+#include "openkl/wasm/typed_array.hpp"
+#include "openkl/wasm/wasm_c_api.h"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -2648,6 +2652,156 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("mesh_all_gather", &all_gather, py::arg("shards"), py::arg("axis") = 0);
     m.def("mesh_reduce_scatter", &reduce_scatter, py::arg("tensors"), py::arg("op") = "sum", py::arg("axis") = 0);
     m.def("mesh_broadcast", &broadcast, py::arg("tensor"), py::arg("root_idx"), py::arg("world_size"));
+
+    // Track E: WebAssembly (Wasm 2.0) SIMD128 & In-Browser WebGPU (WGSL) Shaders (Phases 226–230)
+    // SIMD128 Kernels (Phase 226)
+    m.def("simd128_vector_add", [](const NDArray& a, const NDArray& b) {
+        if (a.size() != b.size() || a.dtype() != DataType::Float32 || b.dtype() != DataType::Float32) {
+            throw std::runtime_error("SIMD128 vector add requires Float32 arrays of identical size");
+        }
+        auto out = NDArray::create(a.shape(), DataType::Float32, DeviceType::CPU);
+        wasm::simd128_vector_add_f32(a.data<float>(), b.data<float>(), out->data<float>(), a.size());
+        return out;
+    }, py::arg("a"), py::arg("b"));
+
+    m.def("simd128_vector_sub", [](const NDArray& a, const NDArray& b) {
+        if (a.size() != b.size() || a.dtype() != DataType::Float32 || b.dtype() != DataType::Float32) {
+            throw std::runtime_error("SIMD128 vector sub requires Float32 arrays of identical size");
+        }
+        auto out = NDArray::create(a.shape(), DataType::Float32, DeviceType::CPU);
+        wasm::simd128_vector_sub_f32(a.data<float>(), b.data<float>(), out->data<float>(), a.size());
+        return out;
+    }, py::arg("a"), py::arg("b"));
+
+    m.def("simd128_vector_mul", [](const NDArray& a, const NDArray& b) {
+        if (a.size() != b.size() || a.dtype() != DataType::Float32 || b.dtype() != DataType::Float32) {
+            throw std::runtime_error("SIMD128 vector mul requires Float32 arrays of identical size");
+        }
+        auto out = NDArray::create(a.shape(), DataType::Float32, DeviceType::CPU);
+        wasm::simd128_vector_mul_f32(a.data<float>(), b.data<float>(), out->data<float>(), a.size());
+        return out;
+    }, py::arg("a"), py::arg("b"));
+
+    m.def("simd128_vector_div", [](const NDArray& a, const NDArray& b) {
+        if (a.size() != b.size() || a.dtype() != DataType::Float32 || b.dtype() != DataType::Float32) {
+            throw std::runtime_error("SIMD128 vector div requires Float32 arrays of identical size");
+        }
+        auto out = NDArray::create(a.shape(), DataType::Float32, DeviceType::CPU);
+        wasm::simd128_vector_div_f32(a.data<float>(), b.data<float>(), out->data<float>(), a.size());
+        return out;
+    }, py::arg("a"), py::arg("b"));
+
+    m.def("simd128_vector_fma", [](const NDArray& a, const NDArray& b, const NDArray& c) {
+        if (a.size() != b.size() || a.size() != c.size() || a.dtype() != DataType::Float32) {
+            throw std::runtime_error("SIMD128 vector fma requires Float32 arrays of identical size");
+        }
+        auto out = NDArray::create(a.shape(), DataType::Float32, DeviceType::CPU);
+        wasm::simd128_vector_fma_f32(a.data<float>(), b.data<float>(), c.data<float>(), out->data<float>(), a.size());
+        return out;
+    }, py::arg("a"), py::arg("b"), py::arg("c"));
+
+    m.def("simd128_reduce_sum", [](const NDArray& a) -> double {
+        if (a.dtype() == DataType::Float32) {
+            return static_cast<double>(wasm::simd128_reduce_sum_f32(a.data<float>(), a.size()));
+        } else if (a.dtype() == DataType::Float64) {
+            return wasm::simd128_reduce_sum_f64(a.data<double>(), a.size());
+        }
+        throw std::runtime_error("SIMD128 reduce_sum requires Float32 or Float64");
+    }, py::arg("a"));
+
+    m.def("simd128_reduce_dot", [](const NDArray& a, const NDArray& b) -> float {
+        if (a.size() != b.size() || a.dtype() != DataType::Float32 || b.dtype() != DataType::Float32) {
+            throw std::runtime_error("SIMD128 reduce_dot requires Float32 arrays of identical size");
+        }
+        return wasm::simd128_reduce_dot_f32(a.data<float>(), b.data<float>(), a.size());
+    }, py::arg("a"), py::arg("b"));
+
+    m.def("simd128_reduce_min", [](const NDArray& a) -> float {
+        if (a.dtype() != DataType::Float32) throw std::runtime_error("SIMD128 reduce_min requires Float32");
+        return wasm::simd128_reduce_min_f32(a.data<float>(), a.size());
+    }, py::arg("a"));
+
+    m.def("simd128_reduce_max", [](const NDArray& a) -> float {
+        if (a.dtype() != DataType::Float32) throw std::runtime_error("SIMD128 reduce_max requires Float32");
+        return wasm::simd128_reduce_max_f32(a.data<float>(), a.size());
+    }, py::arg("a"));
+
+    m.def("simd128_gemm", [](const NDArray& A, const NDArray& B, float alpha, float beta) {
+        if (A.ndim() != 2 || B.ndim() != 2 || A.shape()[1] != B.shape()[0]) {
+            throw std::runtime_error("simd128_gemm dimension mismatch");
+        }
+        size_t M = A.shape()[0];
+        size_t K = A.shape()[1];
+        size_t N = B.shape()[1];
+        auto C = NDArray::zeros({static_cast<int64_t>(M), static_cast<int64_t>(N)}, DataType::Float32, DeviceType::CPU);
+        wasm::simd128_gemm_f32(A.data<float>(), B.data<float>(), C->data<float>(), M, N, K, alpha, beta);
+        return C;
+    }, py::arg("A"), py::arg("B"), py::arg("alpha") = 1.0f, py::arg("beta") = 0.0f);
+
+    // In-Browser WebGPU WGSL Compute Shaders (Phase 227)
+    py::class_<wasm::WGSLBindEntry>(m, "WGSLBindEntry")
+        .def_readwrite("binding", &wasm::WGSLBindEntry::binding)
+        .def_readwrite("name", &wasm::WGSLBindEntry::name)
+        .def_readwrite("type", &wasm::WGSLBindEntry::type)
+        .def_readwrite("access", &wasm::WGSLBindEntry::access);
+
+    py::class_<wasm::WGSLPipelineDescriptor>(m, "WGSLPipelineDescriptor")
+        .def_readwrite("name", &wasm::WGSLPipelineDescriptor::name)
+        .def_readwrite("shader_code", &wasm::WGSLPipelineDescriptor::shader_code)
+        .def_readwrite("bindings", &wasm::WGSLPipelineDescriptor::bindings)
+        .def_readwrite("workgroup_size_x", &wasm::WGSLPipelineDescriptor::workgroup_size_x)
+        .def_readwrite("workgroup_size_y", &wasm::WGSLPipelineDescriptor::workgroup_size_y)
+        .def_readwrite("workgroup_size_z", &wasm::WGSLPipelineDescriptor::workgroup_size_z)
+        .def_readwrite("dispatch_x", &wasm::WGSLPipelineDescriptor::dispatch_x)
+        .def_readwrite("dispatch_y", &wasm::WGSLPipelineDescriptor::dispatch_y)
+        .def_readwrite("dispatch_z", &wasm::WGSLPipelineDescriptor::dispatch_z);
+
+    m.def("wgsl_generate_tiled_gemm", &wasm::WGSLShaderGenerator::generate_tiled_gemm_wgsl, py::arg("tile_size") = 16);
+    m.def("wgsl_generate_elementwise", &wasm::WGSLShaderGenerator::generate_elementwise_wgsl, py::arg("op"));
+    m.def("wgsl_generate_reduction", &wasm::WGSLShaderGenerator::generate_reduction_wgsl, py::arg("op") = "sum");
+
+    m.def("wgsl_get_gemm_pipeline", &wasm::WGSLShaderGenerator::get_gemm_pipeline,
+          py::arg("M"), py::arg("N"), py::arg("K"), py::arg("tile_size") = 16);
+    m.def("wgsl_get_elementwise_pipeline", &wasm::WGSLShaderGenerator::get_elementwise_pipeline,
+          py::arg("length"), py::arg("op"));
+    m.def("wgsl_get_reduction_pipeline", &wasm::WGSLShaderGenerator::get_reduction_pipeline,
+          py::arg("length"), py::arg("op") = "sum");
+
+    m.def("wgsl_simulate_gemm", [](const NDArray& A, const NDArray& B, float alpha, float beta) {
+        if (A.ndim() != 2 || B.ndim() != 2 || A.shape()[1] != B.shape()[0]) {
+            throw std::runtime_error("wgsl_simulate_gemm dimension mismatch");
+        }
+        size_t M = A.shape()[0];
+        size_t K = A.shape()[1];
+        size_t N = B.shape()[1];
+        auto C = NDArray::zeros({static_cast<int64_t>(M), static_cast<int64_t>(N)}, DataType::Float32, DeviceType::CPU);
+        wasm::WGSLShaderGenerator::simulate_gemm(A.data<float>(), B.data<float>(), C->data<float>(), M, N, K, alpha, beta);
+        return C;
+    }, py::arg("A"), py::arg("B"), py::arg("alpha") = 1.0f, py::arg("beta") = 0.0f);
+
+    m.def("wgsl_simulate_elementwise", [](const NDArray& A, const NDArray* B, const std::string& op) {
+        auto out = NDArray::create(A.shape(), DataType::Float32, DeviceType::CPU);
+        const float* b_ptr = B ? B->data<float>() : nullptr;
+        wasm::WGSLShaderGenerator::simulate_elementwise(A.data<float>(), b_ptr, out->data<float>(), A.size(), op);
+        return out;
+    }, py::arg("A"), py::arg("B") = nullptr, py::arg("op") = "add");
+
+    m.def("wgsl_simulate_reduction", [](const NDArray& input, const std::string& op) {
+        return wasm::WGSLShaderGenerator::simulate_reduction(input.data<float>(), input.size(), op);
+    }, py::arg("input"), py::arg("op") = "sum");
+
+    // Zero-Copy JavaScript TypedArray Bridge (Phase 228)
+    py::class_<wasm::JSTypedArrayDescriptor>(m, "JSTypedArrayDescriptor")
+        .def_readwrite("type_name", &wasm::JSTypedArrayDescriptor::type_name)
+        .def_readwrite("byte_offset", &wasm::JSTypedArrayDescriptor::byte_offset)
+        .def_readwrite("length", &wasm::JSTypedArrayDescriptor::length)
+        .def_readwrite("byte_length", &wasm::JSTypedArrayDescriptor::byte_length)
+        .def_readwrite("bytes_per_element", &wasm::JSTypedArrayDescriptor::bytes_per_element);
+
+    m.def("typed_array_create_view", &wasm::JSTypedArrayBridge::create_view, py::arg("array"));
+    m.def("typed_array_from_view", &wasm::JSTypedArrayBridge::from_view, py::arg("desc"), py::arg("shape"));
+    m.def("typed_array_generate_js", &wasm::JSTypedArrayBridge::generate_js_instantiation,
+          py::arg("desc"), py::arg("buffer_name") = "wasmMemory.buffer");
 }
 
 

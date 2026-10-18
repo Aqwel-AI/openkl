@@ -113,6 +113,10 @@ set(OPENKL_CORE_SOURCES
     src/core/plot.cpp
     src/core/dlpack.cpp
     src/core/mesh.cpp
+    src/wasm/simd128.cpp
+    src/wasm/wgsl.cpp
+    src/wasm/typed_array.cpp
+    src/wasm/wasm_c_api.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

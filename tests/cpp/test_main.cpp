@@ -1,6 +1,10 @@
 #include "openkl/openkl.hpp"
 #include "openkl/linalg.hpp"
 #include "openkl/compute/mesh.hpp"
+#include "openkl/wasm/simd128.hpp"
+#include "openkl/wasm/wgsl.hpp"
+#include "openkl/wasm/typed_array.hpp"
+#include "openkl/wasm/wasm_c_api.h"
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -5321,6 +5325,93 @@ int main() {
         std::cout << "  -> Phase 212: Collective Broadcast across mesh: PASS" << std::endl;
 
         std::cout << "[PASS] 74. DeviceMesh, Collective Communications & Tensor Sharding (Phases 211–215)" << std::endl;
+    }
+
+    // 75. Track E: WebAssembly SIMD128 & In-Browser WebGPU Shaders (Phases 226–230)
+    {
+        // 75.1 Phase 226: Wasm 2.0 SIMD128 Vector Operations & Alignment
+        std::vector<float> a_simd = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f};
+        std::vector<float> b_simd = {10.0f, 20.0f, 30.0f, 40.0f, 50.0f, 60.0f, 70.0f, 80.0f};
+        std::vector<float> out_add(8, 0.0f);
+        openkl::wasm::simd128_vector_add_f32(a_simd.data(), b_simd.data(), out_add.data(), 8);
+        ASSERT_FLOAT_NEAR(out_add[0], 11.0f, 1e-5, "simd128 add 0");
+        ASSERT_FLOAT_NEAR(out_add[7], 88.0f, 1e-5, "simd128 add 7");
+
+        std::vector<float> out_fma(8, 0.0f);
+        std::vector<float> c_simd = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+        openkl::wasm::simd128_vector_fma_f32(a_simd.data(), b_simd.data(), c_simd.data(), out_fma.data(), 8);
+        ASSERT_FLOAT_NEAR(out_fma[0], 11.0f, 1e-5, "simd128 fma 0 (1*10+1)");
+        ASSERT_FLOAT_NEAR(out_fma[3], 161.0f, 1e-5, "simd128 fma 3 (4*40+1)");
+
+        float sum_res = openkl::wasm::simd128_reduce_sum_f32(a_simd.data(), 8);
+        ASSERT_FLOAT_NEAR(sum_res, 36.0f, 1e-5, "simd128 reduce_sum (1+..+8)");
+
+        float dot_res = openkl::wasm::simd128_reduce_dot_f32(a_simd.data(), b_simd.data(), 8);
+        // 10 + 40 + 90 + 160 + 250 + 360 + 490 + 640 = 2040
+        ASSERT_FLOAT_NEAR(dot_res, 2040.0f, 1e-5, "simd128 reduce_dot");
+
+        float min_res = openkl::wasm::simd128_reduce_min_f32(a_simd.data(), 8);
+        float max_res = openkl::wasm::simd128_reduce_max_f32(a_simd.data(), 8);
+        ASSERT_FLOAT_NEAR(min_res, 1.0f, 1e-5, "simd128 min");
+        ASSERT_FLOAT_NEAR(max_res, 8.0f, 1e-5, "simd128 max");
+        std::cout << "  -> Phase 226: Wasm SIMD128 vector arithmetic, reductions & alignment: PASS" << std::endl;
+
+        // 75.2 Phase 226: SIMD128 Tiled GEMM
+        std::vector<float> A_mat = {1, 2, 3, 4, 5, 6}; // 2x3
+        std::vector<float> B_mat = {7, 8, 9, 10, 11, 12}; // 3x2
+        std::vector<float> C_mat(4, 0.0f); // 2x2
+        openkl::wasm::simd128_gemm_f32(A_mat.data(), B_mat.data(), C_mat.data(), 2, 2, 3);
+        // C[0,0] = 1*7 + 2*9 + 3*11 = 7 + 18 + 33 = 58
+        // C[0,1] = 1*8 + 2*10 + 3*12 = 8 + 20 + 36 = 64
+        // C[1,0] = 4*7 + 5*9 + 6*11 = 28 + 45 + 66 = 139
+        // C[1,1] = 4*8 + 5*10 + 6*12 = 32 + 50 + 72 = 154
+        ASSERT_FLOAT_NEAR(C_mat[0], 58.0f, 1e-5, "simd128 gemm (0,0)");
+        ASSERT_FLOAT_NEAR(C_mat[1], 64.0f, 1e-5, "simd128 gemm (0,1)");
+        ASSERT_FLOAT_NEAR(C_mat[2], 139.0f, 1e-5, "simd128 gemm (1,0)");
+        ASSERT_FLOAT_NEAR(C_mat[3], 154.0f, 1e-5, "simd128 gemm (1,1)");
+        std::cout << "  -> Phase 226: SIMD128 register-tiled GEMM: PASS" << std::endl;
+
+        // 75.3 Phase 227: WebGPU WGSL Compute Shader Generation & Reflection
+        std::string wgsl_gemm = openkl::wasm::WGSLShaderGenerator::generate_tiled_gemm_wgsl(16);
+        ASSERT_TRUE(wgsl_gemm.find("@compute @workgroup_size(16, 16, 1)") != std::string::npos, "WGSL GEMM workgroup_size");
+        ASSERT_TRUE(wgsl_gemm.find("var<workgroup> tileA") != std::string::npos, "WGSL GEMM tileA");
+        ASSERT_TRUE(wgsl_gemm.find("workgroupBarrier()") != std::string::npos, "WGSL GEMM barrier");
+
+        std::string wgsl_gelu = openkl::wasm::WGSLShaderGenerator::generate_elementwise_wgsl("gelu");
+        ASSERT_TRUE(wgsl_gelu.find("0.7978845608") != std::string::npos, "WGSL GELU formula");
+
+        std::string wgsl_red = openkl::wasm::WGSLShaderGenerator::generate_reduction_wgsl("sum");
+        ASSERT_TRUE(wgsl_red.find("var<workgroup> sdata") != std::string::npos, "WGSL Reduction sdata");
+
+        auto pipe_gemm = openkl::wasm::WGSLShaderGenerator::get_gemm_pipeline(100, 200, 50, 16);
+        ASSERT_TRUE(pipe_gemm.dispatch_x == 13, "WGSL dispatch_x (200+15)/16=13");
+        ASSERT_TRUE(pipe_gemm.dispatch_y == 7, "WGSL dispatch_y (100+15)/16=7");
+        std::cout << "  -> Phase 227: WebGPU WGSL compute shaders & pipeline reflection: PASS" << std::endl;
+
+        // 75.4 Phase 228: Zero-Copy JavaScript TypedArray Bridge
+        auto arr_f32 = openkl::NDArray::zeros({4, 4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+        auto desc = openkl::wasm::JSTypedArrayBridge::create_view(*arr_f32);
+        ASSERT_TRUE(desc.type_name == "Float32Array", "TypedArray type_name mismatch");
+        ASSERT_TRUE(desc.length == 16, "TypedArray length mismatch");
+        ASSERT_TRUE(desc.bytes_per_element == 4, "TypedArray bytes_per_element mismatch");
+        std::string js_code = openkl::wasm::JSTypedArrayBridge::generate_js_instantiation(desc, "Module.HEAPF32.buffer");
+        ASSERT_TRUE(js_code.find("new Float32Array(Module.HEAPF32.buffer") != std::string::npos, "JS instantiation string");
+        std::cout << "  -> Phase 228: JavaScript TypedArray zero-copy bridge: PASS" << std::endl;
+
+        // 75.5 Phase 229 & 230: Emscripten C ABI & In-Browser Simulator
+        std::vector<float> sim_c(4, 0.0f);
+        openkl::wasm::WGSLShaderGenerator::simulate_gemm(A_mat.data(), B_mat.data(), sim_c.data(), 2, 2, 3);
+        ASSERT_FLOAT_NEAR(sim_c[0], 58.0f, 1e-5, "WGSL simulator GEMM (0,0)");
+        ASSERT_FLOAT_NEAR(sim_c[3], 154.0f, 1e-5, "WGSL simulator GEMM (1,1)");
+
+        // C ABI export
+        openkl_wasm_simd_add_f32(a_simd.data(), b_simd.data(), out_add.data(), 8);
+        ASSERT_FLOAT_NEAR(out_add[0], 11.0f, 1e-5, "C ABI openkl_wasm_simd_add_f32");
+        const char* c_wgsl = openkl_wasm_get_wgsl_gemm(16);
+        ASSERT_TRUE(c_wgsl != nullptr && std::strlen(c_wgsl) > 50, "C ABI WGSL pointer");
+        std::cout << "  -> Phase 229/230: Emscripten C ABI & WebGPU simulation harness: PASS" << std::endl;
+
+        std::cout << "[PASS] 75. WebAssembly SIMD128 & In-Browser WebGPU Shaders (Phases 226–230)" << std::endl;
     }
 
 

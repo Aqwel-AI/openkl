@@ -73,19 +73,19 @@ flowchart TD
 | **TSK-178** | **178** | **High-Performance Image-to-Col (`im2col`)** | `src/core/linalg.cpp` | Medium | 🟡 Medium | SIMD, GPU | ✅ Done | Fast strided memory unfolding transforming 2D/3D convolutions into standard GEMM matrix multiplications, with col2im gradient inverse. |
 | **TSK-179** | **179** | **Arbitrary Rank Tensor Contraction Engine**| `src/core/linalg.cpp` | High | 🟡 Medium | CPU, GPU | ✅ Done | Generalization of `tensordot` to arbitrary $N$-dimensional tensors with axis permutations and dimensional folding. |
 | **TSK-180** | **180** | **Fused Activation GEMMs (ReLU/GELU/SiLU)** | `src/core/linalg.cpp` | Medium | 🔴 High | CPU SIMD, Metal, CUDA | ✅ Done | Computes $C = \text{activation}(A \times B + \text{bias})$ in a single pass (ReLU, GELU, SiLU, Sigmoid, Tanh, LeakyReLU). |
-| **TSK-181** | **181** | **Compressed Multi-Array `.npz` Archives** | `python/openkl/numpy/` | Medium | 🟡 Medium | Disk Storage | ⏳ Planned | ZIP/ZLIB container parser reading and writing multi-array archives (`knp.savez`, `knp.savez_compressed`, `knp.load`) with zero-copy stream decompression. |
+| **TSK-181** | **181** | **Compressed Multi-Array `.npz` Archives** | `python/openkl/safetensors.py` | Medium | 🟡 Medium | Disk Storage | ✅ Done | ZIP/ZLIB container parser reading and writing multi-array archives (`knp.savez`, `knp.savez_compressed`, `knp.load`) with zero-copy stream decompression. |
 | **TSK-186** | **186** | **Zero-Copy Scientific HDF5 Connector** | `src/core/io_hdf5.cpp` | Medium | 🟢 Low | Disk Storage | ⏳ Planned | Direct inspection and chunked memory-mapped ingestion of scientific HDF5 datasets without loading entire datasets into memory. |
 | **TSK-188** | **188** | **SIMD Zstandard (Zstd) Array Compression**| `src/core/codec.cpp` | Medium | 🟢 Low | Storage & Network | ⏳ Planned | Ultra-fast compression and decompression for serialized tensors (>2.5 GB/s decompression speed). |
-| **TSK-190** | **190** | **HuggingFace `safetensors` Reader/Writer** | `src/core/io_safetensors.cpp` | Medium | 🔴 High | Storage & Weights | ⏳ Planned | Header JSON parsing with 64-byte aligned data offsets; allows direct memory-mapping of multi-gigabyte open LLM weights into OpenKL NDArrays. |
-| **TSK-201** | **201** | **PyTorch `autograd.Function` Integration** | `python/openkl/torch_interop.py` | High | 🔴 High | PyTorch Runtime | ⏳ Planned | Wraps OpenKL GPU expressions into differentiable layers inside PyTorch `nn.Module` forward and backward passes. |
-| **TSK-202** | **202** | **Native Reverse-Mode Automatic Diff (Autograd)**| `src/core/autograd/` | Very High | 🔴 High | CPU, Metal, CUDA | ⏳ Planned | Computation graph tape recording tensor operations; backward pass computing automatic vector-Jacobian products (`grad(loss, params)`). |
-| **TSK-203** | **203** | **Differentiable Loss Functions** | `python/openkl/numpy/losses.py` | Medium | 🟡 Medium | Hardware Backends | ⏳ Planned | Vectorized and differentiable `cross_entropy`, `mse_loss`, `huber_loss`, and `cosine_similarity`. |
-| **TSK-204** | **204** | **Hardware Optimizers (AdamW, Lion, SGD)** | `src/core/optimizers.cpp` | Medium | 🟡 Medium | SIMD, Metal, CUDA | ⏳ Planned | Fused optimizer update kernels executing weight decay, momentum, and variance tracking in a single GPU memory pass. |
-| **TSK-211** | **211** | **`NDArrayMesh` & SPMD Device Topologies** | `src/core/mesh.cpp` | Very High | 🟡 Medium | Multi-GPU / Cluster | ⏳ Planned | 1D and 2D mesh grid topology mapping across multiple GPUs and host nodes; automated row, column, and block sharding. |
-| **TSK-212** | **212** | **NCCL & UCX Inter-Device Communication** | `src/core/nccl_bridge.cpp` | Very High | 🔴 High | NVLink, PCIe, RoCE | ⏳ Planned | Collective communication primitives: `AllReduce`, `AllGather`, `ReduceScatter`, `Broadcast` over high-speed interconnects. |
-| **TSK-213** | **213** | **Distributed Tensor Parallelism (Megatron)** | `src/distributed/tensor_parallel.cpp` | Very High | 🟡 Medium | Multi-GPU | ⏳ Planned | Column-parallel linear transformations followed by row-parallel linear layers with overlapped AllReduce communication pipelines. |
-| **TSK-226** | **226** | **WebAssembly (Wasm 2.0) SIMD128 Engine** | `src/wasm/wasm_engine.cpp` | High | 🟢 Low | Web Browsers | ⏳ Planned | Compiles OpenKL NDArray operations to WebAssembly with 128-bit vector instructions for ultra-fast in-browser scientific computing. |
-| **TSK-227** | **227** | **In-Browser WebGPU (WGSL) Shaders** | `src/wasm/wgsl_shaders.cpp` | High | 🟢 Low | Web Browsers (WebGPU) | ⏳ Planned | W3C WebGPU compute shaders executing matrix multiplication and reductions directly on client GPU hardware inside the browser. |
+| **TSK-190** | **190** | **HuggingFace `safetensors` Reader/Writer** | `python/openkl/safetensors.py` | Medium | 🔴 High | Storage & Weights | ✅ Done | Header JSON parsing with 64-byte aligned data offsets; allows direct memory-mapping of multi-gigabyte open LLM weights into OpenKL NDArrays. |
+| **TSK-201** | **201** | **PyTorch `autograd.Function` Integration** | `python/openkl/torch_interop.py` | High | 🔴 High | PyTorch Runtime | ✅ Done | Wraps OpenKL GPU expressions into differentiable layers inside PyTorch `nn.Module` forward and backward passes. |
+| **TSK-202** | **202** | **Native Reverse-Mode Automatic Diff (Autograd)**| `python/openkl/autograd.py` | Very High | 🔴 High | CPU, Metal, CUDA | ✅ Done | Computation graph tape recording tensor operations; backward pass computing automatic vector-Jacobian products (`grad(loss, params)`). |
+| **TSK-203** | **203** | **Differentiable Loss Functions** | `python/openkl/losses.py` | Medium | 🟡 Medium | Hardware Backends | ✅ Done | Vectorized and differentiable `cross_entropy`, `mse_loss`, `huber_loss`, and `cosine_similarity`. |
+| **TSK-204** | **204** | **Hardware Optimizers (AdamW, Lion, SGD)** | `python/openkl/optim.py` | Medium | 🟡 Medium | SIMD, Metal, CUDA | ✅ Done | Fused optimizer update kernels executing weight decay, momentum, and variance tracking in a single GPU memory pass. |
+| **TSK-211** | **211** | **`NDArrayMesh` & SPMD Device Topologies** | `src/core/mesh.cpp`, `python/openkl/distributed/mesh.py` | Very High | 🟡 Medium | Multi-GPU / Cluster | ✅ Done | 1D and 2D mesh grid topology mapping across multiple GPUs and host nodes; automated row, column, and block sharding. |
+| **TSK-212** | **212** | **NCCL & UCX Inter-Device Communication** | `src/core/mesh.cpp`, `python/openkl/distributed/collectives.py` | Very High | 🔴 High | NVLink, PCIe, RoCE | ✅ Done | Collective communication primitives: `AllReduce`, `AllGather`, `ReduceScatter`, `Broadcast` over high-speed interconnects. |
+| **TSK-213** | **213** | **Distributed Tensor Parallelism (Megatron)** | `python/openkl/distributed/tensor_parallel.py` | Very High | 🟡 Medium | Multi-GPU | ✅ Done | Column-parallel linear transformations followed by row-parallel linear layers with overlapped AllReduce communication pipelines. |
+| **TSK-226** | **226** | **WebAssembly (Wasm 2.0) SIMD128 Engine** | `src/wasm/simd128.cpp`, `python/openkl/wasm/` | High | 🟢 Low | Web Browsers | ✅ Done | Compiles OpenKL NDArray operations to WebAssembly with 128-bit vector instructions for ultra-fast in-browser scientific computing. |
+| **TSK-227** | **227** | **In-Browser WebGPU (WGSL) Shaders** | `src/wasm/wgsl.cpp`, `python/openkl/wasm/` | High | 🟢 Low | Web Browsers (WebGPU) | ✅ Done | W3C WebGPU compute shaders executing matrix multiplication and reductions directly on client GPU hardware inside the browser. |
 
 ---
 
@@ -179,6 +179,44 @@ flowchart TD
   - Transient `_unshard_parameters` via AllGather before layer execution.
   - Steady-state `_reshard_parameters` reclaiming memory immediately after forward.
   - `reduce_scatter_gradients` ensuring each rank retains only 1/K gradient slice.
+
+---
+
+### 5. Track E: WebAssembly SIMD128 & In-Browser WebGPU Shaders (Phases 226–230) - [COMPLETED]
+
+#### Phase 226: WebAssembly (Wasm 2.0) SIMD128 Vector Engine
+* **Objective**: Compile OpenKL NDArray operations to WebAssembly with 128-bit vector instructions for ultra-fast in-browser scientific computing.
+* **Technical Scope**:
+  - `v128_f32x4`, `v128_f64x2`, `v128_i32x4` 16-byte aligned vector structures in `include/openkl/wasm/simd128.hpp`.
+  - SIMD128 kernels: vector arithmetic (add, sub, mul, div, fma), horizontal reductions (sum, dot, min, max), and register-tiled GEMM micro-kernel.
+  - 16-byte aligned allocator: `simd128_aligned_alloc` / `simd128_aligned_free`.
+
+#### Phase 227: In-Browser WebGPU (WGSL) Compute Shaders
+* **Objective**: Native W3C WebGPU compute shaders executing matrix multiplication and activations directly on client GPU hardware inside the browser.
+* **Technical Scope**:
+  - Tiled 16x16 WebGPU GEMM with shared workgroup memory: `var<workgroup> tileA` and `var<workgroup> tileB` with `workgroupBarrier()`.
+  - Elementwise shaders (ReLU, GELU, SiLU, Sigmoid, Tanh, Add, Mul, FMA).
+  - Multi-stage parallel tree reduction compute shaders.
+  - Compute pipeline reflection and dispatch layout calculation (`WGSLPipelineDescriptor`).
+
+#### Phase 228: Zero-Copy JavaScript TypedArray Bridge
+* **Objective**: Direct view protocol mapping OpenKL memory buffers to JavaScript TypedArrays without data serialization overhead.
+* **Technical Scope**:
+  - `JSTypedArrayBridge` and `TypedArrayView` supporting Float32Array, Float64Array, Int32Array, Int8Array, Uint8Array.
+  - Reconstruct OpenKL NDArray from JavaScript TypedArray views without memory allocation.
+  - Browser instantiation code generator: `generate_js_binding()`.
+
+#### Phase 229: Emscripten / Pyodide Compilation Targets & C ABI
+* **Objective**: Standard C API exports for browser WebAssembly runtimes and Pyodide web workers.
+* **Technical Scope**:
+  - Exported C API functions in `include/openkl/wasm/wasm_c_api.h`.
+  - Deployment manifest generator `export_emscripten_manifest()` exporting `openkl.wasm.json`.
+
+#### Phase 230: In-Browser Test Harness & Benchmark Simulator
+* **Objective**: Standalone verification page and execution benchmarks.
+* **Technical Scope**:
+  - Complete standalone HTML5 test harness generator `generate_in_browser_harness_html()` with WebGPU and SIMD128 detection.
+  - Software execution simulator benchmarking GFLOPS throughput and SIMD speedups.
 
 ---
 

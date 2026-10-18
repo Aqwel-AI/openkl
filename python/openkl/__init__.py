@@ -638,7 +638,6 @@ _compat_map = {
     "openkl.nlq": "openkl.extensions.nlq",
     "openkl.ivm": "openkl.extensions.ivm",
     "openkl.codec": "openkl.extensions.codec",
-    "openkl.wasm": "openkl.extensions.wasm",
     "openkl.web": "openkl.extensions.web",
 }
 for _alias, _target in _compat_map.items():
@@ -1198,8 +1197,10 @@ __all__.extend([
     "PipelineStage",
     "PipelineParallel",
     "FSDP",
+    "wasm",
 ])
 
+from . import wasm
 from . import autograd
 from . import losses
 from . import nn
