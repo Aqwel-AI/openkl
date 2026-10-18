@@ -57,6 +57,7 @@
 #include "openkl/ai/dl_loader.hpp"
 #include "openkl/transformer.hpp"
 #include "openkl/vector.hpp"
+#include "openkl/multimodal.hpp"
 
 // Distributed
 #include "openkl/distributed/consensus.hpp"

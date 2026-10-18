@@ -6479,6 +6479,276 @@ int main() {
         std::cout << "[PASS] 80. JIT Compilation, Kernel Fusion & Computational Graph Engine (Track J, Phases 251–255)" << std::endl;
     }
 
+    // =========================================================================
+    // SECTION 81: Track K (Phases 256–260) - Multi-Modal Vision & Audio Tensor Pipeline
+    // =========================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::multimodal;
+
+        // 81.1 Phase 256: Audio Windowing & STFT / ISTFT Invertible Transform
+        {
+            // Test Windowing functions
+            int64_t win_len = 64;
+            auto hann = hann_window(win_len, true);
+            auto hamming = hamming_window(win_len, true);
+            auto blackman = blackman_window(win_len, true);
+            auto bartlett = bartlett_window(win_len);
+            auto kaiser = kaiser_window(win_len, 8.0);
+
+            ASSERT_TRUE(hann->shape() == std::vector<int64_t>({win_len}), "Hann window shape");
+            ASSERT_TRUE(hamming->shape() == std::vector<int64_t>({win_len}), "Hamming window shape");
+            ASSERT_TRUE(blackman->shape() == std::vector<int64_t>({win_len}), "Blackman window shape");
+            ASSERT_TRUE(bartlett->shape() == std::vector<int64_t>({win_len}), "Bartlett window shape");
+            ASSERT_TRUE(kaiser->shape() == std::vector<int64_t>({win_len}), "Kaiser window shape");
+
+            const float* h_ptr = static_cast<const float*>(hann->raw_data());
+            ASSERT_FLOAT_NEAR(h_ptr[0], 0.0f, 1e-5f, "Hann window starts at 0");
+            ASSERT_FLOAT_NEAR(h_ptr[win_len / 2], 1.0f, 1e-3f, "Hann window peaks at 1");
+
+            // Test 1D pure sine wave STFT -> ISTFT roundtrip
+            int64_t N = 1024;
+            std::vector<float> sig(N);
+            for (int64_t i = 0; i < N; ++i) {
+                sig[i] = std::sin(2.0f * M_PI * 5.0f * i / N) + 0.5f * std::cos(2.0f * M_PI * 20.0f * i / N);
+            }
+            auto sig_arr = NDArray::from_raw_data(sig.data(), {N}, DataType::Float32);
+
+            int64_t n_fft = 256;
+            int64_t hop_length = 64;
+            auto stft_res = stft(*sig_arr, n_fft, hop_length, n_fft, nullptr, true, PadMode::Reflect, false, true);
+            // stft shape: [frames, n_fft / 2 + 1, 2]
+            ASSERT_TRUE(stft_res->ndim() == 3, "STFT ndim == 3");
+            ASSERT_TRUE(stft_res->shape()[1] == n_fft / 2 + 1, "STFT freq bins = n_fft / 2 + 1");
+            ASSERT_TRUE(stft_res->shape()[2] == 2, "STFT complex component = 2");
+
+            // Magnitude & Power spectrograms
+            auto mag_spec = magnitude_spectrogram(*stft_res);
+            auto pwr_spec = power_spectrogram(*stft_res);
+            ASSERT_TRUE(mag_spec->shape() == std::vector<int64_t>({stft_res->shape()[0], n_fft / 2 + 1}), "Mag spec shape");
+            ASSERT_TRUE(pwr_spec->shape() == std::vector<int64_t>({stft_res->shape()[0], n_fft / 2 + 1}), "Pwr spec shape");
+
+            // Invertible reconstruction via ISTFT
+            auto rec_sig = istft(*stft_res, n_fft, hop_length, n_fft, nullptr, true, false, true, N);
+            ASSERT_TRUE(rec_sig->shape() == std::vector<int64_t>({N}), "Reconstructed signal length matches target");
+            const float* rec_ptr = static_cast<const float*>(rec_sig->raw_data());
+
+            // Check reconstruction error (interior region to avoid boundary padding artifacts)
+            float max_err = 0.0f;
+            for (int64_t i = n_fft; i < N - n_fft; ++i) {
+                float err = std::abs(rec_ptr[i] - sig[i]);
+                if (err > max_err) max_err = err;
+            }
+            ASSERT_TRUE(max_err < 0.15f, "ISTFT reconstruction error is small (< 0.15)");
+
+            std::cout << "  -> Phase 256: Windowing Functions (Hann, Kaiser) & Invertible STFT/ISTFT: PASS" << std::endl;
+        }
+
+        // 81.2 Phase 257: Mel-Scale Filterbanks, Log-Mel Spectrograms & MFCC Features
+        {
+            int64_t n_mels = 40;
+            int64_t n_fft = 256;
+            double sample_rate = 16000.0;
+            auto mel_basis = mel_filterbank(n_mels, n_fft, sample_rate, 0.0, 8000.0, true);
+            ASSERT_TRUE(mel_basis->shape() == std::vector<int64_t>({n_mels, n_fft / 2 + 1}), "Mel filterbank matrix shape");
+
+            // Create synthetic power spectrogram [frames, freq_bins]
+            int64_t frames = 20;
+            int64_t freq_bins = n_fft / 2 + 1;
+            std::vector<float> pwr_data(frames * freq_bins, 1.0f);
+            auto pwr_arr = NDArray::from_raw_data(pwr_data.data(), {frames, freq_bins}, DataType::Float32);
+
+            auto mel_spec = mel_spectrogram(*pwr_arr, *mel_basis);
+            ASSERT_TRUE(mel_spec->shape() == std::vector<int64_t>({frames, n_mels}), "Mel spectrogram shape");
+
+            auto log_mel = log_mel_spectrogram(*mel_spec);
+            ASSERT_TRUE(log_mel->shape() == std::vector<int64_t>({frames, n_mels}), "Log-Mel spectrogram shape");
+
+            int64_t n_mfcc = 13;
+            auto mfcc_feats = mfcc(*log_mel, n_mfcc);
+            ASSERT_TRUE(mfcc_feats->shape() == std::vector<int64_t>({frames, n_mfcc}), "MFCC feature shape");
+
+            // Velocity deltas
+            auto delta1 = compute_deltas(*mfcc_feats, 1, 5);
+            auto delta2 = compute_deltas(*mfcc_feats, 2, 5);
+            ASSERT_TRUE(delta1->shape() == std::vector<int64_t>({frames, n_mfcc}), "Delta shape");
+            ASSERT_TRUE(delta2->shape() == std::vector<int64_t>({frames, n_mfcc}), "Delta-Delta shape");
+
+            std::cout << "  -> Phase 257: Mel Filterbanks, Log-Mel Spectrograms, MFCC & Deltas: PASS" << std::endl;
+        }
+
+        // 81.3 Phase 258: Spatial Transformations & Grid Sampling (Bilinear/Bicubic/Nearest)
+        {
+            // Identity theta: [1, 2, 3] = [[1, 0, 0], [0, 1, 0]]
+            std::vector<float> theta_data = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+            auto theta = NDArray::from_raw_data(theta_data.data(), {1, 2, 3}, DataType::Float32);
+
+            std::vector<int64_t> out_size = {1, 1, 8, 8};
+            auto grid = affine_grid(*theta, out_size, false);
+            ASSERT_TRUE(grid->shape() == std::vector<int64_t>({1, 8, 8, 2}), "affine_grid output shape");
+
+            // Test grid_sample on simple 4x4 image
+            std::vector<float> img_data = {
+                1.0f, 2.0f, 3.0f, 4.0f,
+                5.0f, 6.0f, 7.0f, 8.0f,
+                9.0f, 10.0f, 11.0f, 12.0f,
+                13.0f, 14.0f, 15.0f, 16.0f
+            };
+            auto img = NDArray::from_raw_data(img_data.data(), {1, 1, 4, 4}, DataType::Float32);
+
+            // Bilinear grid_sample with identity affine grid
+            auto id_grid = affine_grid(*theta, {1, 1, 4, 4}, true);
+            auto sampled_bilinear = grid_sample(*img, *id_grid, InterpolationMode::Bilinear, GridPadMode::Border, true);
+            ASSERT_TRUE(sampled_bilinear->shape() == std::vector<int64_t>({1, 1, 4, 4}), "grid_sample shape");
+            const float* samp_ptr = static_cast<const float*>(sampled_bilinear->raw_data());
+            ASSERT_FLOAT_NEAR(samp_ptr[0], 1.0f, 1e-4f, "Corner pixel sampled correctly");
+            ASSERT_FLOAT_NEAR(samp_ptr[15], 16.0f, 1e-4f, "Opposite corner pixel sampled correctly");
+
+            // Bicubic & Nearest
+            auto sampled_bicubic = grid_sample(*img, *id_grid, InterpolationMode::Bicubic, GridPadMode::Border, true);
+            auto sampled_nearest = grid_sample(*img, *id_grid, InterpolationMode::Nearest, GridPadMode::Border, true);
+            ASSERT_TRUE(sampled_bicubic->shape() == std::vector<int64_t>({1, 1, 4, 4}), "Bicubic shape");
+            ASSERT_TRUE(sampled_nearest->shape() == std::vector<int64_t>({1, 1, 4, 4}), "Nearest shape");
+
+            // High-level resize, rotate, translate, scale
+            auto resized = resize(*img, 8, 8, InterpolationMode::Bilinear);
+            ASSERT_TRUE(resized->shape() == std::vector<int64_t>({1, 1, 8, 8}), "resize shape 8x8");
+
+            auto rotated = rotate(*img, 90.0, InterpolationMode::Bilinear);
+            ASSERT_TRUE(rotated->shape() == std::vector<int64_t>({1, 1, 4, 4}), "rotate shape");
+
+            auto translated = translate(*img, 2.0, 1.0, InterpolationMode::Bilinear);
+            ASSERT_TRUE(translated->shape() == std::vector<int64_t>({1, 1, 4, 4}), "translate shape");
+
+            auto scaled = scale(*img, 1.5, 1.5, InterpolationMode::Bilinear);
+            ASSERT_TRUE(scaled->shape() == std::vector<int64_t>({1, 1, 4, 4}), "scale shape");
+
+            std::cout << "  -> Phase 258: Spatial Transformations, affine_grid & grid_sample (Bilinear, Bicubic): PASS" << std::endl;
+        }
+
+        // 81.4 Phase 259: Color Space Conversions & Vision Augmentations
+        {
+            // Create [1, 3, 2, 2] RGB image
+            // Red pixel: (1.0, 0.0, 0.0)
+            // Green pixel: (0.0, 1.0, 0.0)
+            // Blue pixel: (0.0, 0.0, 1.0)
+            // White pixel: (1.0, 1.0, 1.0)
+            std::vector<float> rgb_data = {
+                1.0f, 0.0f, 0.0f, 1.0f, // R channel
+                0.0f, 1.0f, 0.0f, 1.0f, // G channel
+                0.0f, 0.0f, 1.0f, 1.0f  // B channel
+            };
+            auto rgb_img = NDArray::from_raw_data(rgb_data.data(), {1, 3, 2, 2}, DataType::Float32);
+
+            // RGB -> Grayscale
+            auto gray = rgb_to_grayscale(*rgb_img);
+            ASSERT_TRUE(gray->shape() == std::vector<int64_t>({1, 1, 2, 2}), "Grayscale shape [1, 1, H, W]");
+            const float* gray_ptr = static_cast<const float*>(gray->raw_data());
+            // ITU-R BT.601: Red is 0.299, Green is 0.587, Blue is 0.114, White is 1.0
+            ASSERT_FLOAT_NEAR(gray_ptr[0], 0.299f, 1e-4f, "Red to grayscale");
+            ASSERT_FLOAT_NEAR(gray_ptr[1], 0.587f, 1e-4f, "Green to grayscale");
+            ASSERT_FLOAT_NEAR(gray_ptr[2], 0.114f, 1e-4f, "Blue to grayscale");
+            ASSERT_FLOAT_NEAR(gray_ptr[3], 1.0f, 1e-4f, "White to grayscale");
+
+            // Grayscale -> RGB
+            auto gray_rgb = grayscale_to_rgb(*gray);
+            ASSERT_TRUE(gray_rgb->shape() == std::vector<int64_t>({1, 3, 2, 2}), "Grayscale to RGB shape");
+
+            // RGB <-> BGR
+            auto bgr = rgb_to_bgr(*rgb_img);
+            auto rgb_back = bgr_to_rgb(*bgr);
+            const float* orig_ptr = static_cast<const float*>(rgb_img->raw_data());
+            const float* back_ptr = static_cast<const float*>(rgb_back->raw_data());
+            for (size_t i = 0; i < 12; ++i) {
+                ASSERT_FLOAT_NEAR(orig_ptr[i], back_ptr[i], 1e-5f, "RGB <-> BGR roundtrip");
+            }
+
+            // RGB <-> HSV
+            auto hsv = rgb_to_hsv(*rgb_img);
+            ASSERT_TRUE(hsv->shape() == std::vector<int64_t>({1, 3, 2, 2}), "HSV shape");
+            auto hsv_rgb = hsv_to_rgb(*hsv);
+            const float* hsv_rgb_ptr = static_cast<const float*>(hsv_rgb->raw_data());
+            for (size_t i = 0; i < 12; ++i) {
+                ASSERT_FLOAT_NEAR(orig_ptr[i], hsv_rgb_ptr[i], 1e-3f, "RGB <-> HSV roundtrip");
+            }
+
+            // Color Jitter
+            auto jittered = color_jitter(*rgb_img, 0.1, 0.1, 0.1, 0.05);
+            ASSERT_TRUE(jittered->shape() == rgb_img->shape(), "color_jitter shape");
+
+            // Channel-wise Normalize
+            auto normed = normalize(*rgb_img, {0.5, 0.5, 0.5}, {0.5, 0.5, 0.5});
+            ASSERT_TRUE(normed->shape() == rgb_img->shape(), "normalize shape");
+
+            // Flips & Crops
+            auto hflip = horizontal_flip(*rgb_img);
+            auto vflip = vertical_flip(*rgb_img);
+            auto cropped = crop(*rgb_img, 0, 0, 1, 1);
+            ASSERT_TRUE(hflip->shape() == rgb_img->shape(), "horizontal_flip shape");
+            ASSERT_TRUE(vflip->shape() == rgb_img->shape(), "vertical_flip shape");
+            ASSERT_TRUE(cropped->shape() == std::vector<int64_t>({1, 3, 1, 1}), "crop shape");
+
+            std::cout << "  -> Phase 259: Color Space Conversions, Jitter, Normalization, Flips & Crops: PASS" << std::endl;
+        }
+
+        // 81.5 Phase 260: Multi-Modal Dataset & Asynchronous DataLoader Pipeline
+        {
+            // Prepare synthetic multimodal dataset of 10 samples
+            int64_t num_samples = 10;
+            std::vector<float> img_buf(num_samples * 3 * 4 * 4, 1.0f);
+            std::vector<float> aud_buf(num_samples * 128, 0.5f);
+            std::vector<float> lbl_buf(num_samples, 2.0f);
+
+            auto images = NDArray::from_raw_data(img_buf.data(), {num_samples, 3, 4, 4}, DataType::Float32);
+            auto audios = NDArray::from_raw_data(aud_buf.data(), {num_samples, 128}, DataType::Float32);
+            auto labels = NDArray::from_raw_data(lbl_buf.data(), {num_samples}, DataType::Float32);
+
+            std::unordered_map<std::string, std::shared_ptr<NDArray>> data_map = {
+                {"image", images},
+                {"audio", audios},
+                {"label", labels}
+            };
+
+            auto dataset = std::make_shared<TensorDataset>(data_map);
+            ASSERT_TRUE(dataset->size() == static_cast<size_t>(num_samples), "Dataset size is 10");
+
+            // Test get_item
+            auto s0 = dataset->get_item(0);
+            ASSERT_TRUE(s0.tensors.count("image") && s0.tensors.at("image")->shape() == std::vector<int64_t>({3, 4, 4}), "Sample 0 image shape");
+            ASSERT_TRUE(s0.tensors.count("audio") && s0.tensors.at("audio")->shape() == std::vector<int64_t>({128}), "Sample 0 audio shape");
+
+            // Configure DataLoader: batch_size = 4, shuffle = false, prefetch_batches = 2
+            DataLoaderConfig cfg;
+            cfg.batch_size = 4;
+            cfg.shuffle = false;
+            cfg.drop_last = false;
+            cfg.prefetch_batches = 2;
+
+            DataLoader loader(dataset, cfg);
+            ASSERT_TRUE(loader.num_batches() == 3, "Num batches = ceil(10 / 4) = 3");
+
+            size_t batch_count = 0;
+            size_t total_samples = 0;
+            while (loader.has_next()) {
+                auto batch = loader.next_batch();
+                batch_count++;
+                ASSERT_TRUE(batch.tensors.count("image") && batch.tensors.count("audio") && batch.tensors.count("label"), "Batch has all keys");
+                int64_t cur_bs = batch.tensors.at("image")->shape()[0];
+                total_samples += cur_bs;
+                ASSERT_TRUE(batch.tensors.at("image")->shape() == std::vector<int64_t>({cur_bs, 3, 4, 4}), "Batch image shape");
+                ASSERT_TRUE(batch.tensors.at("audio")->shape() == std::vector<int64_t>({cur_bs, 128}), "Batch audio shape");
+                ASSERT_TRUE(batch.tensors.at("label")->shape() == std::vector<int64_t>({cur_bs}), "Batch label shape");
+            }
+
+            ASSERT_TRUE(batch_count == 3, "Processed 3 batches");
+            ASSERT_TRUE(total_samples == 10, "Processed exactly 10 samples total");
+
+            std::cout << "  -> Phase 260: TensorDataset & Threaded Asynchronous Prefetch DataLoader: PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 81. Multi-Modal Vision & Audio Tensor Pipeline (Track K, Phases 256–260)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

@@ -364,6 +364,56 @@ flowchart TD
 
 ---
 
+### 9. Track K: Multi-Modal Vision & Audio Tensor Pipeline (Phases 256–260) - [COMPLETED]
+
+#### Phase 256: Audio Windowing Functions, STFT & ISTFT Invertible Transform
+* **Objective**: Pure C++20 Short-Time Fourier Transform (STFT) and overlap-add Inverse STFT (ISTFT) pipeline.
+* **Technical Scope**:
+  - Vectorized windowing functions: `hann_window`, `hamming_window`, `blackman_window`, `bartlett_window`, `kaiser_window` with modified Bessel $I_0(\beta)$ series.
+  - Periodic vs. symmetric window construction.
+  - Multi-frame STFT sliding analysis window with reflect / constant padding and DFT complex output `[frames, n_fft // 2 + 1, 2]`.
+  - Overlap-add synthesis `istft` with window squared normalization $\sum_m w^2[n - m]$ and exact signal reconstruction.
+  - `magnitude_spectrogram` $\sqrt{\text{Re}^2 + \text{Im}^2}$ and `power_spectrogram` $\text{Re}^2 + \text{Im}^2$.
+
+#### Phase 257: Mel-Scale Filterbanks, Log-Mel Spectrograms & MFCC Features
+* **Objective**: Hardware-accelerated speech and acoustic feature extraction matching Librosa and TorchAudio.
+* **Technical Scope**:
+  - `mel_filterbank` generating triangular filterbank matrix $[n_{\text{mels}}, n_{\text{fft}} // 2 + 1]$ with O'Shaughnessy Mel-scale conversion $m = 2595 \log_{10}(1 + f / 700)$.
+  - Area normalization dividing by triangle bandwidth $\Delta f_{\text{mel}}$.
+  - `mel_spectrogram` matrix multiplication projecting power spectrograms into Mel space.
+  - `log_mel_spectrogram` with numeric stability threshold $\epsilon$.
+  - Discrete Cosine Transform Type-II (DCT-II) Mel-Frequency Cepstral Coefficients (`mfcc`).
+  - 5-point Savitzky-Golay regression delta and delta-delta temporal velocity/acceleration coefficients.
+
+#### Phase 258: Spatial Transformations & 2D/3D Grid Sampling
+* **Objective**: Differentiable spatial resampler and high-performance image geometric transforms.
+* **Technical Scope**:
+  - `affine_grid` generating normalized sampling grids $[-1, 1]$ from affine transform matrices $[N, 2, 3]$.
+  - `grid_sample` engine supporting Bilinear, Bicubic (Catmull-Rom cubic spline with $a=-0.75$), and Nearest Neighbor interpolation.
+  - Out-of-bounds padding modes: `Zeros`, `Border` (clamp), and `Reflection`.
+  - High-level geometric operators: `resize` to arbitrary resolution, `rotate` around image center, `translate` by $(dx, dy)$ pixels, and `scale` by $(sx, sy)$.
+
+#### Phase 259: Vectorized Color Space Conversions & Vision Augmentations
+* **Objective**: Vectorized color conversion pipelines and data augmentation primitives.
+* **Technical Scope**:
+  - ITU-R BT.601 color matrix conversions: RGB $\leftrightarrow$ Grayscale ($Y = 0.299 R + 0.587 G + 0.114 B$).
+  - Fast channel-swapping RGB $\leftrightarrow$ BGR.
+  - Non-linear RGB $\leftrightarrow$ HSV color space transformations (Hue, Saturation, Value).
+  - Photometric `color_jitter` adjusting brightness, contrast, saturation, and hue.
+  - Per-channel normalization: $(x - \mu) / \sigma$.
+  - Geometric transformations: `horizontal_flip`, `vertical_flip`, and bounding-box `crop`.
+
+#### Phase 260: Multi-Modal Dataset, TensorDataset & Asynchronous DataLoader
+* **Objective**: End-to-end multi-modal data pipeline with zero-copy tensor slicing and background prefetching.
+* **Technical Scope**:
+  - `MultiModalSample` container holding multi-modal tensors, scalars, and strings.
+  - Abstract `Dataset` and `TensorDataset` indexing aligned tensors along batch dimension 0.
+  - `DataLoaderConfig` configuring batch size, shuffling with deterministic PRNG seed, drop_last, and prefetch buffer depth.
+  - Multi-threaded `DataLoader` with producer-consumer queue, generation tracking, and condition variable thread synchronization.
+  - Automatic zero-copy batch tensor collation stacking samples into contiguous batches.
+
+---
+
 ## 📈 Engineering Priority & Execution Matrix
 
 ```mermaid

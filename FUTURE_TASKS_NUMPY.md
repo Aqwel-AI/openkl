@@ -67,6 +67,11 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-253** | **253** | **Static Memory Planner & Buffer Recycling** | `include/openkl/jit/memory_planner.hpp`, `src/core/jit_memory_planner.cpp` | High | 🔴 High | Zero-Allocation Arena | ✅ Done |
 | **TSK-254** | **254** | **Dynamic Runtime Kernel Compiler (C++ & Metal)** | `include/openkl/jit/compiler.hpp`, `src/core/jit_compiler.cpp` | Very High | 🔴 High | Register SIMD & MSL | ✅ Done |
 | **TSK-255** | **255** | **Python `@okl.compile` & `knp.jit` Decorator** | `python/openkl/jit/__init__.py` | High | 🔴 High | Python Tracing & Cache | ✅ Done |
+| **TSK-256** | **256** | **Audio Windowing & STFT / ISTFT Invertible Transform** | `include/openkl/multimodal/audio.hpp`, `src/core/multimodal_audio.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-257** | **257** | **Mel-Scale Filterbanks, Log-Mel & MFCC Features** | `include/openkl/multimodal/audio.hpp`, `src/core/multimodal_audio.cpp` | High | 🔴 High | Speech & Audio AI | ✅ Done |
+| **TSK-258** | **258** | **Spatial Transformations & Grid Sampling (Bilinear/Bicubic)** | `include/openkl/multimodal/vision.hpp`, `src/core/multimodal_vision.cpp` | Very High | 🔴 High | 2D/3D Vision Pipeline | ✅ Done |
+| **TSK-259** | **259** | **Color Space Conversions & Vision Augmentations** | `include/openkl/multimodal/vision.hpp`, `src/core/multimodal_vision.cpp` | High | 🔴 High | RGB, BGR, Grayscale, HSV | ✅ Done |
+| **TSK-260** | **260** | **Multi-Modal TensorDataset & Prefetching DataLoader** | `include/openkl/multimodal/dataloader.hpp`, `src/core/multimodal_dataloader.cpp` | High | 🔴 High | Asynchronous Queue Prefetch | ✅ Done |
 
 See **[docs/FUTURE_CUSTOM_NUMPY_TASKS.md](docs/FUTURE_CUSTOM_NUMPY_TASKS.md)** for detailed phase specifications, mathematical formulations, and engineering architecture.
 

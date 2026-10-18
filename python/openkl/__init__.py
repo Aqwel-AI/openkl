@@ -1245,5 +1245,11 @@ __all__.extend([
 from . import vector
 __all__.append("vector")
 
+from . import jit
+__all__.append("jit")
+
+from . import multimodal
+__all__.append("multimodal")
+
 
 

@@ -24,6 +24,7 @@
 #include "openkl/transformer.hpp"
 #include "openkl/vector.hpp"
 #include "openkl/jit.hpp"
+#include "openkl/multimodal.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -3508,6 +3509,159 @@ PYBIND11_MODULE(_openkl, m) {
         .def_static("compile", &jit::JITCompiler::compile, py::arg("graph"))
         .def_static("emit_cpp", &jit::JITCompiler::emit_cpp, py::arg("graph"))
         .def_static("emit_metal_msl", &jit::JITCompiler::emit_metal_msl, py::arg("graph"));
+
+    // =========================================================================
+    // Track K (Phases 256–260): Multi-Modal Vision & Audio Tensor Pipeline
+    // =========================================================================
+    py::enum_<multimodal::WindowType>(m, "WindowType")
+        .value("Hann", multimodal::WindowType::Hann)
+        .value("Hamming", multimodal::WindowType::Hamming)
+        .value("Blackman", multimodal::WindowType::Blackman)
+        .value("Bartlett", multimodal::WindowType::Bartlett)
+        .value("Kaiser", multimodal::WindowType::Kaiser)
+        .export_values();
+
+    py::enum_<multimodal::PadMode>(m, "PadMode")
+        .value("Reflect", multimodal::PadMode::Reflect)
+        .value("Constant", multimodal::PadMode::Constant)
+        .value("Replicate", multimodal::PadMode::Replicate)
+        .export_values();
+
+    py::enum_<multimodal::InterpolationMode>(m, "InterpolationMode")
+        .value("Bilinear", multimodal::InterpolationMode::Bilinear)
+        .value("Bicubic", multimodal::InterpolationMode::Bicubic)
+        .value("Nearest", multimodal::InterpolationMode::Nearest)
+        .export_values();
+
+    py::enum_<multimodal::GridPadMode>(m, "GridPadMode")
+        .value("Zeros", multimodal::GridPadMode::Zeros)
+        .value("Border", multimodal::GridPadMode::Border)
+        .value("Reflection", multimodal::GridPadMode::Reflection)
+        .export_values();
+
+    py::enum_<multimodal::ColorSpace>(m, "ColorSpace")
+        .value("RGB", multimodal::ColorSpace::RGB)
+        .value("BGR", multimodal::ColorSpace::BGR)
+        .value("Grayscale", multimodal::ColorSpace::Grayscale)
+        .value("HSV", multimodal::ColorSpace::HSV)
+        .value("YCbCr", multimodal::ColorSpace::YCbCr)
+        .export_values();
+
+    // Phase 256: Audio Windowing, STFT & ISTFT
+    m.def("hann_window", &multimodal::hann_window, py::arg("window_length"), py::arg("periodic") = true);
+    m.def("hamming_window", &multimodal::hamming_window, py::arg("window_length"), py::arg("periodic") = true);
+    m.def("blackman_window", &multimodal::blackman_window, py::arg("window_length"), py::arg("periodic") = true);
+    m.def("bartlett_window", &multimodal::bartlett_window, py::arg("window_length"));
+    m.def("kaiser_window", &multimodal::kaiser_window, py::arg("window_length"), py::arg("beta") = 12.0);
+
+    m.def("stft", &multimodal::stft,
+          py::arg("signal"), py::arg("n_fft") = 512, py::arg("hop_length") = 128,
+          py::arg("win_length") = -1, py::arg("window") = nullptr, py::arg("center") = true,
+          py::arg("pad_mode") = multimodal::PadMode::Reflect, py::arg("normalized") = false,
+          py::arg("onesided") = true);
+
+    m.def("istft", &multimodal::istft,
+          py::arg("stft_tensor"), py::arg("n_fft") = 512, py::arg("hop_length") = 128,
+          py::arg("win_length") = -1, py::arg("window") = nullptr, py::arg("center") = true,
+          py::arg("normalized") = false, py::arg("onesided") = true,
+          py::arg("target_length") = -1);
+
+    m.def("magnitude_spectrogram", &multimodal::magnitude_spectrogram, py::arg("stft_tensor"));
+    m.def("power_spectrogram", &multimodal::power_spectrogram, py::arg("stft_tensor"));
+
+    // Phase 257: Mel Filterbanks & MFCC
+    m.def("mel_filterbank", &multimodal::mel_filterbank,
+          py::arg("n_mels"), py::arg("n_fft"), py::arg("sample_rate") = 16000.0,
+          py::arg("f_min") = 0.0, py::arg("f_max") = -1.0, py::arg("norm") = true);
+
+    m.def("mel_spectrogram", &multimodal::mel_spectrogram,
+          py::arg("spectrogram"), py::arg("mel_basis"));
+
+    m.def("log_mel_spectrogram", &multimodal::log_mel_spectrogram,
+          py::arg("mel_spec"), py::arg("eps") = 1e-6);
+
+    m.def("mfcc", &multimodal::mfcc, py::arg("log_mel_spec"), py::arg("n_mfcc") = 13);
+    m.def("compute_deltas", &multimodal::compute_deltas,
+          py::arg("features"), py::arg("order") = 1, py::arg("width") = 5);
+
+    // Phase 258: Spatial Transformations & Grid Sampling
+    m.def("affine_grid", &multimodal::affine_grid,
+          py::arg("theta"), py::arg("size"), py::arg("align_corners") = false);
+
+    m.def("grid_sample", &multimodal::grid_sample,
+          py::arg("input"), py::arg("grid"),
+          py::arg("mode") = multimodal::InterpolationMode::Bilinear,
+          py::arg("pad_mode") = multimodal::GridPadMode::Zeros,
+          py::arg("align_corners") = false);
+
+    m.def("resize", &multimodal::resize,
+          py::arg("input"), py::arg("out_h"), py::arg("out_w"),
+          py::arg("mode") = multimodal::InterpolationMode::Bilinear);
+
+    m.def("rotate", &multimodal::rotate,
+          py::arg("input"), py::arg("angle_degrees"),
+          py::arg("mode") = multimodal::InterpolationMode::Bilinear);
+
+    m.def("translate", &multimodal::translate,
+          py::arg("input"), py::arg("dx"), py::arg("dy"),
+          py::arg("mode") = multimodal::InterpolationMode::Bilinear);
+
+    m.def("scale", &multimodal::scale,
+          py::arg("input"), py::arg("sx"), py::arg("sy"),
+          py::arg("mode") = multimodal::InterpolationMode::Bilinear);
+
+    // Phase 259: Color Space Conversions & Augmentations
+    m.def("convert_color", &multimodal::convert_color,
+          py::arg("input"), py::arg("src"), py::arg("dst"));
+    m.def("rgb_to_grayscale", &multimodal::rgb_to_grayscale, py::arg("input"));
+    m.def("grayscale_to_rgb", &multimodal::grayscale_to_rgb, py::arg("input"));
+    m.def("rgb_to_bgr", &multimodal::rgb_to_bgr, py::arg("input"));
+    m.def("bgr_to_rgb", &multimodal::bgr_to_rgb, py::arg("input"));
+    m.def("rgb_to_hsv", &multimodal::rgb_to_hsv, py::arg("input"));
+    m.def("hsv_to_rgb", &multimodal::hsv_to_rgb, py::arg("input"));
+    m.def("color_jitter", &multimodal::color_jitter,
+          py::arg("input"), py::arg("brightness") = 0.0, py::arg("contrast") = 0.0,
+          py::arg("saturation") = 0.0, py::arg("hue") = 0.0);
+    m.def("normalize", &multimodal::normalize,
+          py::arg("input"), py::arg("mean"), py::arg("std"));
+    m.def("horizontal_flip", &multimodal::horizontal_flip, py::arg("input"));
+    m.def("vertical_flip", &multimodal::vertical_flip, py::arg("input"));
+    m.def("crop", &multimodal::crop,
+          py::arg("input"), py::arg("top"), py::arg("left"),
+          py::arg("height"), py::arg("width"));
+
+    // Phase 260: Multi-Modal Dataset & DataLoader
+    py::class_<multimodal::MultiModalSample>(m, "MultiModalSample")
+        .def(py::init<>())
+        .def_readwrite("tensors", &multimodal::MultiModalSample::tensors)
+        .def_readwrite("scalar_ints", &multimodal::MultiModalSample::scalar_ints)
+        .def_readwrite("scalar_floats", &multimodal::MultiModalSample::scalar_floats)
+        .def_readwrite("strings", &multimodal::MultiModalSample::strings);
+
+    py::class_<multimodal::Dataset, std::shared_ptr<multimodal::Dataset>>(m, "Dataset");
+
+    py::class_<multimodal::TensorDataset, multimodal::Dataset, std::shared_ptr<multimodal::TensorDataset>>(m, "TensorDataset")
+        .def(py::init<const std::unordered_map<std::string, std::shared_ptr<NDArray>>&>(), py::arg("tensors"))
+        .def("__len__", &multimodal::TensorDataset::size)
+        .def("__getitem__", &multimodal::TensorDataset::get_item, py::arg("index"));
+
+    py::class_<multimodal::DataLoaderConfig>(m, "DataLoaderConfig")
+        .def(py::init<>())
+        .def_readwrite("batch_size", &multimodal::DataLoaderConfig::batch_size)
+        .def_readwrite("shuffle", &multimodal::DataLoaderConfig::shuffle)
+        .def_readwrite("drop_last", &multimodal::DataLoaderConfig::drop_last)
+        .def_readwrite("prefetch_batches", &multimodal::DataLoaderConfig::prefetch_batches)
+        .def_readwrite("seed", &multimodal::DataLoaderConfig::seed);
+
+    py::class_<multimodal::DataLoader, std::shared_ptr<multimodal::DataLoader>>(m, "DataLoader")
+        .def(py::init<std::shared_ptr<multimodal::Dataset>, const multimodal::DataLoaderConfig&>(),
+             py::arg("dataset"), py::arg("config") = multimodal::DataLoaderConfig{})
+        .def("reset", &multimodal::DataLoader::reset)
+        .def("has_next", &multimodal::DataLoader::has_next)
+        .def("next_batch", &multimodal::DataLoader::next_batch)
+        .def("__len__", &multimodal::DataLoader::num_batches)
+        .def_property_readonly("batch_size", &multimodal::DataLoader::batch_size)
+        .def_property_readonly("num_batches", &multimodal::DataLoader::num_batches);
 }
 
 

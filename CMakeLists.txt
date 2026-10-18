@@ -141,6 +141,9 @@ set(OPENKL_CORE_SOURCES
     src/wasm/wgsl.cpp
     src/wasm/typed_array.cpp
     src/wasm/wasm_c_api.cpp
+    src/core/multimodal_audio.cpp
+    src/core/multimodal_vision.cpp
+    src/core/multimodal_dataloader.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

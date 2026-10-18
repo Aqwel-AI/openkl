@@ -1100,6 +1100,9 @@ def __getattr__(name: str) -> Any:
     if name == "compile":
         from ..jit import compile
         return compile
+    if name == "multimodal":
+        from .. import multimodal
+        return multimodal
     raise AttributeError(f"module 'openkl.numpy' has no attribute '{name}'")
 
 
