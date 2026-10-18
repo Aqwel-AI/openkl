@@ -14,6 +14,13 @@
 #include "openkl/wasm/wgsl.hpp"
 #include "openkl/wasm/typed_array.hpp"
 #include "openkl/wasm/wasm_c_api.h"
+#include "openkl/storage/hdf5.hpp"
+#include "openkl/storage/zstd_array.hpp"
+#include "openkl/storage/cloud_tensor.hpp"
+#include "openkl/storage/mmap_array.hpp"
+#include "openkl/storage/arrow_tensor.hpp"
+#include "openkl/storage/parquet_tensor.hpp"
+#include "openkl/storage/shm_tensor.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -2802,7 +2809,151 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("typed_array_from_view", &wasm::JSTypedArrayBridge::from_view, py::arg("desc"), py::arg("shape"));
     m.def("typed_array_generate_js", &wasm::JSTypedArrayBridge::generate_js_instantiation,
           py::arg("desc"), py::arg("buffer_name") = "wasmMemory.buffer");
+
+    // ==============================================================================
+    // Track F: Scientific Storage & Enterprise I/O Acceleration
+    // ==============================================================================
+
+    // Phase 186: Zero-Copy Scientific HDF5 Connector
+    py::class_<storage::HDF5DatasetInfo>(m, "HDF5DatasetInfo")
+        .def_readwrite("path", &storage::HDF5DatasetInfo::path)
+        .def_readwrite("shape", &storage::HDF5DatasetInfo::shape)
+        .def_readwrite("dtype", &storage::HDF5DatasetInfo::dtype)
+        .def_readwrite("data_offset", &storage::HDF5DatasetInfo::data_offset)
+        .def_readwrite("data_bytes", &storage::HDF5DatasetInfo::data_bytes);
+
+    m.def("hdf5_write", &storage::HDF5Connector::write_hdf5, py::arg("filepath"), py::arg("datasets"));
+    m.def("hdf5_inspect", &storage::HDF5Connector::inspect_hdf5, py::arg("filepath"));
+    m.def("hdf5_read", &storage::HDF5Connector::read_hdf5, py::arg("filepath"), py::arg("dataset_name"));
+    m.def("hdf5_read_slice", &storage::HDF5Connector::read_hdf5_slice,
+          py::arg("filepath"), py::arg("dataset_name"), py::arg("row_start"), py::arg("row_end"));
+
+    // Phase 188: SIMD Zstandard-Compressed Tensor Archives
+    py::class_<storage::ZstdHeaderInfo>(m, "ZstdHeaderInfo")
+        .def_readwrite("shape", &storage::ZstdHeaderInfo::shape)
+        .def_readwrite("dtype", &storage::ZstdHeaderInfo::dtype)
+        .def_readwrite("uncompressed_bytes", &storage::ZstdHeaderInfo::uncompressed_bytes)
+        .def_readwrite("compressed_bytes", &storage::ZstdHeaderInfo::compressed_bytes)
+        .def_readwrite("byte_shuffled", &storage::ZstdHeaderInfo::byte_shuffled)
+        .def_readwrite("block_size", &storage::ZstdHeaderInfo::block_size);
+
+    m.def("zstd_save", &storage::ZstdArrayConnector::save_zstd,
+          py::arg("filepath"), py::arg("arr"), py::arg("compression_level") = 3, py::arg("use_byte_shuffle") = true);
+    m.def("zstd_load", &storage::ZstdArrayConnector::load_zstd, py::arg("filepath"));
+    m.def("zstd_inspect", &storage::ZstdArrayConnector::inspect_zstd, py::arg("filepath"));
+    m.def("zstd_compress_bytes", [](const NDArray& arr, int level, bool shuffle) {
+        auto vec = storage::ZstdArrayConnector::compress_to_buffer(arr, level, shuffle);
+        return py::bytes(reinterpret_cast<const char*>(vec.data()), vec.size());
+    }, py::arg("arr"), py::arg("compression_level") = 3, py::arg("use_byte_shuffle") = true);
+    m.def("zstd_decompress_bytes", [](py::bytes b) {
+        std::string s = b;
+        return storage::ZstdArrayConnector::decompress_from_buffer(reinterpret_cast<const uint8_t*>(s.data()), s.size());
+    }, py::arg("bytes"));
+
+    // Phase 231: Cloud Storage Direct Streaming Tensor I/O
+    py::class_<storage::CloudTensorMetadata>(m, "CloudTensorMetadata")
+        .def_readwrite("shape", &storage::CloudTensorMetadata::shape)
+        .def_readwrite("dtype", &storage::CloudTensorMetadata::dtype)
+        .def_readwrite("data_offset", &storage::CloudTensorMetadata::data_offset)
+        .def_readwrite("total_bytes", &storage::CloudTensorMetadata::total_bytes);
+
+    m.def("cloud_upload_tensor", &storage::CloudTensorIO::upload_tensor,
+          py::arg("uri"), py::arg("arr"), py::arg("chunk_size") = 4 * 1024 * 1024);
+    m.def("cloud_inspect_tensor", &storage::CloudTensorIO::inspect_tensor, py::arg("uri"));
+    m.def("cloud_download_tensor", &storage::CloudTensorIO::download_tensor, py::arg("uri"));
+    m.def("cloud_download_tensor_slice", &storage::CloudTensorIO::download_tensor_slice,
+          py::arg("uri"), py::arg("row_start"), py::arg("row_end"));
+    m.def("cloud_tensor_stats", []() {
+        auto stats = storage::CloudTensorIO::get_last_stats();
+        py::dict d;
+        d["total_requests"] = stats.total_requests;
+        d["total_bytes_downloaded"] = stats.total_bytes_downloaded;
+        d["ranges_requested"] = stats.ranges_requested;
+        d["total_time_ms"] = stats.total_time_ms;
+        d["throughput_mb_per_sec"] = stats.throughput_mb_per_sec;
+        return d;
+    });
+    m.def("cloud_tensor_reset_stats", &storage::CloudTensorIO::reset_stats);
+
+    // Phase 232: High-Performance Memory-Mapped Disk Array
+    py::class_<storage::MMapArray, std::shared_ptr<storage::MMapArray>>(m, "MMapArray")
+        .def_static("create", &storage::MMapArray::create,
+                    py::arg("filepath"), py::arg("shape"), py::arg("dtype"), py::arg("mode") = "w+")
+        .def_static("open", &storage::MMapArray::open,
+                    py::arg("filepath"), py::arg("shape"), py::arg("dtype"), py::arg("mode") = "r")
+        .def("as_ndarray", &storage::MMapArray::as_ndarray)
+        .def("sync", &storage::MMapArray::sync, py::arg("async") = false)
+        .def("prefetch", &storage::MMapArray::prefetch, py::arg("offset_bytes") = 0, py::arg("length_bytes") = 0)
+        .def("dontneed", &storage::MMapArray::dontneed, py::arg("offset_bytes") = 0, py::arg("length_bytes") = 0)
+        .def("close", &storage::MMapArray::close)
+        .def_property_readonly("filepath", &storage::MMapArray::filepath)
+        .def_property_readonly("shape", &storage::MMapArray::shape)
+        .def_property_readonly("dtype", &storage::MMapArray::dtype)
+        .def_property_readonly("size_bytes", &storage::MMapArray::size_bytes)
+        .def_property_readonly("is_open", &storage::MMapArray::is_open);
+
+    // Phase 233: Apache Arrow Tensor IPC Stream Bridge
+    py::class_<storage::ArrowTensorMetadata>(m, "ArrowTensorMetadata")
+        .def_readwrite("shape", &storage::ArrowTensorMetadata::shape)
+        .def_readwrite("strides", &storage::ArrowTensorMetadata::strides)
+        .def_readwrite("dim_names", &storage::ArrowTensorMetadata::dim_names)
+        .def_readwrite("dtype", &storage::ArrowTensorMetadata::dtype)
+        .def_readwrite("body_bytes", &storage::ArrowTensorMetadata::body_bytes);
+
+    m.def("arrow_to_ipc_bytes", [](const NDArray& arr, const std::vector<std::string>& dim_names) {
+        auto vec = storage::ArrowTensorBridge::to_arrow_ipc(arr, dim_names);
+        return py::bytes(reinterpret_cast<const char*>(vec.data()), vec.size());
+    }, py::arg("arr"), py::arg("dim_names") = std::vector<std::string>{});
+
+    m.def("arrow_to_ipc_file", &storage::ArrowTensorBridge::to_arrow_ipc_file,
+          py::arg("filepath"), py::arg("arr"), py::arg("dim_names") = std::vector<std::string>{});
+
+    m.def("arrow_from_ipc_bytes", [](py::bytes b) {
+        std::string s = b;
+        return storage::ArrowTensorBridge::from_arrow_ipc(s.data(), s.size());
+    }, py::arg("bytes"));
+
+    m.def("arrow_from_ipc_file", &storage::ArrowTensorBridge::from_arrow_ipc_file, py::arg("filepath"));
+    m.def("arrow_inspect_ipc_bytes", [](py::bytes b) {
+        std::string s = b;
+        return storage::ArrowTensorBridge::inspect_arrow_ipc(s.data(), s.size());
+    }, py::arg("bytes"));
+
+    // Phase 234: Parquet Multi-Dimensional Tensor Column I/O
+    py::class_<storage::ParquetTensorInfo>(m, "ParquetTensorInfo")
+        .def_readwrite("name", &storage::ParquetTensorInfo::name)
+        .def_readwrite("shape", &storage::ParquetTensorInfo::shape)
+        .def_readwrite("dtype", &storage::ParquetTensorInfo::dtype)
+        .def_readwrite("offset", &storage::ParquetTensorInfo::offset)
+        .def_readwrite("bytes", &storage::ParquetTensorInfo::bytes);
+
+    m.def("parquet_write_tensors", &storage::ParquetTensorConnector::write_parquet_tensors,
+          py::arg("filepath"), py::arg("tensors"));
+    m.def("parquet_read_tensor", &storage::ParquetTensorConnector::read_parquet_tensor,
+          py::arg("filepath"), py::arg("tensor_name"));
+    m.def("parquet_inspect_tensors", &storage::ParquetTensorConnector::inspect_parquet_tensors,
+          py::arg("filepath"));
+
+    // Phase 235: Shared-Memory Tensor Ring-Buffer for IPC
+    py::class_<storage::SharedTensorRingBuffer, std::shared_ptr<storage::SharedTensorRingBuffer>>(m, "SharedTensorRingBuffer")
+        .def_static("create", &storage::SharedTensorRingBuffer::create,
+                    py::arg("name"), py::arg("shape"), py::arg("dtype"), py::arg("capacity") = 4)
+        .def_static("attach", &storage::SharedTensorRingBuffer::attach, py::arg("name"))
+        .def("write_tensor", &storage::SharedTensorRingBuffer::write_tensor,
+             py::arg("arr"), py::arg("block") = true, py::arg("timeout_ms") = 1000)
+        .def("read_tensor", &storage::SharedTensorRingBuffer::read_tensor,
+             py::arg("block") = true, py::arg("timeout_ms") = 1000)
+        .def("close", &storage::SharedTensorRingBuffer::close)
+        .def_property_readonly("name", &storage::SharedTensorRingBuffer::name)
+        .def_property_readonly("is_owner", &storage::SharedTensorRingBuffer::is_owner)
+        .def_property_readonly("capacity", &storage::SharedTensorRingBuffer::capacity)
+        .def_property_readonly("shape", &storage::SharedTensorRingBuffer::shape)
+        .def_property_readonly("dtype", &storage::SharedTensorRingBuffer::dtype)
+        .def_property_readonly("slot_bytes", &storage::SharedTensorRingBuffer::slot_bytes)
+        .def_property_readonly("write_count", &storage::SharedTensorRingBuffer::write_count)
+        .def_property_readonly("read_count", &storage::SharedTensorRingBuffer::read_count);
 }
+
 
 
 

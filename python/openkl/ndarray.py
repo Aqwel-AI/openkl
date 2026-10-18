@@ -154,6 +154,15 @@ class NDArray:
             raise ValueError("can only convert an array of size 1 to a Python scalar")
         return self.to_numpy().item()
 
+    def __float__(self) -> float:
+        return float(self.item())
+
+    def __int__(self) -> int:
+        return int(self.item())
+
+    def __index__(self) -> int:
+        return int(self.item())
+
     @property
     def nbytes(self) -> int:
         return self._handle.nbytes
@@ -306,6 +315,17 @@ class NDArray:
         if isinstance(key, int):
             from .numpy import array as _knp_array
             idx_arr = _knp_array([key], dtype="int64")
+            val_arr = _knp_array([val], dtype=self.dtype)
+            self._handle.put(idx_arr._handle, val_arr._handle, -1)
+            return
+        if isinstance(key, tuple) and all(isinstance(k, int) for k in key):
+            flat_idx = 0
+            for idx, dim in zip(key, self.shape):
+                if idx < 0:
+                    idx += dim
+                flat_idx = flat_idx * dim + idx
+            from .numpy import array as _knp_array
+            idx_arr = _knp_array([flat_idx], dtype="int64")
             val_arr = _knp_array([val], dtype=self.dtype)
             self._handle.put(idx_arr._handle, val_arr._handle, -1)
             return

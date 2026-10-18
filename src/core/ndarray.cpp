@@ -206,8 +206,7 @@ std::shared_ptr<NDArray> NDArray::from_raw_data(const void* src,
     if (copy) {
         buf = Buffer::from_data(src, total_bytes, device);
     } else {
-        // Wrap non-owning pointer into Buffer without copying
-        buf = Buffer::from_data(src, total_bytes, device); // Buffer::from_data creates copy; for non-copy we retain raw
+        buf = Buffer::from_unowned(const_cast<void*>(src), total_bytes, device, nullptr);
     }
     auto strides = compute_c_strides(shape, itemsize);
     return std::make_shared<NDArray>(shape, strides, dtype, std::move(buf), 0, nullptr);

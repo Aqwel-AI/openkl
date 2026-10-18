@@ -27,8 +27,8 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-179** | **179** | **Arbitrary Rank Tensor Contraction Engine**| `src/core/linalg.cpp` | High | 🟡 Medium | CPU, GPU | ✅ Done |
 | **TSK-180** | **180** | **Fused Activation GEMMs (ReLU/GELU/SiLU)** | `src/core/linalg.cpp` | Medium | 🔴 High | CPU SIMD, Metal, CUDA | ✅ Done |
 | **TSK-181** | **181** | **Compressed Multi-Array `.npz` Archives** | `python/openkl/safetensors.py` | Medium | 🟡 Medium | Disk Storage | ✅ Done |
-| **TSK-186** | **186** | **Zero-Copy Scientific HDF5 Connector** | `src/core/io_hdf5.cpp` | Medium | 🟢 Low | Disk Storage | ⏳ Planned |
-| **TSK-188** | **188** | **SIMD Zstandard (Zstd) Array Compression**| `src/core/codec.cpp` | Medium | 🟢 Low | Storage & Network | ⏳ Planned |
+| **TSK-186** | **186** | **Zero-Copy Scientific HDF5 Connector** | `src/core/io_hdf5.cpp` | Medium | 🟢 Low | Disk Storage | ✅ Done |
+| **TSK-188** | **188** | **SIMD Zstandard (Zstd) Array Compression**| `src/core/zstd_array.cpp` | Medium | 🟢 Low | Storage & Network | ✅ Done |
 | **TSK-190** | **190** | **HuggingFace `safetensors` Reader/Writer** | `python/openkl/safetensors.py` | Medium | 🔴 High | Storage & Weights | ✅ Done |
 | **TSK-201** | **201** | **PyTorch `autograd.Function` Integration** | `python/openkl/torch_interop.py` | High | 🔴 High | PyTorch Runtime | ✅ Done |
 | **TSK-202** | **202** | **Native Reverse-Mode Automatic Diff (Autograd)**| `python/openkl/autograd.py` | Very High | 🔴 High | CPU, Metal, CUDA | ✅ Done |

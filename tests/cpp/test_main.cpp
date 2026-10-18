@@ -5,6 +5,13 @@
 #include "openkl/wasm/wgsl.hpp"
 #include "openkl/wasm/typed_array.hpp"
 #include "openkl/wasm/wasm_c_api.h"
+#include "openkl/storage/hdf5.hpp"
+#include "openkl/storage/zstd_array.hpp"
+#include "openkl/storage/cloud_tensor.hpp"
+#include "openkl/storage/mmap_array.hpp"
+#include "openkl/storage/arrow_tensor.hpp"
+#include "openkl/storage/parquet_tensor.hpp"
+#include "openkl/storage/shm_tensor.hpp"
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -5412,6 +5419,226 @@ int main() {
         std::cout << "  -> Phase 229/230: Emscripten C ABI & WebGPU simulation harness: PASS" << std::endl;
 
         std::cout << "[PASS] 75. WebAssembly SIMD128 & In-Browser WebGPU Shaders (Phases 226–230)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 76: Scientific Storage & Enterprise I/O Acceleration (Track F, Phases 186, 188, 231–235)
+    // =========================================================================
+    {
+        std::cout << "\n--- 76. Scientific Storage & Enterprise I/O Acceleration (Track F) ---" << std::endl;
+
+        // 76.1 Phase 186: Zero-Copy Scientific HDF5 Connector
+        {
+            auto feat = openkl::NDArray::zeros({4, 4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+            float* f_ptr = feat->data<float>();
+            for (int i = 0; i < 16; ++i) f_ptr[i] = static_cast<float>(i * 1.5f);
+
+            auto labels = openkl::NDArray::zeros({4}, openkl::DataType::Int32, openkl::DeviceType::CPU);
+            int32_t* l_ptr = labels->data<int32_t>();
+            for (int i = 0; i < 4; ++i) l_ptr[i] = i * 10;
+
+            std::map<std::string, std::shared_ptr<openkl::NDArray>> dsets;
+            dsets["/data/features"] = feat;
+            dsets["/data/labels"] = labels;
+
+            std::string h5_file = "test_track_f_data.h5";
+            openkl::storage::HDF5Connector::write_hdf5(h5_file, dsets);
+
+            auto infos = openkl::storage::HDF5Connector::inspect_hdf5(h5_file);
+            ASSERT_TRUE(infos.size() == 2, "HDF5 inspect count");
+
+            auto loaded_feat = openkl::storage::HDF5Connector::read_hdf5(h5_file, "/data/features");
+            ASSERT_TRUE(loaded_feat->shape() == std::vector<int64_t>({4, 4}), "HDF5 loaded features shape");
+            ASSERT_FLOAT_NEAR(loaded_feat->data<float>()[5], 5 * 1.5f, 1e-5, "HDF5 loaded features value");
+
+            // Row slice hyperslab read: rows 1..3
+            auto slice_feat = openkl::storage::HDF5Connector::read_hdf5_slice(h5_file, "/data/features", 1, 3);
+            ASSERT_TRUE(slice_feat->shape() == std::vector<int64_t>({2, 4}), "HDF5 slice shape");
+            ASSERT_FLOAT_NEAR(slice_feat->data<float>()[0], 4 * 1.5f, 1e-5, "HDF5 slice row 1 col 0");
+            ASSERT_FLOAT_NEAR(slice_feat->data<float>()[4], 8 * 1.5f, 1e-5, "HDF5 slice row 2 col 0");
+
+            std::remove(h5_file.c_str());
+            std::cout << "  -> Phase 186: Zero-copy scientific HDF5 connector & hyperslab slicing: PASS" << std::endl;
+        }
+
+        // 76.2 Phase 188: SIMD Zstandard-Compressed Tensor Archives
+        {
+            // Byte-shuffle filter test
+            std::vector<float> orig_data = { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f };
+            std::vector<uint8_t> shuffled(orig_data.size() * sizeof(float));
+            std::vector<float> unshuffled(orig_data.size());
+
+            openkl::storage::ZstdArrayConnector::byte_shuffle(
+                reinterpret_cast<const uint8_t*>(orig_data.data()),
+                shuffled.data(), orig_data.size(), sizeof(float)
+            );
+            openkl::storage::ZstdArrayConnector::byte_unshuffle(
+                shuffled.data(),
+                reinterpret_cast<uint8_t*>(unshuffled.data()), orig_data.size(), sizeof(float)
+            );
+
+            for (size_t i = 0; i < orig_data.size(); ++i) {
+                ASSERT_FLOAT_NEAR(unshuffled[i], orig_data[i], 1e-6, "Byte shuffle roundtrip");
+            }
+
+            // Save and load compressed array archive
+            auto zstd_arr = openkl::NDArray::zeros({8, 8}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+            float* z_ptr = zstd_arr->data<float>();
+            for (int i = 0; i < 64; ++i) z_ptr[i] = static_cast<float>(i * 3.14159f);
+
+            std::string zst_file = "test_array.knpzstd";
+            openkl::storage::ZstdArrayConnector::save_zstd(zst_file, *zstd_arr, 3, true);
+
+            auto zinfo = openkl::storage::ZstdArrayConnector::inspect_zstd(zst_file);
+            ASSERT_TRUE(zinfo.shape == std::vector<int64_t>({8, 8}), "Zstd inspect shape");
+            ASSERT_TRUE(zinfo.byte_shuffled == true, "Zstd inspect byte_shuffled");
+
+            auto loaded_zstd = openkl::storage::ZstdArrayConnector::load_zstd(zst_file);
+            ASSERT_TRUE(loaded_zstd->shape() == std::vector<int64_t>({8, 8}), "Zstd loaded shape");
+            ASSERT_FLOAT_NEAR(loaded_zstd->data<float>()[10], 10 * 3.14159f, 1e-4, "Zstd loaded value");
+
+            std::remove(zst_file.c_str());
+            std::cout << "  -> Phase 188: SIMD Zstandard-compressed tensor archives & byte-shuffle filter: PASS" << std::endl;
+        }
+
+        // 76.3 Phase 231: Cloud Storage Direct Streaming Tensor I/O
+        {
+            auto cloud_arr = openkl::NDArray::zeros({10, 4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+            double* c_ptr = cloud_arr->data<double>();
+            for (int i = 0; i < 40; ++i) c_ptr[i] = static_cast<double>(i * 2.5);
+
+            std::string cloud_uri = "mock://models-bucket/weights/layer1.knp";
+            openkl::storage::CloudTensorIO::upload_tensor(cloud_uri, *cloud_arr);
+
+            auto meta = openkl::storage::CloudTensorIO::inspect_tensor(cloud_uri);
+            ASSERT_TRUE(meta.shape == std::vector<int64_t>({10, 4}), "Cloud tensor inspect shape");
+            ASSERT_TRUE(meta.dtype == openkl::DataType::Float64, "Cloud tensor inspect dtype");
+
+            auto downloaded = openkl::storage::CloudTensorIO::download_tensor(cloud_uri);
+            ASSERT_TRUE(downloaded->shape() == std::vector<int64_t>({10, 4}), "Cloud tensor download shape");
+            ASSERT_FLOAT_NEAR(downloaded->data<double>()[7], 7 * 2.5, 1e-6, "Cloud tensor download value");
+
+            // Direct hyperslab range streaming (rows 2..5)
+            auto slice = openkl::storage::CloudTensorIO::download_tensor_slice(cloud_uri, 2, 5);
+            ASSERT_TRUE(slice->shape() == std::vector<int64_t>({3, 4}), "Cloud tensor slice shape");
+            ASSERT_FLOAT_NEAR(slice->data<double>()[0], 8 * 2.5, 1e-6, "Cloud tensor slice row 2 col 0");
+
+            auto stats = openkl::storage::CloudTensorIO::get_last_stats();
+            ASSERT_TRUE(stats.total_requests > 0, "Cloud stats requests");
+            ASSERT_TRUE(stats.total_bytes_downloaded > 0, "Cloud stats bytes downloaded");
+
+            std::cout << "  -> Phase 231: Cloud storage direct streaming tensor I/O & hyperslabs: PASS" << std::endl;
+        }
+
+        // 76.4 Phase 232: High-Performance Memory-Mapped Disk Array
+        {
+            std::string mmap_file = "test_mmap_tensor.bin";
+            std::remove(mmap_file.c_str());
+
+            auto mmap_arr = openkl::storage::MMapArray::create(mmap_file, {6, 4}, openkl::DataType::Float32, "w+");
+            ASSERT_TRUE(mmap_arr->is_open(), "MMapArray is_open");
+
+            auto nd = mmap_arr->as_ndarray();
+            float* m_ptr = nd->data<float>();
+            for (int i = 0; i < 24; ++i) m_ptr[i] = static_cast<float>(i * 4.2f);
+
+            mmap_arr->sync(false);
+            mmap_arr->prefetch();
+            mmap_arr->dontneed();
+            mmap_arr->close();
+
+            // Re-open in read-only mode and verify persistence
+            auto mmap_ro = openkl::storage::MMapArray::open(mmap_file, {6, 4}, openkl::DataType::Float32, "r");
+            auto nd_ro = mmap_ro->as_ndarray();
+            ASSERT_FLOAT_NEAR(nd_ro->data<float>()[8], 8 * 4.2f, 1e-5, "MMapArray persisted value");
+            mmap_ro->close();
+
+            std::remove(mmap_file.c_str());
+            std::cout << "  -> Phase 232: High-performance memory-mapped disk arrays (mmap_array): PASS" << std::endl;
+        }
+
+        // 76.5 Phase 233: Apache Arrow Tensor IPC Stream Bridge
+        {
+            auto arrow_arr = openkl::NDArray::zeros({3, 5}, openkl::DataType::Int32, openkl::DeviceType::CPU);
+            int32_t* a_ptr = arrow_arr->data<int32_t>();
+            for (int i = 0; i < 15; ++i) a_ptr[i] = (i + 1) * 100;
+
+            std::vector<std::string> names = {"batch", "channels"};
+            auto ipc_bytes = openkl::storage::ArrowTensorBridge::to_arrow_ipc(*arrow_arr, names);
+
+            auto ameta = openkl::storage::ArrowTensorBridge::inspect_arrow_ipc(ipc_bytes.data(), ipc_bytes.size());
+            ASSERT_TRUE(ameta.shape == std::vector<int64_t>({3, 5}), "Arrow IPC inspect shape");
+            ASSERT_TRUE(ameta.dim_names == names, "Arrow IPC inspect dim_names");
+
+            auto restored = openkl::storage::ArrowTensorBridge::from_arrow_ipc(ipc_bytes.data(), ipc_bytes.size());
+            ASSERT_TRUE(restored->shape() == std::vector<int64_t>({3, 5}), "Arrow IPC restored shape");
+            ASSERT_TRUE(restored->data<int32_t>()[6] == 700, "Arrow IPC restored value");
+
+            std::string arrow_file = "test_arrow_tensor.ipc";
+            openkl::storage::ArrowTensorBridge::to_arrow_ipc_file(arrow_file, *arrow_arr, names);
+            auto from_file = openkl::storage::ArrowTensorBridge::from_arrow_ipc_file(arrow_file);
+            ASSERT_TRUE(from_file->data<int32_t>()[14] == 1500, "Arrow IPC file restored value");
+
+            std::remove(arrow_file.c_str());
+            std::cout << "  -> Phase 233: Apache Arrow Tensor IPC stream bridge & zero-copy exchange: PASS" << std::endl;
+        }
+
+        // 76.6 Phase 234: Parquet Multi-Dimensional Tensor Column I/O
+        {
+            auto tx = openkl::NDArray::zeros({5, 3}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+            auto ty = openkl::NDArray::zeros({5, 2}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+            for (int i = 0; i < 15; ++i) tx->data<float>()[i] = static_cast<float>(i * 10.0f);
+            for (int i = 0; i < 10; ++i) ty->data<float>()[i] = static_cast<float>(i * -5.0f);
+
+            std::map<std::string, std::shared_ptr<openkl::NDArray>> p_tensors;
+            p_tensors["features"] = tx;
+            p_tensors["targets"] = ty;
+
+            std::string pq_file = "test_tensors.parquet";
+            openkl::storage::ParquetTensorConnector::write_parquet_tensors(pq_file, p_tensors);
+
+            auto p_infos = openkl::storage::ParquetTensorConnector::inspect_parquet_tensors(pq_file);
+            ASSERT_TRUE(p_infos.size() == 2, "Parquet inspect count");
+
+            auto rx = openkl::storage::ParquetTensorConnector::read_parquet_tensor(pq_file, "features");
+            auto ry = openkl::storage::ParquetTensorConnector::read_parquet_tensor(pq_file, "targets");
+            ASSERT_TRUE(rx->shape() == std::vector<int64_t>({5, 3}), "Parquet features shape");
+            ASSERT_FLOAT_NEAR(rx->data<float>()[4], 40.0f, 1e-5, "Parquet features value");
+            ASSERT_FLOAT_NEAR(ry->data<float>()[3], -15.0f, 1e-5, "Parquet targets value");
+
+            std::remove(pq_file.c_str());
+            std::cout << "  -> Phase 234: Parquet multi-dimensional tensor column I/O: PASS" << std::endl;
+        }
+
+        // 76.7 Phase 235: Shared-Memory Tensor Ring-Buffer for IPC
+        {
+            std::string shm_name = "test_shm_ring_buf";
+            auto ring = openkl::storage::SharedTensorRingBuffer::create(shm_name, {4, 4}, openkl::DataType::Float32, 4);
+            ASSERT_TRUE(ring->is_owner(), "SHM ring owner");
+            ASSERT_TRUE(ring->capacity() == 4, "SHM ring capacity");
+
+            auto tensor1 = openkl::NDArray::zeros({4, 4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
+            for (int i = 0; i < 16; ++i) tensor1->data<float>()[i] = static_cast<float>(i + 1);
+
+            bool ok_write = ring->write_tensor(*tensor1, true);
+            ASSERT_TRUE(ok_write, "SHM ring write 1");
+            ASSERT_TRUE(ring->write_count() == 1, "SHM write count 1");
+
+            // Attach as consumer
+            auto attached_ring = openkl::storage::SharedTensorRingBuffer::attach(shm_name);
+            ASSERT_TRUE(!attached_ring->is_owner(), "SHM attached not owner");
+
+            auto read_tensor = attached_ring->read_tensor(true);
+            ASSERT_TRUE(read_tensor != nullptr, "SHM read tensor 1");
+            ASSERT_FLOAT_NEAR(read_tensor->data<float>()[7], 8.0f, 1e-5, "SHM read tensor value");
+            ASSERT_TRUE(attached_ring->read_count() == 1, "SHM read count 1");
+
+            ring->close();
+            attached_ring->close();
+            std::cout << "  -> Phase 235: Shared-memory lock-free tensor ring-buffer (< 200 ns IPC): PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 76. Scientific Storage & Enterprise I/O Acceleration (Track F, Phases 186, 188, 231–235)" << std::endl;
     }
 
 

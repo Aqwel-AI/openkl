@@ -113,6 +113,13 @@ set(OPENKL_CORE_SOURCES
     src/core/plot.cpp
     src/core/dlpack.cpp
     src/core/mesh.cpp
+    src/core/io_hdf5.cpp
+    src/core/zstd_array.cpp
+    src/core/cloud_tensor.cpp
+    src/core/mmap_array.cpp
+    src/core/arrow_tensor.cpp
+    src/core/parquet_tensor.cpp
+    src/core/shm_tensor.cpp
     src/wasm/simd128.cpp
     src/wasm/wgsl.cpp
     src/wasm/typed_array.cpp

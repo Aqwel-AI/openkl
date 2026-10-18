@@ -1041,9 +1041,32 @@ __all__ = [
     "Partial",
     "distribute_tensor",
     "wasm",
+    "memmap",
+    "mmap_array",
+    "save_h5",
+    "load_h5",
+    "save_zstd",
+    "load_zstd",
+    "to_arrow_tensor",
+    "from_arrow_tensor",
+    "save_parquet_tensors",
+    "load_parquet_tensor",
+    "create_shared_tensor_ring",
+    "attach_shared_tensor_ring",
 ]
 
 from ..safetensors import save_safetensors, load_safetensors, savez, savez_compressed, load_npz
+from ..storage.tensor_storage import (
+    mmap_array,
+    save_h5, load_h5, load_h5_slice, inspect_h5,
+    save_zstd, load_zstd, inspect_zstd, compress_zstd_bytes, decompress_zstd_bytes,
+    cloud_save_tensor, cloud_load_tensor, cloud_load_tensor_slice, cloud_inspect_tensor, cloud_tensor_stats, cloud_tensor_reset_stats,
+    to_arrow_ipc, to_arrow_ipc_file, from_arrow_ipc, from_arrow_ipc_file, to_arrow_tensor, from_arrow_tensor,
+    save_parquet_tensors, load_parquet_tensor, inspect_parquet_tensors,
+    SharedTensorRingBuffer, create_shared_tensor_ring, attach_shared_tensor_ring
+)
+
+memmap = mmap_array
 
 def __getattr__(name: str) -> Any:
     if name == "distributed":
@@ -1056,5 +1079,6 @@ def __getattr__(name: str) -> Any:
         from .. import wasm
         return wasm
     raise AttributeError(f"module 'openkl.numpy' has no attribute '{name}'")
+
 
 
