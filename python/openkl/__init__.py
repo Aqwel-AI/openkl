@@ -575,6 +575,9 @@ from . import compute
 from . import ai
 from . import distributed
 from . import extensions
+from . import vector
+from . import jit
+from .jit import compile
 
 # Backward compatibility aliases in sys.modules
 import sys as _sys
@@ -616,7 +619,6 @@ _compat_map = {
     "openkl.nvme_stream": "openkl.storage.nvme_stream",
     "openkl.streaming": "openkl.storage.streaming",
     # Compute
-    "openkl.jit": "openkl.compute.jit",
     "openkl.codegen": "openkl.compute.codegen",
     "openkl.multi_gpu": "openkl.compute.multi_gpu",
     # AI

@@ -133,6 +133,10 @@ set(OPENKL_CORE_SOURCES
     src/core/vector_hnsw.cpp
     src/core/vector_hybrid_rag.cpp
     src/core/vector_index.cpp
+    src/core/jit_ir.cpp
+    src/core/jit_fusion.cpp
+    src/core/jit_memory_planner.cpp
+    src/core/jit_compiler.cpp
     src/wasm/simd128.cpp
     src/wasm/wgsl.cpp
     src/wasm/typed_array.cpp

@@ -23,6 +23,7 @@
 #include "openkl/storage/shm_tensor.hpp"
 #include "openkl/transformer.hpp"
 #include "openkl/vector.hpp"
+#include "openkl/jit.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -3395,6 +3396,118 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("dim", &vector::UnifiedVectorIndex::dim)
         .def_property_readonly("algorithm", &vector::UnifiedVectorIndex::algorithm)
         .def_property_readonly("metric", &vector::UnifiedVectorIndex::metric);
+
+    // =========================================================================
+    // Track J (Phases 251–255): JIT Compilation, Kernel Fusion & Computational Graph Engine
+    // =========================================================================
+    py::enum_<jit::JITOpCode>(m, "JITOpCode")
+        .value("Input", jit::JITOpCode::Input)
+        .value("Constant", jit::JITOpCode::Constant)
+        .value("Add", jit::JITOpCode::Add)
+        .value("Sub", jit::JITOpCode::Sub)
+        .value("Mul", jit::JITOpCode::Mul)
+        .value("Div", jit::JITOpCode::Div)
+        .value("Mod", jit::JITOpCode::Mod)
+        .value("Pow", jit::JITOpCode::Pow)
+        .value("Maximum", jit::JITOpCode::Maximum)
+        .value("Minimum", jit::JITOpCode::Minimum)
+        .value("Neg", jit::JITOpCode::Neg)
+        .value("Abs", jit::JITOpCode::Abs)
+        .value("Exp", jit::JITOpCode::Exp)
+        .value("Log", jit::JITOpCode::Log)
+        .value("Sqrt", jit::JITOpCode::Sqrt)
+        .value("Sin", jit::JITOpCode::Sin)
+        .value("Cos", jit::JITOpCode::Cos)
+        .value("Tanh", jit::JITOpCode::Tanh)
+        .value("Relu", jit::JITOpCode::Relu)
+        .value("Gelu", jit::JITOpCode::Gelu)
+        .value("Silu", jit::JITOpCode::Silu)
+        .value("Sigmoid", jit::JITOpCode::Sigmoid)
+        .value("Where", jit::JITOpCode::Where)
+        .value("FMA", jit::JITOpCode::FMA)
+        .value("Clamp", jit::JITOpCode::Clamp)
+        .value("Sum", jit::JITOpCode::Sum)
+        .value("Mean", jit::JITOpCode::Mean)
+        .value("Min", jit::JITOpCode::Min)
+        .value("Max", jit::JITOpCode::Max)
+        .value("Reshape", jit::JITOpCode::Reshape)
+        .value("BroadcastTo", jit::JITOpCode::BroadcastTo)
+        .export_values();
+
+    py::enum_<jit::FusionPattern>(m, "FusionPattern")
+        .value("Elementwise", jit::FusionPattern::Elementwise)
+        .value("FusedReduction", jit::FusionPattern::FusedReduction)
+        .value("Generic", jit::FusionPattern::Generic)
+        .export_values();
+
+    py::class_<jit::JITNode>(m, "JITNode")
+        .def_readonly("id", &jit::JITNode::id)
+        .def_readonly("op", &jit::JITNode::op)
+        .def_readonly("name", &jit::JITNode::name)
+        .def_readonly("inputs", &jit::JITNode::inputs)
+        .def_readonly("outputs", &jit::JITNode::outputs)
+        .def_readonly("shape", &jit::JITNode::shape)
+        .def_readonly("dtype", &jit::JITNode::dtype)
+        .def_readonly("const_val", &jit::JITNode::const_val)
+        .def_readonly("is_output", &jit::JITNode::is_output)
+        .def_readonly("buffer_id", &jit::JITNode::buffer_id);
+
+    py::class_<jit::FusedGroup>(m, "FusedGroup")
+        .def_readonly("group_id", &jit::FusedGroup::group_id)
+        .def_readonly("pattern", &jit::FusedGroup::pattern)
+        .def_readonly("node_ids", &jit::FusedGroup::node_ids)
+        .def_readonly("input_node_ids", &jit::FusedGroup::input_node_ids)
+        .def_readonly("output_node_ids", &jit::FusedGroup::output_node_ids)
+        .def_readonly("output_shape", &jit::FusedGroup::output_shape);
+
+    py::class_<jit::BufferAllocation>(m, "BufferAllocation")
+        .def_readonly("buffer_id", &jit::BufferAllocation::buffer_id)
+        .def_readonly("capacity_bytes", &jit::BufferAllocation::capacity_bytes)
+        .def_readonly("assigned_nodes", &jit::BufferAllocation::assigned_nodes);
+
+    py::class_<jit::GraphIR, std::shared_ptr<jit::GraphIR>>(m, "GraphIR")
+        .def(py::init<>())
+        .def("add_input", &jit::GraphIR::add_input,
+             py::arg("name"), py::arg("shape"), py::arg("dtype") = DataType::Float32)
+        .def("add_constant", &jit::GraphIR::add_constant,
+             py::arg("val"), py::arg("shape") = std::vector<int64_t>{}, py::arg("dtype") = DataType::Float32)
+        .def("add_op", &jit::GraphIR::add_op,
+             py::arg("op"), py::arg("inputs"), py::arg("shape") = std::vector<int64_t>{}, py::arg("dtype") = DataType::Float32)
+        .def("mark_output", &jit::GraphIR::mark_output, py::arg("node_id"))
+        .def("get_outputs", &jit::GraphIR::get_outputs)
+        .def("get_inputs", &jit::GraphIR::get_inputs)
+        .def("get_node", &jit::GraphIR::get_node, py::arg("id"))
+        .def("num_nodes", &jit::GraphIR::num_nodes)
+        .def("topological_sort", &jit::GraphIR::topological_sort)
+        .def("dead_code_elimination", &jit::GraphIR::dead_code_elimination)
+        .def("dump_ir", &jit::GraphIR::dump_ir);
+
+    py::class_<jit::FusionPass>(m, "FusionPass")
+        .def(py::init<>())
+        .def("partition", &jit::FusionPass::partition, py::arg("graph"))
+        .def("dump_fusion_plan", &jit::FusionPass::dump_fusion_plan, py::arg("graph"), py::arg("groups"));
+
+    py::class_<jit::StaticMemoryPlanner>(m, "StaticMemoryPlanner")
+        .def(py::init<>())
+        .def("plan", &jit::StaticMemoryPlanner::plan, py::arg("graph"), py::arg("groups"))
+        .def("get_buffer_id", &jit::StaticMemoryPlanner::get_buffer_id, py::arg("node_id"))
+        .def_property_readonly("total_unfused_bytes", &jit::StaticMemoryPlanner::total_unfused_bytes)
+        .def_property_readonly("total_planned_bytes", &jit::StaticMemoryPlanner::total_planned_bytes)
+        .def_property_readonly("memory_savings_ratio", &jit::StaticMemoryPlanner::memory_savings_ratio)
+        .def_property_readonly("allocations", &jit::StaticMemoryPlanner::allocations)
+        .def("dump_memory_plan", &jit::StaticMemoryPlanner::dump_memory_plan);
+
+    py::class_<jit::CompiledKernel, std::shared_ptr<jit::CompiledKernel>>(m, "CompiledKernel")
+        .def("execute", &jit::CompiledKernel::execute, py::arg("inputs"))
+        .def("execute_single", &jit::CompiledKernel::execute_single, py::arg("inputs"))
+        .def_property_readonly("last_execution_time_ms", &jit::CompiledKernel::last_execution_time_ms)
+        .def("emit_cpp_code", &jit::CompiledKernel::emit_cpp_code)
+        .def("emit_metal_msl", &jit::CompiledKernel::emit_metal_msl);
+
+    py::class_<jit::JITCompiler>(m, "JITCompiler")
+        .def_static("compile", &jit::JITCompiler::compile, py::arg("graph"))
+        .def_static("emit_cpp", &jit::JITCompiler::emit_cpp, py::arg("graph"))
+        .def_static("emit_metal_msl", &jit::JITCompiler::emit_metal_msl, py::arg("graph"));
 }
 
 

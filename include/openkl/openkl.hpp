@@ -48,6 +48,7 @@
 #include "openkl/compute/random.hpp"
 #include "openkl/compute/fft.hpp"
 #include "openkl/sparse.hpp"
+#include "openkl/jit.hpp"
 
 // Ai
 #include "openkl/ai/vector_engine.hpp"

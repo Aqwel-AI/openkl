@@ -6338,6 +6338,147 @@ int main() {
         std::cout << "[PASS] 79. Vector Search, Quantized Embeddings & Hybrid RAG Engine (Track I, Phases 246–250)" << std::endl;
     }
 
+    // =========================================================================
+    // SECTION 80: Track J (Phases 251–255) - JIT Compilation, Kernel Fusion & Computational Graph Engine
+    // =========================================================================
+    {
+        std::cout << "\n--- Running Section 80: JIT Compilation, Kernel Fusion & Computational Graph Engine (Track J) ---" << std::endl;
+
+        // 80.1 Phase 251: GraphIR & SSA Execution Tape
+        {
+            openkl::jit::GraphIR g;
+            int64_t x = g.add_input("x", {1024}, openkl::DataType::Float32);
+            int64_t y = g.add_input("y", {1024}, openkl::DataType::Float32);
+            int64_t c = g.add_constant(2.0, {1024}, openkl::DataType::Float32);
+            int64_t mul = g.add_op(openkl::jit::JITOpCode::Mul, {x, y});
+            int64_t add = g.add_op(openkl::jit::JITOpCode::Add, {mul, c});
+            int64_t unused = g.add_op(openkl::jit::JITOpCode::Sub, {x, y}); // Dead code
+            (void)unused;
+            g.mark_output(add);
+
+            ASSERT_TRUE(g.num_nodes() == 6, "Initial GraphIR has 6 nodes");
+            g.dead_code_elimination();
+            ASSERT_TRUE(g.num_nodes() == 5, "Dead node eliminated (5 nodes remain)");
+            auto topo = g.topological_sort();
+            ASSERT_TRUE(topo.size() == 5, "Topological sort visited all 5 live nodes");
+            std::string ir_dump = g.dump_ir();
+            ASSERT_TRUE(!ir_dump.empty(), "IR dump is non-empty");
+
+            std::cout << "  -> Phase 251: GraphIR & SSA Execution Tape (Topological Sort, DCE): PASS" << std::endl;
+        }
+
+        // 80.2 Phase 252: Loop Fusion Synthesizer
+        {
+            openkl::jit::GraphIR g;
+            int64_t x = g.add_input("x", {512}, openkl::DataType::Float32);
+            int64_t y = g.add_input("y", {512}, openkl::DataType::Float32);
+            int64_t mul = g.add_op(openkl::jit::JITOpCode::Mul, {x, y});
+            int64_t exp_op = g.add_op(openkl::jit::JITOpCode::Exp, {mul});
+            int64_t sum_op = g.add_op(openkl::jit::JITOpCode::Sum, {exp_op});
+            g.mark_output(sum_op);
+
+            openkl::jit::FusionPass pass;
+            auto groups = pass.partition(g);
+            ASSERT_TRUE(!groups.empty(), "Fusion pass generated groups");
+            // The elementwise chain feeding into sum should fuse into FusedReduction
+            ASSERT_TRUE(groups[0].pattern == openkl::jit::FusionPattern::FusedReduction, "Group is FusedReduction");
+            std::string plan_dump = pass.dump_fusion_plan(g, groups);
+            ASSERT_TRUE(!plan_dump.empty(), "Fusion plan dump is non-empty");
+
+            std::cout << "  -> Phase 252: Loop Fusion Synthesizer & Fused Reduction Partitioning: PASS" << std::endl;
+        }
+
+        // 80.3 Phase 253: Static Memory Planner & Buffer Recycling
+        {
+            openkl::jit::GraphIR g;
+            int64_t a = g.add_input("a", {1000}, openkl::DataType::Float32);
+            int64_t b = g.add_input("b", {1000}, openkl::DataType::Float32);
+            int64_t t1 = g.add_op(openkl::jit::JITOpCode::Add, {a, b});
+            int64_t t2 = g.add_op(openkl::jit::JITOpCode::Mul, {t1, a});
+            int64_t t3 = g.add_op(openkl::jit::JITOpCode::Relu, {t2});
+            g.mark_output(t3);
+
+            openkl::jit::FusionPass pass;
+            auto groups = pass.partition(g);
+
+            openkl::jit::StaticMemoryPlanner planner;
+            planner.plan(g, groups);
+
+            ASSERT_TRUE(planner.total_unfused_bytes() > 0, "Unfused memory measured");
+            ASSERT_TRUE(planner.memory_savings_ratio() >= 1.0, "Memory savings ratio >= 1.0x");
+            std::string mem_dump = planner.dump_memory_plan();
+            ASSERT_TRUE(!mem_dump.empty(), "Memory plan dump non-empty");
+
+            std::cout << "  -> Phase 253: Static Memory Planner & Buffer Recycling (Liveness, Arena): PASS" << std::endl;
+        }
+
+        // 80.4 Phase 254: Dynamic Runtime Kernel Compiler & Fused Execution
+        {
+            openkl::jit::GraphIR g;
+            int64_t a = g.add_input("a", {4}, openkl::DataType::Float32);
+            int64_t b = g.add_input("b", {4}, openkl::DataType::Float32);
+            int64_t c = g.add_constant(1.5, {4}, openkl::DataType::Float32);
+            int64_t mul = g.add_op(openkl::jit::JITOpCode::Mul, {a, b});
+            int64_t add = g.add_op(openkl::jit::JITOpCode::Add, {mul, c});
+            int64_t relu = g.add_op(openkl::jit::JITOpCode::Relu, {add});
+            g.mark_output(relu);
+
+            auto kernel = openkl::jit::JITCompiler::compile(g);
+            ASSERT_TRUE(kernel != nullptr, "JIT compiler produced CompiledKernel");
+
+            std::vector<float> a_vals = {1.0f, -2.0f, 3.0f, -4.0f};
+            std::vector<float> b_vals = {2.0f,  3.0f, 2.0f,  0.5f};
+            auto a_arr = openkl::NDArray::from_raw_data(a_vals.data(), {4}, openkl::DataType::Float32);
+            auto b_arr = openkl::NDArray::from_raw_data(b_vals.data(), {4}, openkl::DataType::Float32);
+
+            auto out = kernel->execute_single({a_arr, b_arr});
+            ASSERT_TRUE(out->shape() == std::vector<int64_t>({4}), "Output shape matches");
+            const float* out_ptr = static_cast<const float*>(out->raw_data());
+
+            // Check:
+            // i=0: relu(1.0 * 2.0 + 1.5) = relu(3.5) = 3.5
+            // i=1: relu(-2.0 * 3.0 + 1.5) = relu(-4.5) = 0.0
+            // i=2: relu(3.0 * 2.0 + 1.5) = relu(7.5) = 7.5
+            // i=3: relu(-4.0 * 0.5 + 1.5) = relu(-0.5) = 0.0
+            ASSERT_FLOAT_NEAR(out_ptr[0], 3.5f, 1e-4f, "Element 0 value");
+            ASSERT_FLOAT_NEAR(out_ptr[1], 0.0f, 1e-4f, "Element 1 value");
+            ASSERT_FLOAT_NEAR(out_ptr[2], 7.5f, 1e-4f, "Element 2 value");
+            ASSERT_FLOAT_NEAR(out_ptr[3], 0.0f, 1e-4f, "Element 3 value");
+
+            std::string cpp_code = kernel->emit_cpp_code();
+            ASSERT_TRUE(!cpp_code.empty(), "C++ code generated");
+            std::string msl_code = kernel->emit_metal_msl();
+            ASSERT_TRUE(!msl_code.empty(), "Metal MSL code generated");
+
+            std::cout << "  -> Phase 254: Dynamic Runtime Kernel Compiler & Fused Execution (C++, MSL): PASS" << std::endl;
+        }
+
+        // 80.5 Phase 255: Fused Reduction & Complex Graph Execution
+        {
+            openkl::jit::GraphIR g;
+            int64_t x = g.add_input("x", {5}, openkl::DataType::Float32);
+            int64_t y = g.add_input("y", {5}, openkl::DataType::Float32);
+            int64_t mul = g.add_op(openkl::jit::JITOpCode::Mul, {x, y});
+            int64_t sum = g.add_op(openkl::jit::JITOpCode::Sum, {mul});
+            g.mark_output(sum);
+
+            auto kernel = openkl::jit::JITCompiler::compile(g);
+            std::vector<float> x_vals = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
+            std::vector<float> y_vals = {2.0f, 1.0f, 0.5f, 2.0f, 1.0f};
+            // Dot product = 1*2 + 2*1 + 3*0.5 + 4*2 + 5*1 = 2 + 2 + 1.5 + 8 + 5 = 18.5
+            auto x_arr = openkl::NDArray::from_raw_data(x_vals.data(), {5}, openkl::DataType::Float32);
+            auto y_arr = openkl::NDArray::from_raw_data(y_vals.data(), {5}, openkl::DataType::Float32);
+
+            auto out = kernel->execute_single({x_arr, y_arr});
+            const float* out_ptr = static_cast<const float*>(out->raw_data());
+            ASSERT_FLOAT_NEAR(out_ptr[0], 18.5f, 1e-4f, "Fused dot-product reduction value");
+
+            std::cout << "  -> Phase 255: Multi-Op Composition & Fused Reduction Accuracy: PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 80. JIT Compilation, Kernel Fusion & Computational Graph Engine (Track J, Phases 251–255)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

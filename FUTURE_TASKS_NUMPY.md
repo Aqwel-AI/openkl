@@ -62,6 +62,11 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-248** | **248** | **Hierarchical Navigable Small World (HNSW)** | `include/openkl/vector/hnsw.hpp`, `src/core/vector_hnsw.cpp` | Very High | 🔴 High | Multi-Layer Graph Search | ✅ Done |
 | **TSK-249** | **249** | **Hybrid Dense-Sparse RAG Search (BM25 + HNSW)** | `include/openkl/vector/hybrid_rag.hpp`, `src/core/vector_hybrid_rag.cpp` | High | 🔴 High | Reciprocal Rank Fusion | ✅ Done |
 | **TSK-250** | **250** | **Unified Vector Search Engine & Dynamic Mutations** | `include/openkl/vector/vector_index.hpp`, `src/core/vector_index.cpp` | High | 🔴 High | Full Pipeline RAG Engine | ✅ Done |
+| **TSK-251** | **251** | **Computational Graph IR & SSA Execution Tape** | `include/openkl/jit/ir.hpp`, `src/core/jit_ir.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-252** | **252** | **Loop Fusion Synthesizer & Fused Reductions** | `include/openkl/jit/fusion.hpp`, `src/core/jit_fusion.cpp` | Very High | 🔴 High | Dynamic Loop Generation | ✅ Done |
+| **TSK-253** | **253** | **Static Memory Planner & Buffer Recycling** | `include/openkl/jit/memory_planner.hpp`, `src/core/jit_memory_planner.cpp` | High | 🔴 High | Zero-Allocation Arena | ✅ Done |
+| **TSK-254** | **254** | **Dynamic Runtime Kernel Compiler (C++ & Metal)** | `include/openkl/jit/compiler.hpp`, `src/core/jit_compiler.cpp` | Very High | 🔴 High | Register SIMD & MSL | ✅ Done |
+| **TSK-255** | **255** | **Python `@okl.compile` & `knp.jit` Decorator** | `python/openkl/jit/__init__.py` | High | 🔴 High | Python Tracing & Cache | ✅ Done |
 
 See **[docs/FUTURE_CUSTOM_NUMPY_TASKS.md](docs/FUTURE_CUSTOM_NUMPY_TASKS.md)** for detailed phase specifications, mathematical formulations, and engineering architecture.
 

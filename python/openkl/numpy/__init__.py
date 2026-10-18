@@ -1055,6 +1055,8 @@ __all__ = [
     "attach_shared_tensor_ring",
     "sparse",
     "vector",
+    "jit",
+    "compile",
 ]
 
 from ..safetensors import save_safetensors, load_safetensors, savez, savez_compressed, load_npz
@@ -1069,6 +1071,7 @@ from ..storage.tensor_storage import (
 )
 from .. import sparse
 from .. import vector
+from ..jit import compile, jit
 
 memmap = mmap_array
 
@@ -1091,6 +1094,12 @@ def __getattr__(name: str) -> Any:
     if name == "vector":
         from .. import vector
         return vector
+    if name == "jit":
+        from .. import jit
+        return jit
+    if name == "compile":
+        from ..jit import compile
+        return compile
     raise AttributeError(f"module 'openkl.numpy' has no attribute '{name}'")
 
 

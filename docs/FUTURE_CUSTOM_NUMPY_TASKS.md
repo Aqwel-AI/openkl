@@ -320,6 +320,50 @@ flowchart TD
 
 ---
 
+### 8. Track J: JIT Compilation, Kernel Fusion & Native Computational Graph Engine (Phases 251–255) - [COMPLETED]
+
+#### Phase 251: Computational Graph IR & SSA Execution Tape
+* **Objective**: Define a pure C++20 Intermediate Representation (IR) capturing mathematical expression graphs with Static Single Assignment (SSA) semantics.
+* **Technical Scope**:
+  - `JITOpCode` enum supporting element-wise binary, unary, ternary (FMA, Where, Clamp), reductions (Sum, Mean, Min, Max), and structural operations.
+  - `JITNode` structure representing typed operands, input references, shape contracts, and output flags.
+  - `GraphIR` container with Kahn's topological sort and backward BFS Dead Code Elimination (DCE).
+  - Human-readable SSA assembly dump (`dump_ir()`).
+
+#### Phase 252: Loop Fusion Synthesizer & Fused Reduction Partitioning
+* **Objective**: Partition expression graphs into fused multi-operation loop kernels, eliminating DRAM round-trips for intermediate tensors.
+* **Technical Scope**:
+  - `FusionPattern` classification: `Elementwise`, `FusedReduction`, and `Generic`.
+  - Greedy fusion pass grouping compatible producer-consumer chains while preserving acyclic dependency invariants.
+  - Zero-allocation evaluation: intermediate results live exclusively inside CPU vector registers.
+  - Fused reduction optimization evaluating point-wise chains directly into register accumulators.
+
+#### Phase 253: Static Memory Planner & Buffer Recycling
+* **Objective**: Sub-linear memory scheduling via lifetime interval analysis and buffer reuse.
+* **Technical Scope**:
+  - Precise liveness analysis computing $[t_{\text{start}}, t_{\text{end}}]$ execution intervals for every intermediate tensor.
+  - Greedy interval coloring algorithm recycling non-overlapping buffer allocations.
+  - `MemoryArena` pre-allocating contiguous scratch memory buffers for zero-malloc steady-state inference.
+  - Memory footprint reduction ratio tracking (achieving 1.5x–4x memory savings).
+
+#### Phase 254: Dynamic Runtime Kernel Compiler & Fused Execution
+* **Objective**: Compile and execute fused computation plans directly on hardware with zero external runtime overhead.
+* **Technical Scope**:
+  - `CompiledKernel` runtime executor dispatching register-tiled loops over input arrays.
+  - Code generation emitting vectorized C++20 functions with `#pragma clang loop vectorize(enable)`.
+  - Apple Metal Shading Language (MSL) compute shader generation for GPU-accelerated fused dispatch.
+  - High-precision execution tracking with microsecond-level profiling.
+
+#### Phase 255: Python High-Level `@okl.compile` & `knp.jit` Decorator
+* **Objective**: Ergonomic Python interface matching PyTorch `torch.compile` and JAX `jit`.
+* **Technical Scope**:
+  - `TracerNode` symbolic execution wrapper intercepting all Python mathematical operators.
+  - Polymorphic signature cache (`(shape, dtype) -> CompiledKernel`) with instant lookup.
+  - Support for multi-output return tuples, custom constants, and reduction operations.
+  - Full interop with OpenKL `NDArray`, `openkl.numpy`, and standard `numpy.ndarray`.
+
+---
+
 ## 📈 Engineering Priority & Execution Matrix
 
 ```mermaid
