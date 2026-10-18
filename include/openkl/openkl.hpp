@@ -58,6 +58,7 @@
 #include "openkl/transformer.hpp"
 #include "openkl/vector.hpp"
 #include "openkl/multimodal.hpp"
+#include "openkl/mamba.hpp"
 
 // Distributed
 #include "openkl/distributed/consensus.hpp"

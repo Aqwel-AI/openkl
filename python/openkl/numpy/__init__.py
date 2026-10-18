@@ -1103,6 +1103,9 @@ def __getattr__(name: str) -> Any:
     if name == "multimodal":
         from .. import multimodal
         return multimodal
+    if name == "mamba":
+        from .. import mamba
+        return mamba
     raise AttributeError(f"module 'openkl.numpy' has no attribute '{name}'")
 
 

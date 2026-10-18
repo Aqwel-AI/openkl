@@ -414,6 +414,52 @@ flowchart TD
 
 ---
 
+### 10. Track L: State-Space Models (SSM/Mamba) & Sequence Algebra (Phases 261–265) - [COMPLETED]
+
+#### Phase 261: Work-Efficient Parallel Prefix Scan & Associative Recurrence
+* **Objective**: Hardware-vectorized associative prefix scan algorithms and first-order linear recurrence solvers.
+* **Technical Scope**:
+  - Work-efficient Blelloch tree scan (`parallel_prefix_scan`) supporting `Sum`, `Product`, `Min`, and `Max` with $O(N)$ operations and $O(\log N)$ parallel circuit depth.
+  - Linear first-order associative recurrence kernel (`associative_linear_recurrence`): $h_t = a_t \cdot h_{t-1} + b_t$.
+  - Numerically stable multi-channel execution across batched sequence dimensions $[B, D, L]$.
+  - Native Python wrappers in `openkl.mamba.scan` and `openkl.mamba.associative_recurrence`.
+
+#### Phase 262: State-Space Discretization (ZOH, Bilinear/Tustin, Euler)
+* **Objective**: Numerically robust continuous-to-discrete state-space parameter transforms.
+* **Technical Scope**:
+  - Zero-Order Hold (ZOH) discretization (`discretize_zoh`):
+    $$\bar{A} = \exp(\Delta A), \quad \bar{B} = (\Delta A)^{-1} (\exp(\Delta A) - I) \cdot (\Delta B)$$
+  - Bilinear / Tustin transform (`discretize_bilinear`):
+    $$\bar{A} = (I + \frac{1}{2} \Delta A) / (I - \frac{1}{2} \Delta A), \quad \bar{B} = (\sqrt{\Delta} B) / (I - \frac{1}{2} \Delta A)$$
+  - High-speed Euler discretization baseline (`discretize_euler`): $\bar{A} = I + \Delta A, \bar{B} = \Delta B$.
+  - Taylor series expansion for $\Delta A \approx 0$ avoiding division by zero.
+
+#### Phase 263: Hardware-Fused Selective Scan (`mamba_inner_fn`) & State Update
+* **Objective**: Register-tiled selective state-space sequence scan and $O(1)$ single-step decode engine.
+* **Technical Scope**:
+  - Hardware-fused selective scan (`selective_scan`):
+    Input $u \in [B, D, L]$, $\Delta \in [B, D, L]$, $A \in [D, N]$, $B \in [B, N, L]$, $C \in [B, N, L]$, $D \in [D]$.
+    Numerically stable softplus timestep activation $\Delta = \text{softplus}(\Delta + \Delta_{\text{bias}})$.
+    In-register state retention $h_t \in \mathbb{R}^{D \times N}$ without materializing 4D intermediate tensors $[B, L, D, N]$ in memory.
+  - Single-token autoregressive decoding state update (`selective_state_update`) with $O(1)$ constant time complexity.
+
+#### Phase 264: Causal 1D Depthwise Convolution & Rolling Ring-Buffer Cache
+* **Objective**: 1D causal depthwise convolution with left-padding and ring-buffer state retention.
+* **Technical Scope**:
+  - Full-sequence causal 1D depthwise convolution (`causal_conv1d`) with kernel size $K \in \{3, 4\}$, left-padding $(K-1)$, and optional fused SiLU / GELU activations.
+  - Autoregressive rolling state cache update (`causal_conv1d_update`): updates $[B, D, K-1]$ ring buffer and emits single time-step output.
+
+#### Phase 265: High-Level `MambaBlock` Architecture & Sequence Decoding
+* **Objective**: End-to-end modular Mamba layer conforming to `openkl.nn.Module` specifications.
+* **Technical Scope**:
+  - `MambaConfig` with dimensions `d_model`, `d_inner`, `d_state`, `d_conv`, `dt_rank`, `dt_min`, `dt_max`.
+  - Linear input projection $[B, L, d_{\text{model}}] \to [B, 2 \cdot d_{\text{inner}}, L]$ split into convolution branch $x$ and gating branch $z$.
+  - Causal 1D convolution with SiLU activation followed by SSM parameter projection ($B_t, C_t, \Delta_t$).
+  - Fused selective scan and gating multiplication $y \odot \text{silu}(z)$ followed by output projection $[B, L, d_{\text{inner}}] \to [B, L, d_{\text{model}}]$.
+  - Autoregressive `step(x_t, state)` using persistent `MambaBlockState` cache (conv state + SSM state).
+
+---
+
 ## 📈 Engineering Priority & Execution Matrix
 
 ```mermaid

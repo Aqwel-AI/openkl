@@ -6749,6 +6749,227 @@ int main() {
         std::cout << "[PASS] 81. Multi-Modal Vision & Audio Tensor Pipeline (Track K, Phases 256–260)" << std::endl;
     }
 
+    // =========================================================================
+    // SECTION 82: Track L (Phases 261–265) - State-Space Models (SSM/Mamba) & Sequence Algebra
+    // =========================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::mamba;
+
+        // 82.1 Phase 261: Work-Efficient Parallel Associative Prefix Scan & Recurrence
+        {
+            std::vector<float> data = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
+            auto x = NDArray::from_raw_data(data.data(), {5}, DataType::Float32);
+
+            auto sum_inc = parallel_prefix_scan(*x, -1, ScanOp::Sum, false);
+            auto sum_exc = parallel_prefix_scan(*x, -1, ScanOp::Sum, true);
+            const float* inc_ptr = static_cast<const float*>(sum_inc->raw_data());
+            const float* exc_ptr = static_cast<const float*>(sum_exc->raw_data());
+
+            ASSERT_FLOAT_NEAR(inc_ptr[0], 1.0f, 1e-5f, "Sum inclusive idx 0");
+            ASSERT_FLOAT_NEAR(inc_ptr[4], 15.0f, 1e-5f, "Sum inclusive idx 4");
+            ASSERT_FLOAT_NEAR(exc_ptr[0], 0.0f, 1e-5f, "Sum exclusive idx 0");
+            ASSERT_FLOAT_NEAR(exc_ptr[4], 10.0f, 1e-5f, "Sum exclusive idx 4");
+
+            // Recurrence: h_t = a_t * h_{t-1} + b_t
+            // a = [0.5, 0.5, 0.5], b = [1.0, 1.0, 1.0]
+            // h_0 = 1.0
+            // h_1 = 0.5 * 1.0 + 1.0 = 1.5
+            // h_2 = 0.5 * 1.5 + 1.0 = 1.75
+            std::vector<float> a_data = {0.5f, 0.5f, 0.5f};
+            std::vector<float> b_data = {1.0f, 1.0f, 1.0f};
+            auto a_arr = NDArray::from_raw_data(a_data.data(), {1, 1, 3}, DataType::Float32);
+            auto b_arr = NDArray::from_raw_data(b_data.data(), {1, 1, 3}, DataType::Float32);
+
+            auto h_res = parallel_associative_recurrence(*a_arr, *b_arr, 2);
+            const float* h_ptr = static_cast<const float*>(h_res->raw_data());
+            ASSERT_FLOAT_NEAR(h_ptr[0], 1.0f, 1e-5f, "Recurrence step 0");
+            ASSERT_FLOAT_NEAR(h_ptr[1], 1.5f, 1e-5f, "Recurrence step 1");
+            ASSERT_FLOAT_NEAR(h_ptr[2], 1.75f, 1e-5f, "Recurrence step 2");
+
+            std::cout << "  -> Phase 261: Work-Efficient Parallel Prefix Scan & Recurrence: PASS" << std::endl;
+        }
+
+        // 82.2 Phase 262: State-Space Discretization (ZOH, Bilinear, Euler)
+        {
+            // delta [1, 2, 2], A [2, 3]
+            std::vector<float> dt_data = {0.1f, 0.2f, 0.1f, 0.2f};
+            std::vector<float> a_data = {-1.0f, -2.0f, -3.0f, -1.0f, -2.0f, -3.0f};
+            auto dt = NDArray::from_raw_data(dt_data.data(), {1, 2, 2}, DataType::Float32);
+            auto A = NDArray::from_raw_data(a_data.data(), {2, 3}, DataType::Float32);
+
+            auto A_bar_zoh = discretize_A(*dt, *A, DiscretizeMethod::ZOH);
+            ASSERT_TRUE(A_bar_zoh->shape() == std::vector<int64_t>({1, 2, 2, 3}), "A_bar shape");
+            const float* az_ptr = static_cast<const float*>(A_bar_zoh->raw_data());
+            // dt=0.1, A=-1.0 -> exp(-0.1) = 0.904837
+            ASSERT_FLOAT_NEAR(az_ptr[0], std::exp(-0.1f), 1e-5f, "ZOH discretize A value");
+
+            auto A_bar_bil = discretize_A(*dt, *A, DiscretizeMethod::Bilinear);
+            const float* ab_ptr = static_cast<const float*>(A_bar_bil->raw_data());
+            // (1 - 0.05) / (1 + 0.05) = 0.95 / 1.05 = 0.90476
+            ASSERT_FLOAT_NEAR(ab_ptr[0], (1.0f - 0.05f) / (1.0f + 0.05f), 1e-5f, "Bilinear discretize A value");
+
+            // B discretization: B [1, 3, 2]
+            std::vector<float> b_data(1 * 3 * 2, 1.0f);
+            auto B = NDArray::from_raw_data(b_data.data(), {1, 3, 2}, DataType::Float32);
+            auto B_bar = discretize_B(*dt, *A, *B);
+            ASSERT_TRUE(B_bar->shape() == std::vector<int64_t>({1, 2, 2, 3}), "B_bar shape");
+
+            std::cout << "  -> Phase 262: Continuous-to-Discrete State-Space Transforms: PASS" << std::endl;
+        }
+
+        // 82.3 Phase 263: Hardware-Fused Selective Scan (Mamba S6 Engine)
+        {
+            int64_t B = 2, D = 4, L = 8, N = 16;
+            std::vector<float> u_data(B * D * L, 0.5f);
+            std::vector<float> dt_data(B * D * L, 0.1f);
+            std::vector<float> a_data(D * N, -1.0f);
+            std::vector<float> b_data(B * N * L, 0.2f);
+            std::vector<float> c_data(B * N * L, 0.3f);
+            std::vector<float> d_data(D, 0.1f);
+
+            auto u = NDArray::from_raw_data(u_data.data(), {B, D, L}, DataType::Float32);
+            auto dt = NDArray::from_raw_data(dt_data.data(), {B, D, L}, DataType::Float32);
+            auto A = NDArray::from_raw_data(a_data.data(), {D, N}, DataType::Float32);
+            auto B_mat = NDArray::from_raw_data(b_data.data(), {B, N, L}, DataType::Float32);
+            auto C_mat = NDArray::from_raw_data(c_data.data(), {B, N, L}, DataType::Float32);
+            auto D_vec = NDArray::from_raw_data(d_data.data(), {D}, DataType::Float32);
+
+            auto scan_out = selective_scan(*u, *dt, *A, *B_mat, *C_mat, D_vec.get(), nullptr, false);
+            ASSERT_TRUE(scan_out->shape() == std::vector<int64_t>({B, D, L}), "Selective scan output shape");
+            const float* so_ptr = static_cast<const float*>(scan_out->raw_data());
+            ASSERT_TRUE(so_ptr[0] > 0.0f, "Scan output is non-zero");
+
+            // Test autoregressive single step equivalence
+            auto state = NDArray::zeros({B, D, N}, DataType::Float32);
+            std::vector<float> u0_data(B * D);
+            std::vector<float> dt0_data(B * D);
+            std::vector<float> b0_data(B * N);
+            std::vector<float> c0_data(B * N);
+
+            for (int64_t b = 0; b < B; ++b) {
+                for (int64_t d = 0; d < D; ++d) {
+                    u0_data[b * D + d] = u_data[(b * D + d) * L + 0];
+                    dt0_data[b * D + d] = dt_data[(b * D + d) * L + 0];
+                }
+                for (int64_t n = 0; n < N; ++n) {
+                    b0_data[b * N + n] = b_data[(b * N + n) * L + 0];
+                    c0_data[b * N + n] = c_data[(b * N + n) * L + 0];
+                }
+            }
+            auto u0 = NDArray::from_raw_data(u0_data.data(), {B, D}, DataType::Float32);
+            auto dt0 = NDArray::from_raw_data(dt0_data.data(), {B, D}, DataType::Float32);
+            auto b0 = NDArray::from_raw_data(b0_data.data(), {B, N}, DataType::Float32);
+            auto c0 = NDArray::from_raw_data(c0_data.data(), {B, N}, DataType::Float32);
+
+            auto step_out = selective_state_update(*state, *u0, *dt0, *A, *b0, *c0, D_vec.get(), nullptr, false);
+            const float* st_ptr = static_cast<const float*>(step_out->raw_data());
+            ASSERT_FLOAT_NEAR(st_ptr[0], so_ptr[0], 1e-4f, "Step output matches full sequence token 0");
+
+            std::cout << "  -> Phase 263: Hardware-Fused Selective Scan & Single-Token State Update: PASS" << std::endl;
+        }
+
+        // 82.4 Phase 264: Causal 1D Depthwise Convolution with Ring Buffer State
+        {
+            int64_t B = 2, D = 4, L = 6, K = 3;
+            std::vector<float> x_data(B * D * L);
+            for (size_t i = 0; i < x_data.size(); ++i) x_data[i] = static_cast<float>(i + 1);
+            auto x = NDArray::from_raw_data(x_data.data(), {B, D, L}, DataType::Float32);
+
+            std::vector<float> w_data(D * K, 0.5f);
+            auto w = NDArray::from_raw_data(w_data.data(), {D, 1, K}, DataType::Float32);
+
+            auto conv_res = causal_conv1d(*x, *w, nullptr, "silu");
+            ASSERT_TRUE(conv_res->shape() == std::vector<int64_t>({B, D, L}), "Causal conv1d shape");
+
+            // Step update across all L tokens sequentially
+            auto conv_state = NDArray::zeros({B, D, K - 1}, DataType::Float32);
+            for (int64_t t = 0; t < L; ++t) {
+                std::vector<float> xt_data(B * D);
+                for (int64_t b = 0; b < B; ++b) {
+                    for (int64_t d = 0; d < D; ++d) {
+                        xt_data[b * D + d] = x_data[(b * D + d) * L + t];
+                    }
+                }
+                auto xt = NDArray::from_raw_data(xt_data.data(), {B, D}, DataType::Float32);
+                auto yt = causal_conv1d_update(*xt, *conv_state, *w, nullptr, "silu");
+                const float* yt_ptr = static_cast<const float*>(yt->raw_data());
+                const float* seq_ptr = static_cast<const float*>(conv_res->raw_data());
+
+                for (int64_t b = 0; b < B; ++b) {
+                    for (int64_t d = 0; d < D; ++d) {
+                        ASSERT_FLOAT_NEAR(yt_ptr[b * D + d], seq_ptr[(b * D + d) * L + t], 1e-4f,
+                                          "Step conv1d matches sequence conv1d");
+                    }
+                }
+            }
+
+            std::cout << "  -> Phase 264: Causal 1D Depthwise Convolution & Ring Buffer State: PASS" << std::endl;
+        }
+
+        // 82.5 Phase 265: End-to-End MambaBlock Forward & Autoregressive Inference
+        {
+            MambaConfig cfg;
+            cfg.d_model = 16;
+            cfg.d_state = 8;
+            cfg.d_conv = 4;
+            cfg.expand = 2;
+            cfg.dt_rank = 4;
+            int64_t d_inner = cfg.d_inner(); // 32
+
+            MambaWeights w;
+            std::vector<float> in_proj_data(2 * d_inner * cfg.d_model, 0.05f);
+            w.in_proj = NDArray::from_raw_data(in_proj_data.data(), {2 * d_inner, cfg.d_model}, DataType::Float32);
+            w.in_proj_bias = nullptr;
+
+            std::vector<float> conv_w(d_inner * cfg.d_conv, 0.1f);
+            w.conv1d_weight = NDArray::from_raw_data(conv_w.data(), {d_inner, 1, cfg.d_conv}, DataType::Float32);
+            std::vector<float> conv_b(d_inner, 0.0f);
+            w.conv1d_bias = NDArray::from_raw_data(conv_b.data(), {d_inner}, DataType::Float32);
+
+            int64_t x_dim = cfg.dt_rank + 2 * cfg.d_state;
+            std::vector<float> xp_data(x_dim * d_inner, 0.05f);
+            w.x_proj = NDArray::from_raw_data(xp_data.data(), {x_dim, d_inner}, DataType::Float32);
+
+            std::vector<float> dtp_data(d_inner * cfg.dt_rank, 0.05f);
+            w.dt_proj = NDArray::from_raw_data(dtp_data.data(), {d_inner, cfg.dt_rank}, DataType::Float32);
+            std::vector<float> dtpb_data(d_inner, 0.01f);
+            w.dt_proj_bias = NDArray::from_raw_data(dtpb_data.data(), {d_inner}, DataType::Float32);
+
+            std::vector<float> alog_data(d_inner * cfg.d_state, 0.0f);
+            w.A_log = NDArray::from_raw_data(alog_data.data(), {d_inner, cfg.d_state}, DataType::Float32);
+            std::vector<float> d_vec(d_inner, 0.1f);
+            w.D = NDArray::from_raw_data(d_vec.data(), {d_inner}, DataType::Float32);
+
+            std::vector<float> outp_data(cfg.d_model * d_inner, 0.05f);
+            w.out_proj = NDArray::from_raw_data(outp_data.data(), {cfg.d_model, d_inner}, DataType::Float32);
+            w.out_proj_bias = nullptr;
+
+            int64_t B = 2, L = 5;
+            std::vector<float> hs_data(B * L * cfg.d_model, 0.2f);
+            auto hidden_states = NDArray::from_raw_data(hs_data.data(), {B, L, cfg.d_model}, DataType::Float32);
+
+            auto mamba_out = mamba_forward(*hidden_states, cfg, w);
+            ASSERT_TRUE(mamba_out->shape() == std::vector<int64_t>({B, L, cfg.d_model}), "Mamba forward output shape");
+            const float* mo_ptr = static_cast<const float*>(mamba_out->raw_data());
+            ASSERT_TRUE(std::abs(mo_ptr[0]) > 0.0f, "Mamba forward output non-zero");
+
+            // Test step inference
+            MambaBlockState block_state(B, d_inner, cfg.d_state, cfg.d_conv);
+            std::vector<float> tok0_data(B * cfg.d_model, 0.2f);
+            auto tok0 = NDArray::from_raw_data(tok0_data.data(), {B, cfg.d_model}, DataType::Float32);
+
+            auto step0_out = mamba_step(*tok0, block_state, cfg, w);
+            ASSERT_TRUE(step0_out->shape() == std::vector<int64_t>({B, cfg.d_model}), "Mamba step output shape");
+            const float* so_ptr = static_cast<const float*>(step0_out->raw_data());
+            ASSERT_FLOAT_NEAR(so_ptr[0], mo_ptr[0], 1e-4f, "Mamba step token 0 matches forward pass token 0");
+
+            std::cout << "  -> Phase 265: End-to-End MambaBlock Forward & Step Autoregressive Inference: PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 82. State-Space Models (SSM/Mamba) & Sequence Algebra (Track L, Phases 261–265)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

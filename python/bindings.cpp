@@ -25,6 +25,7 @@
 #include "openkl/vector.hpp"
 #include "openkl/jit.hpp"
 #include "openkl/multimodal.hpp"
+#include "openkl/mamba.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -3662,6 +3663,94 @@ PYBIND11_MODULE(_openkl, m) {
         .def("__len__", &multimodal::DataLoader::num_batches)
         .def_property_readonly("batch_size", &multimodal::DataLoader::batch_size)
         .def_property_readonly("num_batches", &multimodal::DataLoader::num_batches);
+
+    // =========================================================================
+    // Track L (Phases 261–265): State-Space Models (SSM/Mamba) & Sequence Algebra
+    // =========================================================================
+    py::enum_<mamba::ScanOp>(m, "ScanOp")
+        .value("Sum", mamba::ScanOp::Sum)
+        .value("Prod", mamba::ScanOp::Prod)
+        .value("Min", mamba::ScanOp::Min)
+        .value("Max", mamba::ScanOp::Max)
+        .export_values();
+
+    py::enum_<mamba::DiscretizeMethod>(m, "DiscretizeMethod")
+        .value("ZOH", mamba::DiscretizeMethod::ZOH)
+        .value("Bilinear", mamba::DiscretizeMethod::Bilinear)
+        .value("Euler", mamba::DiscretizeMethod::Euler)
+        .export_values();
+
+    m.def("parallel_prefix_scan", &mamba::parallel_prefix_scan,
+          py::arg("input"), py::arg("axis") = -1,
+          py::arg("op") = mamba::ScanOp::Sum, py::arg("exclusive") = false);
+
+    m.def("parallel_associative_recurrence", &mamba::parallel_associative_recurrence,
+          py::arg("a"), py::arg("b"), py::arg("axis") = -1);
+
+    m.def("discretize_A", &mamba::discretize_A,
+          py::arg("delta"), py::arg("A"),
+          py::arg("method") = mamba::DiscretizeMethod::ZOH);
+
+    m.def("discretize_B", &mamba::discretize_B,
+          py::arg("delta"), py::arg("A"), py::arg("B"));
+
+    m.def("selective_scan", &mamba::selective_scan,
+          py::arg("u"), py::arg("delta"), py::arg("A"), py::arg("B"), py::arg("C"),
+          py::arg("D") = nullptr, py::arg("z") = nullptr, py::arg("delta_softplus") = false);
+
+    m.def("selective_state_update", &mamba::selective_state_update,
+          py::arg("state"), py::arg("u_t"), py::arg("delta_t"),
+          py::arg("A"), py::arg("B_t"), py::arg("C_t"),
+          py::arg("D") = nullptr, py::arg("z_t") = nullptr, py::arg("delta_softplus") = false);
+
+    m.def("causal_conv1d", &mamba::causal_conv1d,
+          py::arg("input"), py::arg("weight"),
+          py::arg("bias") = nullptr, py::arg("activation") = "silu");
+
+    m.def("causal_conv1d_update", &mamba::causal_conv1d_update,
+          py::arg("x_t"), py::arg("conv_state"), py::arg("weight"),
+          py::arg("bias") = nullptr, py::arg("activation") = "silu");
+
+    py::class_<mamba::MambaConfig>(m, "MambaConfig")
+        .def(py::init<>())
+        .def_readwrite("d_model", &mamba::MambaConfig::d_model)
+        .def_readwrite("d_state", &mamba::MambaConfig::d_state)
+        .def_readwrite("d_conv", &mamba::MambaConfig::d_conv)
+        .def_readwrite("expand", &mamba::MambaConfig::expand)
+        .def_readwrite("dt_rank", &mamba::MambaConfig::dt_rank)
+        .def_readwrite("bias", &mamba::MambaConfig::bias)
+        .def_readwrite("conv_bias", &mamba::MambaConfig::conv_bias)
+        .def_readwrite("dt_min", &mamba::MambaConfig::dt_min)
+        .def_readwrite("dt_max", &mamba::MambaConfig::dt_max)
+        .def_readwrite("dt_init_floor", &mamba::MambaConfig::dt_init_floor)
+        .def_property_readonly("d_inner", &mamba::MambaConfig::d_inner);
+
+    py::class_<mamba::MambaWeights>(m, "MambaWeights")
+        .def(py::init<>())
+        .def_readwrite("in_proj", &mamba::MambaWeights::in_proj)
+        .def_readwrite("in_proj_bias", &mamba::MambaWeights::in_proj_bias)
+        .def_readwrite("conv1d_weight", &mamba::MambaWeights::conv1d_weight)
+        .def_readwrite("conv1d_bias", &mamba::MambaWeights::conv1d_bias)
+        .def_readwrite("x_proj", &mamba::MambaWeights::x_proj)
+        .def_readwrite("dt_proj", &mamba::MambaWeights::dt_proj)
+        .def_readwrite("dt_proj_bias", &mamba::MambaWeights::dt_proj_bias)
+        .def_readwrite("A_log", &mamba::MambaWeights::A_log)
+        .def_readwrite("D", &mamba::MambaWeights::D)
+        .def_readwrite("out_proj", &mamba::MambaWeights::out_proj)
+        .def_readwrite("out_proj_bias", &mamba::MambaWeights::out_proj_bias);
+
+    py::class_<mamba::MambaBlockState, std::shared_ptr<mamba::MambaBlockState>>(m, "MambaBlockState")
+        .def(py::init<int64_t, int64_t, int64_t, int64_t>(),
+             py::arg("batch_size"), py::arg("d_inner"), py::arg("d_state"), py::arg("d_conv"))
+        .def("reset", &mamba::MambaBlockState::reset)
+        .def_readwrite("conv_state", &mamba::MambaBlockState::conv_state)
+        .def_readwrite("ssm_state", &mamba::MambaBlockState::ssm_state);
+
+    m.def("mamba_forward", &mamba::mamba_forward,
+          py::arg("hidden_states"), py::arg("config"), py::arg("weights"));
+
+    m.def("mamba_step", &mamba::mamba_step,
+          py::arg("token_state"), py::arg("block_state"), py::arg("config"), py::arg("weights"));
 }
 
 

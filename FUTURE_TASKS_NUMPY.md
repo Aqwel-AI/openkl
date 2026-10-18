@@ -72,6 +72,11 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-258** | **258** | **Spatial Transformations & Grid Sampling (Bilinear/Bicubic)** | `include/openkl/multimodal/vision.hpp`, `src/core/multimodal_vision.cpp` | Very High | 🔴 High | 2D/3D Vision Pipeline | ✅ Done |
 | **TSK-259** | **259** | **Color Space Conversions & Vision Augmentations** | `include/openkl/multimodal/vision.hpp`, `src/core/multimodal_vision.cpp` | High | 🔴 High | RGB, BGR, Grayscale, HSV | ✅ Done |
 | **TSK-260** | **260** | **Multi-Modal TensorDataset & Prefetching DataLoader** | `include/openkl/multimodal/dataloader.hpp`, `src/core/multimodal_dataloader.cpp` | High | 🔴 High | Asynchronous Queue Prefetch | ✅ Done |
+| **TSK-261** | **261** | **Parallel Associative Prefix Scan & Recurrence** | `include/openkl/mamba/prefix_scan.hpp`, `src/core/mamba_prefix_scan.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-262** | **262** | **State-Space Discretization (ZOH, Bilinear, Euler)** | `include/openkl/mamba/discretization.hpp`, `src/core/mamba_discretization.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-263** | **263** | **Fused Selective Scan & State Update** | `include/openkl/mamba/selective_scan.hpp`, `src/core/mamba_selective_scan.cpp` | Very High | 🔴 High | Register Tiling, CPU SIMD | ✅ Done |
+| **TSK-264** | **264** | **Causal 1D Depthwise Conv & Ring Cache** | `include/openkl/mamba/causal_conv1d.hpp`, `src/core/mamba_causal_conv1d.cpp` | High | 🔴 High | Ring Buffer, CPU SIMD | ✅ Done |
+| **TSK-265** | **265** | **Modular `MambaBlock` & Autoregressive Step Engine** | `include/openkl/mamba/mamba_block.hpp`, `src/core/mamba_block.cpp`, `python/openkl/mamba/` | Very High | 🔴 High | Sequence AI / LLM Serving | ✅ Done |
 
 See **[docs/FUTURE_CUSTOM_NUMPY_TASKS.md](docs/FUTURE_CUSTOM_NUMPY_TASKS.md)** for detailed phase specifications, mathematical formulations, and engineering architecture.
 

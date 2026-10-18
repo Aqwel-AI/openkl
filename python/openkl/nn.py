@@ -671,3 +671,10 @@ class TransformerBlock(Module):
         return out
 
 
+def __getattr__(name: str) -> Any:
+    if name == "MambaBlock":
+        from .mamba.block import MambaBlock
+        return MambaBlock
+    raise AttributeError(f"module 'openkl.nn' has no attribute '{name}'")
+
+

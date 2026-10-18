@@ -1251,5 +1251,8 @@ __all__.append("jit")
 from . import multimodal
 __all__.append("multimodal")
 
+from . import mamba
+__all__.append("mamba")
+
 
 

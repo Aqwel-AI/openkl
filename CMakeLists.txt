@@ -144,6 +144,11 @@ set(OPENKL_CORE_SOURCES
     src/core/multimodal_audio.cpp
     src/core/multimodal_vision.cpp
     src/core/multimodal_dataloader.cpp
+    src/core/mamba_prefix_scan.cpp
+    src/core/mamba_discretization.cpp
+    src/core/mamba_selective_scan.cpp
+    src/core/mamba_causal_conv1d.cpp
+    src/core/mamba_block.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS
