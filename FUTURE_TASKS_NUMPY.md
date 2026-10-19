@@ -77,6 +77,12 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-263** | **263** | **Fused Selective Scan & State Update** | `include/openkl/mamba/selective_scan.hpp`, `src/core/mamba_selective_scan.cpp` | Very High | 🔴 High | Register Tiling, CPU SIMD | ✅ Done |
 | **TSK-264** | **264** | **Causal 1D Depthwise Conv & Ring Cache** | `include/openkl/mamba/causal_conv1d.hpp`, `src/core/mamba_causal_conv1d.cpp` | High | 🔴 High | Ring Buffer, CPU SIMD | ✅ Done |
 | **TSK-265** | **265** | **Modular `MambaBlock` & Autoregressive Step Engine** | `include/openkl/mamba/mamba_block.hpp`, `src/core/mamba_block.cpp`, `python/openkl/mamba/` | Very High | 🔴 High | Sequence AI / LLM Serving | ✅ Done |
+| **TSK-266** | **266** | **Continuous Flow Matching ODE Solvers & OT** | `include/openkl/diffusion/flow_matching.hpp`, `src/core/diffusion_flow_matching.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-267** | **267** | **Discrete Noise Schedules & SDE Diffusion Integrators** | `include/openkl/diffusion/schedules.hpp`, `src/core/diffusion_schedules.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-268** | **268** | **Spatial Cross-Attention & adaLN-Zero Modulation** | `include/openkl/diffusion/attention.hpp`, `src/core/diffusion_attention.cpp` | Very High | 🔴 High | CPU SIMD, Metal, CUDA | ✅ Done |
+| **TSK-269** | **269** | **Tensor Patchification & De-Patchification (2D/3D)** | `include/openkl/diffusion/patchify.hpp`, `src/core/diffusion_patchify.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-270** | **270** | **High-Level `DiffusionPipeline` & Generative Samplers** | `include/openkl/diffusion/pipeline.hpp`, `src/core/diffusion_pipeline.cpp`, `python/openkl/diffusion/` | Very High | 🔴 High | Full Pipeline Generative Engine | ✅ Done |
 
 See **[docs/FUTURE_CUSTOM_NUMPY_TASKS.md](docs/FUTURE_CUSTOM_NUMPY_TASKS.md)** for detailed phase specifications, mathematical formulations, and engineering architecture.
+
 

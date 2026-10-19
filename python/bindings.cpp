@@ -1,6 +1,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
+#include <pybind11/functional.h>
 #include <pybind11/operators.h>
 
 #include "openkl/openkl.hpp"
@@ -26,6 +27,7 @@
 #include "openkl/jit.hpp"
 #include "openkl/multimodal.hpp"
 #include "openkl/mamba.hpp"
+#include "openkl/diffusion.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -3751,6 +3753,145 @@ PYBIND11_MODULE(_openkl, m) {
 
     m.def("mamba_step", &mamba::mamba_step,
           py::arg("token_state"), py::arg("block_state"), py::arg("config"), py::arg("weights"));
+
+    // =========================================================================
+    // Track M (Phases 266–270): Diffusion Models, Flow Matching & Generative Tensor Operations
+    // =========================================================================
+    py::enum_<diffusion::ODESolverMethod>(m, "ODESolverMethod")
+        .value("Euler", diffusion::ODESolverMethod::Euler)
+        .value("Midpoint", diffusion::ODESolverMethod::Midpoint)
+        .value("Heun", diffusion::ODESolverMethod::Heun)
+        .value("RK4", diffusion::ODESolverMethod::RK4)
+        .export_values();
+
+    py::enum_<diffusion::ScheduleType>(m, "ScheduleType")
+        .value("Linear", diffusion::ScheduleType::Linear)
+        .value("Cosine", diffusion::ScheduleType::Cosine)
+        .value("Sigmoid", diffusion::ScheduleType::Sigmoid)
+        .value("ScaledLinear", diffusion::ScheduleType::ScaledLinear)
+        .export_values();
+
+    // Phase 266: Continuous Flow Matching ODE Solvers & OT Interpolants
+    m.def("ot_interpolate", &diffusion::ot_interpolate,
+          py::arg("x0"), py::arg("x1"), py::arg("t"));
+    m.def("ot_interpolate_batched", &diffusion::ot_interpolate_batched,
+          py::arg("x0"), py::arg("x1"), py::arg("t"));
+    m.def("ot_target_velocity", &diffusion::ot_target_velocity,
+          py::arg("x0"), py::arg("x1"));
+    m.def("flow_step_euler", &diffusion::flow_step_euler,
+          py::arg("x"), py::arg("v"), py::arg("dt"));
+    m.def("flow_step_midpoint", &diffusion::flow_step_midpoint,
+          py::arg("x"), py::arg("t"), py::arg("dt"), py::arg("model_fn"));
+    m.def("flow_step_heun", &diffusion::flow_step_heun,
+          py::arg("x"), py::arg("t"), py::arg("dt"), py::arg("model_fn"));
+    m.def("flow_step_rk4", &diffusion::flow_step_rk4,
+          py::arg("x"), py::arg("t"), py::arg("dt"), py::arg("model_fn"));
+    m.def("flow_integrate", &diffusion::flow_integrate,
+          py::arg("x_init"), py::arg("num_steps"), py::arg("model_fn"),
+          py::arg("method") = diffusion::ODESolverMethod::Midpoint,
+          py::arg("t_start") = 0.0f, py::arg("t_end") = 1.0f,
+          py::arg("callback") = nullptr);
+
+    // Phase 267: Discrete Noise Schedules & SDE Diffusion Integrators
+    py::class_<diffusion::DiffusionSchedule>(m, "DiffusionSchedule")
+        .def(py::init<>())
+        .def_readwrite("num_timesteps", &diffusion::DiffusionSchedule::num_timesteps)
+        .def_readwrite("betas", &diffusion::DiffusionSchedule::betas)
+        .def_readwrite("alphas", &diffusion::DiffusionSchedule::alphas)
+        .def_readwrite("alphas_cumprod", &diffusion::DiffusionSchedule::alphas_cumprod)
+        .def_readwrite("alphas_cumprod_prev", &diffusion::DiffusionSchedule::alphas_cumprod_prev)
+        .def_readwrite("sqrt_alphas_cumprod", &diffusion::DiffusionSchedule::sqrt_alphas_cumprod)
+        .def_readwrite("sqrt_one_minus_alphas_cumprod", &diffusion::DiffusionSchedule::sqrt_one_minus_alphas_cumprod)
+        .def_readwrite("posterior_variance", &diffusion::DiffusionSchedule::posterior_variance)
+        .def("get_beta", &diffusion::DiffusionSchedule::get_beta, py::arg("t"))
+        .def("get_alpha", &diffusion::DiffusionSchedule::get_alpha, py::arg("t"))
+        .def("get_alpha_cumprod", &diffusion::DiffusionSchedule::get_alpha_cumprod, py::arg("t"))
+        .def("get_alpha_cumprod_prev", &diffusion::DiffusionSchedule::get_alpha_cumprod_prev, py::arg("t"));
+
+    m.def("make_linear_schedule", &diffusion::make_linear_schedule,
+          py::arg("num_timesteps") = 1000, py::arg("beta_start") = 1e-4f, py::arg("beta_end") = 0.02f);
+    m.def("make_cosine_schedule", &diffusion::make_cosine_schedule,
+          py::arg("num_timesteps") = 1000, py::arg("s") = 0.008f, py::arg("max_beta") = 0.999f);
+    m.def("make_sigmoid_schedule", &diffusion::make_sigmoid_schedule,
+          py::arg("num_timesteps") = 1000, py::arg("start") = -3.0f, py::arg("end") = 3.0f, py::arg("tau") = 1.0f);
+    m.def("make_scaled_linear_schedule", &diffusion::make_scaled_linear_schedule,
+          py::arg("num_timesteps") = 1000, py::arg("beta_start") = 0.00085f, py::arg("beta_end") = 0.012f);
+
+    m.def("q_sample", &diffusion::q_sample,
+          py::arg("x0"), py::arg("noise"), py::arg("alpha_cumprod"));
+    m.def("q_sample_batched", &diffusion::q_sample_batched,
+          py::arg("x0"), py::arg("noise"), py::arg("alphas_cumprod"));
+    m.def("ddpm_step", &diffusion::ddpm_step,
+          py::arg("x_t"), py::arg("eps_pred"), py::arg("t"), py::arg("sched"), py::arg("noise") = nullptr);
+    m.def("ddim_step", &diffusion::ddim_step,
+          py::arg("x_t"), py::arg("eps_pred"), py::arg("alpha_bar_t"), py::arg("alpha_bar_prev"),
+          py::arg("eta") = 0.0f, py::arg("noise") = nullptr);
+    m.def("apply_cfg", &diffusion::apply_cfg,
+          py::arg("eps_uncond"), py::arg("eps_cond"), py::arg("guidance_scale"));
+
+    // Phase 268: Spatial Cross-Attention & adaLN-Zero Modulation
+    m.def("adaln_modulate", &diffusion::adaln_modulate,
+          py::arg("x"), py::arg("gamma"), py::arg("beta"), py::arg("eps") = 1e-5f);
+    m.def("adaln_scale_shift", &diffusion::adaln_scale_shift,
+          py::arg("norm_x"), py::arg("gamma"), py::arg("beta"));
+    m.def("gated_residual", &diffusion::gated_residual,
+          py::arg("x"), py::arg("branch_output"), py::arg("alpha"));
+    m.def("spatial_cross_attention", &diffusion::spatial_cross_attention,
+          py::arg("Q"), py::arg("K"), py::arg("V"), py::arg("num_heads"),
+          py::arg("scale") = -1.0f, py::arg("mask") = nullptr);
+    m.def("spatial_self_attention", &diffusion::spatial_self_attention,
+          py::arg("x"), py::arg("num_heads"),
+          py::arg("scale") = -1.0f, py::arg("mask") = nullptr);
+
+    // Phase 269: Tensor Patchification & De-Patchification
+    m.def("patchify_2d", &diffusion::patchify_2d,
+          py::arg("input"), py::arg("patch_h"), py::arg("patch_w"), py::arg("channels_first") = true);
+    m.def("unpatchify_2d", &diffusion::unpatchify_2d,
+          py::arg("patches"), py::arg("H"), py::arg("W"), py::arg("patch_h"), py::arg("patch_w"),
+          py::arg("C"), py::arg("channels_first") = true);
+    m.def("patchify_3d", &diffusion::patchify_3d,
+          py::arg("input"), py::arg("pt"), py::arg("ph"), py::arg("pw"), py::arg("channels_first") = true);
+    m.def("unpatchify_3d", &diffusion::unpatchify_3d,
+          py::arg("patches"), py::arg("T"), py::arg("H"), py::arg("W"),
+          py::arg("pt"), py::arg("ph"), py::arg("pw"), py::arg("C"), py::arg("channels_first") = true);
+    m.def("patch_embed", &diffusion::patch_embed,
+          py::arg("input"), py::arg("weight"), py::arg("bias") = nullptr,
+          py::arg("patch_h") = 2, py::arg("patch_w") = 2,
+          py::arg("pos_embed") = nullptr, py::arg("channels_first") = true);
+
+    // Phase 270: High-Level DiffusionPipeline & Samplers
+    py::class_<diffusion::DiffusionPipelineConfig>(m, "DiffusionPipelineConfig")
+        .def(py::init<>())
+        .def_readwrite("height", &diffusion::DiffusionPipelineConfig::height)
+        .def_readwrite("width", &diffusion::DiffusionPipelineConfig::width)
+        .def_readwrite("channels", &diffusion::DiffusionPipelineConfig::channels)
+        .def_readwrite("patch_size", &diffusion::DiffusionPipelineConfig::patch_size)
+        .def_readwrite("num_inference_steps", &diffusion::DiffusionPipelineConfig::num_inference_steps)
+        .def_readwrite("guidance_scale", &diffusion::DiffusionPipelineConfig::guidance_scale)
+        .def_readwrite("scheduler_type", &diffusion::DiffusionPipelineConfig::scheduler_type)
+        .def_readwrite("ode_method", &diffusion::DiffusionPipelineConfig::ode_method)
+        .def_readwrite("eta", &diffusion::DiffusionPipelineConfig::eta);
+
+    py::class_<diffusion::FlowMatchingSampler>(m, "FlowMatchingSampler")
+        .def(py::init<diffusion::ODESolverMethod>(), py::arg("method") = diffusion::ODESolverMethod::Midpoint)
+        .def_property("method", &diffusion::FlowMatchingSampler::method, &diffusion::FlowMatchingSampler::set_method)
+        .def("sample", &diffusion::FlowMatchingSampler::sample,
+             py::arg("x_init"), py::arg("num_steps"), py::arg("velocity_fn"),
+             py::arg("guidance_scale") = 1.0f, py::arg("cond") = nullptr,
+             py::arg("uncond") = nullptr, py::arg("callback") = nullptr,
+             py::arg("t_start") = 0.0f, py::arg("t_end") = 1.0f);
+
+    py::class_<diffusion::DiffusionSampler>(m, "DiffusionSampler")
+        .def(py::init<>())
+        .def("sample_ddim", &diffusion::DiffusionSampler::sample_ddim,
+             py::arg("x_init"), py::arg("timesteps"), py::arg("sched"), py::arg("eps_fn"),
+             py::arg("guidance_scale") = 1.0f, py::arg("cond") = nullptr,
+             py::arg("uncond") = nullptr, py::arg("eta") = 0.0f,
+             py::arg("callback") = nullptr)
+        .def("sample_ddpm", &diffusion::DiffusionSampler::sample_ddpm,
+             py::arg("x_init"), py::arg("sched"), py::arg("eps_fn"),
+             py::arg("guidance_scale") = 1.0f, py::arg("cond") = nullptr,
+             py::arg("uncond") = nullptr, py::arg("callback") = nullptr);
 }
 
 

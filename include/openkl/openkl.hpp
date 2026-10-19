@@ -59,6 +59,7 @@
 #include "openkl/vector.hpp"
 #include "openkl/multimodal.hpp"
 #include "openkl/mamba.hpp"
+#include "openkl/diffusion.hpp"
 
 // Distributed
 #include "openkl/distributed/consensus.hpp"

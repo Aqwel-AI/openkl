@@ -671,10 +671,96 @@ class TransformerBlock(Module):
         return out
 
 
+class SpatialCrossAttention(Module):
+    """
+    Phase 268: Spatial Multi-Head Cross-Attention Layer.
+    Projects spatial query tokens against conditioning context tokens.
+    """
+    def __init__(self, embed_dim: int, num_heads: int, context_dim: Optional[int] = None):
+        super().__init__()
+        self.embed_dim = embed_dim
+        self.num_heads = num_heads
+        self.context_dim = context_dim or embed_dim
+        self.q_proj = Linear(embed_dim, embed_dim)
+        self.k_proj = Linear(self.context_dim, embed_dim)
+        self.v_proj = Linear(self.context_dim, embed_dim)
+        self.out_proj = Linear(embed_dim, embed_dim)
+
+    def forward(self, x: NDArray, context: Optional[NDArray] = None, mask: Optional[NDArray] = None) -> NDArray:
+        from .diffusion.attention import spatial_cross_attention, spatial_self_attention
+        if context is None:
+            q = self.q_proj(x)
+            attn_out = spatial_self_attention(q, self.num_heads, mask=mask)
+            return self.out_proj(attn_out)
+        else:
+            q = self.q_proj(x)
+            k = self.k_proj(context)
+            v = self.v_proj(context)
+            attn_out = spatial_cross_attention(q, k, v, self.num_heads, mask=mask)
+            return self.out_proj(attn_out)
+
+
+class PatchEmbed(Module):
+    """
+    Phase 269: Image Patch Embedding Layer for Vision and Diffusion Transformers (ViT / DiT).
+    """
+    def __init__(self, in_channels: int, embed_dim: int, patch_size: int = 2):
+        super().__init__()
+        self.in_channels = in_channels
+        self.embed_dim = embed_dim
+        self.patch_size = patch_size
+        patch_dim = in_channels * patch_size * patch_size
+        self.proj = Linear(patch_dim, embed_dim)
+
+    def forward(self, x: NDArray) -> NDArray:
+        from .diffusion.patchify import patchify_2d
+        patches = patchify_2d(x, self.patch_size, self.patch_size, channels_first=True)
+        return self.proj(patches)
+
+
+class DiTBlock(Module):
+    """
+    Phase 268/270: Diffusion Transformer (DiT) Block with Adaptive LayerNorm (adaLN-Zero) Modulation.
+    """
+    def __init__(self, embed_dim: int, num_heads: int, mlp_ratio: float = 4.0):
+        super().__init__()
+        self.embed_dim = embed_dim
+        self.num_heads = num_heads
+        self.attn = SpatialCrossAttention(embed_dim, num_heads)
+        hidden_dim = int(embed_dim * mlp_ratio)
+        self.fc1 = Linear(embed_dim, hidden_dim)
+        self.act = GELU()
+        self.fc2 = Linear(hidden_dim, embed_dim)
+        self.adaLN_modulation = Linear(embed_dim, 6 * embed_dim)
+
+    def forward(self, x: NDArray, c: NDArray) -> NDArray:
+        from .diffusion.attention import adaln_modulate, gated_residual
+        mod = self.adaLN_modulation(c)
+        D = self.embed_dim
+        gamma1 = mod[:, 0*D:1*D]
+        beta1  = mod[:, 1*D:2*D]
+        alpha1 = mod[:, 2*D:3*D]
+        gamma2 = mod[:, 3*D:4*D]
+        beta2  = mod[:, 4*D:5*D]
+        alpha2 = mod[:, 5*D:6*D]
+
+        # 1. Modulated Self-Attention branch
+        norm_x = adaln_modulate(x, gamma1, beta1)
+        attn_out = self.attn(norm_x)
+        h = gated_residual(x, attn_out, alpha1)
+
+        # 2. Modulated MLP branch
+        norm_h = adaln_modulate(h, gamma2, beta2)
+        mlp_out = self.fc2(self.act(self.fc1(norm_h)))
+        out = gated_residual(h, mlp_out, alpha2)
+        return out
+
+
 def __getattr__(name: str) -> Any:
     if name == "MambaBlock":
         from .mamba.block import MambaBlock
         return MambaBlock
     raise AttributeError(f"module 'openkl.nn' has no attribute '{name}'")
+
 
 

@@ -1254,5 +1254,5 @@ __all__.append("multimodal")
 from . import mamba
 __all__.append("mamba")
 
-
-
+from . import diffusion
+__all__.append("diffusion")

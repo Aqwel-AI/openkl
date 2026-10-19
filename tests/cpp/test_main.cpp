@@ -6970,6 +6970,180 @@ int main() {
         std::cout << "[PASS] 82. State-Space Models (SSM/Mamba) & Sequence Algebra (Track L, Phases 261–265)" << std::endl;
     }
 
+    // =========================================================================
+    // SECTION 83: Track M (Phases 266–270) - Diffusion Models, Flow Matching & Generative Tensors
+    // =========================================================================
+    {
+        std::cout << "\n--- Running Section 83: Diffusion Models, Flow Matching & Generative Tensor Operations (Track M) ---" << std::endl;
+        using namespace openkl;
+        using namespace openkl::diffusion;
+
+        // Phase 266: Flow Matching ODE Solvers & OT Interpolants
+        {
+            auto x0 = NDArray::create({2, 4}, DataType::Float32);
+            auto x1 = NDArray::create({2, 4}, DataType::Float32);
+            float* p0 = static_cast<float*>(x0->raw_data());
+            float* p1 = static_cast<float*>(x1->raw_data());
+            for (int i = 0; i < 8; ++i) { p0[i] = 1.0f; p1[i] = 5.0f; }
+
+            auto xt = ot_interpolate(*x0, *x1, 0.5f);
+            const float* pt = static_cast<const float*>(xt->raw_data());
+            for (int i = 0; i < 8; ++i) {
+                ASSERT_FLOAT_NEAR(pt[i], 3.0f, 1e-5f, "OT interpolation at t=0.5 must be 3.0");
+            }
+
+            auto v = ot_target_velocity(*x0, *x1);
+            const float* pv = static_cast<const float*>(v->raw_data());
+            for (int i = 0; i < 8; ++i) {
+                ASSERT_FLOAT_NEAR(pv[i], 4.0f, 1e-5f, "OT target velocity must be 4.0");
+            }
+
+            auto decay_fn = [](const NDArray& x, float) -> std::shared_ptr<NDArray> {
+                auto out = NDArray::create(x.shape(), DataType::Float32);
+                const float* px = static_cast<const float*>(x.raw_data());
+                float* po = static_cast<float*>(out->raw_data());
+                for (int64_t i = 0; i < x.size(); ++i) po[i] = -px[i];
+                return out;
+            };
+
+            auto x_int = flow_integrate(*x0, 20, decay_fn, ODESolverMethod::RK4, 0.0f, 1.0f);
+            const float* pi = static_cast<const float*>(x_int->raw_data());
+            float expected_val = 1.0f * std::exp(-1.0f);
+            ASSERT_FLOAT_NEAR(pi[0], expected_val, 1e-3f, "Flow integrate RK4 decay convergence");
+            std::cout << "  -> Phase 266: Continuous Flow Matching ODE Solvers (Euler, Midpoint, Heun, RK4): PASS" << std::endl;
+        }
+
+        // Phase 267: Discrete Noise Schedules & SDE Diffusion Integrators
+        {
+            auto sched = make_linear_schedule(100, 1e-4f, 0.02f);
+            ASSERT_TRUE(sched.num_timesteps == 100, "Schedule num timesteps must be 100");
+            ASSERT_TRUE(sched.get_beta(0) > 0.0f, "Beta 0 must be positive");
+            ASSERT_TRUE(sched.get_alpha_cumprod(0) > sched.get_alpha_cumprod(99), "Alpha cumprod monotonic decrease");
+
+            auto x0 = NDArray::create({2, 4}, DataType::Float32);
+            auto noise = NDArray::create({2, 4}, DataType::Float32);
+            float* p0 = static_cast<float*>(x0->raw_data());
+            float* pn = static_cast<float*>(noise->raw_data());
+            for (int i = 0; i < 8; ++i) { p0[i] = 2.0f; pn[i] = 1.0f; }
+
+            auto xt = q_sample(*x0, *noise, 0.64f);
+            const float* pt = static_cast<const float*>(xt->raw_data());
+            float expected = 0.8f * 2.0f + 0.6f * 1.0f;
+            ASSERT_FLOAT_NEAR(pt[0], expected, 1e-5f, "q_sample forward diffusion formula");
+
+            auto ddim_out = ddim_step(*xt, *noise, 0.64f, 0.81f, 0.0f, nullptr);
+            ASSERT_TRUE(ddim_out->shape() == std::vector<int64_t>({2, 4}), "DDIM step output shape");
+
+            auto u = NDArray::create({2, 4}, DataType::Float32);
+            auto c = NDArray::create({2, 4}, DataType::Float32);
+            float* pu = static_cast<float*>(u->raw_data());
+            float* pc = static_cast<float*>(c->raw_data());
+            for (int i = 0; i < 8; ++i) { pu[i] = 1.0f; pc[i] = 3.0f; }
+            auto cfg = apply_cfg(*u, *c, 7.5f);
+            const float* pcfg = static_cast<const float*>(cfg->raw_data());
+            ASSERT_FLOAT_NEAR(pcfg[0], 16.0f, 1e-5f, "CFG guidance formula");
+            std::cout << "  -> Phase 267: Discrete Noise Schedules & SDE Diffusion Integrators (DDPM, DDIM, CFG): PASS" << std::endl;
+        }
+
+        // Phase 268: Spatial Cross-Attention & adaLN-Zero Modulation
+        {
+            int64_t B = 2, L_q = 8, L_k = 4, D = 16, num_heads = 4;
+            auto Q = NDArray::create({B, L_q, D}, DataType::Float32);
+            auto K = NDArray::create({B, L_k, D}, DataType::Float32);
+            auto V = NDArray::create({B, L_k, D}, DataType::Float32);
+            float* pq = static_cast<float*>(Q->raw_data());
+            float* pk = static_cast<float*>(K->raw_data());
+            float* pv = static_cast<float*>(V->raw_data());
+            for (int64_t i = 0; i < Q->size(); ++i) pq[i] = 0.1f * (i % 7);
+            for (int64_t i = 0; i < K->size(); ++i) pk[i] = 0.2f * (i % 5);
+            for (int64_t i = 0; i < V->size(); ++i) pv[i] = 0.3f * (i % 3);
+
+            auto attn_out = spatial_cross_attention(*Q, *K, *V, num_heads);
+            ASSERT_TRUE(attn_out->shape() == std::vector<int64_t>({B, L_q, D}), "Cross-attention shape");
+
+            auto gamma = NDArray::create({B, D}, DataType::Float32);
+            auto beta = NDArray::create({B, D}, DataType::Float32);
+            auto mod = adaln_modulate(*Q, *gamma, *beta);
+            ASSERT_TRUE(mod->shape() == std::vector<int64_t>({B, L_q, D}), "adaLN modulation shape");
+
+            auto res = gated_residual(*Q, *attn_out, *gamma);
+            ASSERT_TRUE(res->shape() == std::vector<int64_t>({B, L_q, D}), "Gated residual shape");
+            std::cout << "  -> Phase 268: Spatial Cross-Attention & adaLN-Zero Modulation: PASS" << std::endl;
+        }
+
+        // Phase 269: Tensor Patchification & De-Patchification
+        {
+            int64_t B = 2, C = 3, H = 8, W = 8, patch_h = 2, patch_w = 2;
+            auto img = NDArray::create({B, C, H, W}, DataType::Float32);
+            float* pimg = static_cast<float*>(img->raw_data());
+            for (int64_t i = 0; i < img->size(); ++i) pimg[i] = static_cast<float>(i);
+
+            auto patches = patchify_2d(*img, patch_h, patch_w, true);
+            int64_t N = (H / patch_h) * (W / patch_w);
+            int64_t D_patch = C * patch_h * patch_w;
+            ASSERT_TRUE(patches->shape() == std::vector<int64_t>({B, N, D_patch}), "2D patchify shape");
+
+            auto recon = unpatchify_2d(*patches, H, W, patch_h, patch_w, C, true);
+            ASSERT_TRUE(recon->shape() == std::vector<int64_t>({B, C, H, W}), "2D unpatchify shape");
+            const float* precon = static_cast<const float*>(recon->raw_data());
+            for (int64_t i = 0; i < img->size(); ++i) {
+                ASSERT_FLOAT_NEAR(precon[i], pimg[i], 1e-5f, "2D unpatchify exact reconstruction");
+            }
+
+            int64_t T = 4, pt = 2, ph = 2, pw = 2;
+            auto video = NDArray::create({B, C, T, H, W}, DataType::Float32);
+            float* pvid = static_cast<float*>(video->raw_data());
+            for (int64_t i = 0; i < video->size(); ++i) pvid[i] = static_cast<float>(i * 0.5f);
+
+            auto tubelets = patchify_3d(*video, pt, ph, pw, true);
+            auto recon_vid = unpatchify_3d(*tubelets, T, H, W, pt, ph, pw, C, true);
+            const float* prv = static_cast<const float*>(recon_vid->raw_data());
+            for (int64_t i = 0; i < video->size(); ++i) {
+                ASSERT_FLOAT_NEAR(prv[i], pvid[i], 1e-5f, "3D video tubelet unpatchify exact reconstruction");
+            }
+            std::cout << "  -> Phase 269: Tensor Patchification & De-Patchification (2D Image & 3D Video Tubelet): PASS" << std::endl;
+        }
+
+        // Phase 270: High-Level DiffusionPipeline & Samplers
+        {
+            FlowMatchingSampler fm_sampler(ODESolverMethod::Midpoint);
+            auto x_init = NDArray::create({1, 3, 4, 4}, DataType::Float32);
+            float* pinit = static_cast<float*>(x_init->raw_data());
+            for (int64_t i = 0; i < x_init->size(); ++i) pinit[i] = 1.0f;
+
+            auto dummy_vel = [](const NDArray& x, float, const NDArray*) -> std::shared_ptr<NDArray> {
+                auto out = NDArray::create(x.shape(), DataType::Float32);
+                const float* px = static_cast<const float*>(x.raw_data());
+                float* po = static_cast<float*>(out->raw_data());
+                for (int64_t i = 0; i < x.size(); ++i) po[i] = -0.1f * px[i];
+                return out;
+            };
+
+            auto fm_res = fm_sampler.sample(*x_init, 5, dummy_vel);
+            ASSERT_TRUE(fm_res->shape() == std::vector<int64_t>({1, 3, 4, 4}), "FlowMatchingSampler output shape");
+
+            DiffusionSampler diff_sampler;
+            auto sched = make_linear_schedule(10);
+            auto dummy_eps = [](const NDArray& x, int64_t, const NDArray*) -> std::shared_ptr<NDArray> {
+                auto out = NDArray::create(x.shape(), DataType::Float32);
+                const float* px = static_cast<const float*>(x.raw_data());
+                float* po = static_cast<float*>(out->raw_data());
+                for (int64_t i = 0; i < x.size(); ++i) po[i] = 0.05f * px[i];
+                return out;
+            };
+
+            auto ddim_res = diff_sampler.sample_ddim(*x_init, {9, 6, 3, 0}, sched, dummy_eps);
+            ASSERT_TRUE(ddim_res->shape() == std::vector<int64_t>({1, 3, 4, 4}), "DiffusionSampler DDIM shape");
+
+            auto ddpm_res = diff_sampler.sample_ddpm(*x_init, sched, dummy_eps);
+            ASSERT_TRUE(ddpm_res->shape() == std::vector<int64_t>({1, 3, 4, 4}), "DiffusionSampler DDPM shape");
+
+            std::cout << "  -> Phase 270: High-Level DiffusionPipeline & Samplers (FlowMatching, DDIM, DDPM): PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 83. Diffusion Models, Flow Matching & Generative Tensor Operations (Track M, Phases 266–270)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

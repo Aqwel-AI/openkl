@@ -458,6 +458,45 @@ flowchart TD
   - Fused selective scan and gating multiplication $y \odot \text{silu}(z)$ followed by output projection $[B, L, d_{\text{inner}}] \to [B, L, d_{\text{model}}]$.
   - Autoregressive `step(x_t, state)` using persistent `MambaBlockState` cache (conv state + SSM state).
 
+### Track M: Diffusion Models, Flow Matching & Generative Tensor Operations (Phases 266–270)
+
+#### Phase 266: Continuous Flow Matching ODE Solvers & Optimal Transport (OT)
+* **Objective**: High-order explicit numerical ODE solvers for straight-line velocity trajectories.
+* **Technical Scope**:
+  - Linear Optimal Transport (OT) displacement interpolant: $x_t = (1 - t) x_0 + t x_1$ and target velocity $v_t = x_1 - x_0$.
+  - 1st-order forward Euler, 2nd-order explicit Midpoint (RK2), 2nd-order Heun (improved Euler), and 4th-order Runge-Kutta (RK4) integrators.
+  - Full trajectory integration harness (`flow_integrate`) with progress inspection callbacks.
+
+#### Phase 267: Discrete Noise Schedules & SDE Diffusion Integrators
+* **Objective**: Forward diffusion noising and reverse stochastic/deterministic step operators.
+* **Technical Scope**:
+  - Variance schedules: Linear, Cosine (Nichol & Dhariwal), Sigmoid, and Scaled Linear (Stable Diffusion).
+  - Forward diffusion kernel ($q\_\text{sample}$): $x_t = \sqrt{\bar{\alpha}_t} x_0 + \sqrt{1 - \bar{\alpha}_t} \epsilon$.
+  - DDPM ancestral sampling step and DDIM deterministic/stochastic sampling step.
+  - Fused Classifier-Free Guidance (CFG): $\tilde{v} = v_{\text{uncond}} + s \cdot (v_{\text{cond}} - v_{\text{uncond}})$.
+
+#### Phase 268: Spatial Multi-Head Cross-Attention & adaLN-Zero Modulation
+* **Objective**: Modulated LayerNorm and cross-attention projecting spatial latents against text context embeddings.
+* **Technical Scope**:
+  - Adaptive LayerNorm modulation (`adaln_modulate`): $\hat{x} \cdot (1 + \gamma) + \beta$ with dynamically predicted scale and shift.
+  - Gated residual connections with adaptive gating parameter $\alpha$: $x + \alpha \cdot \text{branch}(x)$.
+  - Spatial multi-head cross-attention and self-attention kernels.
+  - Modular `openkl.nn.DiTBlock` and `openkl.nn.SpatialCrossAttention` layers.
+
+#### Phase 269: Tensor Patchification & De-Patchification (2D Image & 3D Video)
+* **Objective**: Invertible spatial and spatio-temporal token patch decomposition.
+* **Technical Scope**:
+  - 2D image patchification (`patchify_2d`) and exact inverse reconstruction (`unpatchify_2d`) in NCHW and NHWC formats.
+  - 3D video tubelet patchification (`patchify_3d`) and exact inverse reconstruction (`unpatchify_3d`).
+  - Linear patch embedding projection kernel with optional positional embeddings (`patch_embed`, `nn.PatchEmbed`).
+
+#### Phase 270: High-Level `DiffusionPipeline` & Generative Samplers
+* **Objective**: End-to-end generative inference workflows supporting flow matching and diffusion schedules.
+* **Technical Scope**:
+  - `FlowMatchingSampler`: continuous ODE trajectory sampler with optional CFG.
+  - `DiffusionSampler`: discrete reverse trajectory sampler supporting DDIM and DDPM loops.
+  - High-level `DiffusionPipeline` with `DiffusionPipelineConfig`.
+
 ---
 
 ## 📈 Engineering Priority & Execution Matrix

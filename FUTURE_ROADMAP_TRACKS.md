@@ -8,19 +8,14 @@ This document outlines the **recommended future architectural tracks** for the O
 
 ```mermaid
 flowchart TD
-    subgraph Current ["Current Foundation (Phases 101–255: COMPLETED ✅)"]
+    subgraph Current ["Current Foundation (Phases 101–270: COMPLETED ✅)"]
         T_Core["Tracks A–D: Custom NumPy, Tensor Cores, Autograd & Distributed Mesh"]
         T_Edge["Tracks E–G: Wasm SIMD128, WebGPU, Scientific Storage & Sparse GNN"]
         T_LLM["Tracks H–J: FlashAttention, Paged KV-Cache, Vector Search & JIT Fusion"]
+        T_Gen["Tracks K–M: Multi-Modal Vision/Audio, SSM/Mamba & Generative Diffusion Pipeline"]
     end
 
-    subgraph Future ["Recommended Future Roadmap (Phases 256–290)"]
-        TrackK["Track K (Phases 256–260)
-        Multi-Modal Vision & Audio Tensor Pipeline"]
-        TrackL["Track L (Phases 261–265)
-        State-Space Models (SSM/Mamba) & Sequence Algebra"]
-        TrackM["Track M (Phases 266–270)
-        Diffusion Models, Flow Matching & Generative Tensors"]
+    subgraph Future ["Recommended Future Roadmap (Phases 271–290)"]
         TrackN["Track N (Phases 271–275)
         Advanced Quantization & Weight-Only Kernels (AWQ/GPTQ)"]
         TrackO["Track O (Phases 276–280)
@@ -31,12 +26,8 @@ flowchart TD
         Edge AI & Apple Neural Engine (ANE) Compilation"]
     end
 
-    Current --> TrackK
-    Current --> TrackL
-    TrackL --> TrackM
-    TrackK --> TrackM
     Current --> TrackN
-    TrackL --> TrackO
+    Current --> TrackO
     Current --> TrackP
     TrackN --> TrackQ
 ```
@@ -45,15 +36,15 @@ flowchart TD
 
 ## 📋 Comprehensive Track Summary Table
 
-| Track | Phases | Domain | Key Deliverables | Priority | Complexity | Hardware Acceleration |
-| :---: | :---: | :--- | :--- | :---: | :---: | :--- |
-| **Track K** | **256–260** | **Multi-Modal Vision & Audio** | STFT, ISTFT, Mel Filterbanks, MFCC, Bilinear/Bicubic Grid Sampling, Image Augmentations, Zero-Copy Prefetch DataLoader | 🔴 High | High | CPU SIMD, Metal, CUDA |
-| **Track L** | **261–265** | **State-Space Models (SSM/Mamba)** | Parallel Prefix Scan (Blelloch), Discretized SSM ($A, B, C, \Delta$), Fused Selective Scan, Causal 1D Convolutions, `MambaBlock` | 🔴 High | Very High | CPU SIMD, Metal, CUDA |
-| **Track M** | **266–270** | **Diffusion & Flow Matching** | Flow Matching ODE Solvers (RK4, Heun), DDIM/DPM-Solver++, Spatial Cross-Attention, Patchify/Unpatchify, `DiffusionPipeline` | 🟡 Medium | High | Metal, CUDA, CPU SIMD |
-| **Track N** | **271–275** | **Advanced Low-Bit Quantization** | AWQ Salient Weight Protection, GPTQ Hessian Inversion, SmoothQuant Migration, Fused INT4/INT3/INT2 GEMV Kernels | 🔴 High | Very High | Apple Silicon, Tensor Cores |
-| **Track O** | **276–280** | **RLHF & Model Alignment** | Sequence Log-Likelihoods, Direct Preference Optimization (DPO), GAE-$\lambda$ Advantage, PPO Surrogate Objective, `openkl.rlhf` | 🟡 Medium | High | Multi-GPU / Distributed Mesh |
-| **Track P** | **281–285** | **Autonomous Query Optimizer** | HyperLogLog & Count-Min Sketches, Dynamic Programming Join Order Optimizer, Adaptive Query Execution (AQE), Auto-Indexing | 🟢 Low | High | Columnar CPU / Engine |
-| **Track Q** | **286–290** | **Edge AI & Mobile Runtime** | Apple Neural Engine (ANE) MIL Generator, CoreML `.mlpackage` Exporter, Arm Ethos/MicroNPU Fixed-Point, Sub-2MB Runtime | 🟢 Low | Very High | ANE, CoreML, Arm NPU |
+| Track | Phases | Domain | Key Deliverables | Priority | Complexity | Hardware Acceleration | Status |
+| :---: | :---: | :--- | :--- | :---: | :---: | :--- | :---: |
+| **Track K** | **256–260** | **Multi-Modal Vision & Audio** | STFT, ISTFT, Mel Filterbanks, MFCC, Bilinear/Bicubic Grid Sampling, Image Augmentations, Zero-Copy Prefetch DataLoader | 🔴 High | High | CPU SIMD, Metal, CUDA | ✅ Done |
+| **Track L** | **261–265** | **State-Space Models (SSM/Mamba)** | Parallel Prefix Scan (Blelloch), Discretized SSM ($A, B, C, \Delta$), Fused Selective Scan, Causal 1D Convolutions, `MambaBlock` | 🔴 High | Very High | CPU SIMD, Metal, CUDA | ✅ Done |
+| **Track M** | **266–270** | **Diffusion & Flow Matching** | Flow Matching ODE Solvers (RK4, Heun), DDIM/DPM-Solver++, Spatial Cross-Attention, Patchify/Unpatchify, `DiffusionPipeline` | 🟡 Medium | High | Metal, CUDA, CPU SIMD | ✅ Done |
+| **Track N** | **271–275** | **Advanced Low-Bit Quantization** | AWQ Salient Weight Protection, GPTQ Hessian Inversion, SmoothQuant Migration, Fused INT4/INT3/INT2 GEMV Kernels | 🔴 High | Very High | Apple Silicon, Tensor Cores | ⬜ Planned |
+| **Track O** | **276–280** | **RLHF & Model Alignment** | Sequence Log-Likelihoods, Direct Preference Optimization (DPO), GAE-$\lambda$ Advantage, PPO Surrogate Objective, `openkl.rlhf` | 🟡 Medium | High | Multi-GPU / Distributed Mesh | ⬜ Planned |
+| **Track P** | **281–285** | **Autonomous Query Optimizer** | HyperLogLog & Count-Min Sketches, Dynamic Programming Join Order Optimizer, Adaptive Query Execution (AQE), Auto-Indexing | 🟢 Low | High | Columnar CPU / Engine | ⬜ Planned |
+| **Track Q** | **286–290** | **Edge AI & Mobile Runtime** | Apple Neural Engine (ANE) MIL Generator, CoreML `.mlpackage` Exporter, Arm Ethos/MicroNPU Fixed-Point, Sub-2MB Runtime | 🟢 Low | Very High | ANE, CoreML, Arm NPU | ⬜ Planned |
 
 ---
 

@@ -149,6 +149,11 @@ set(OPENKL_CORE_SOURCES
     src/core/mamba_selective_scan.cpp
     src/core/mamba_causal_conv1d.cpp
     src/core/mamba_block.cpp
+    src/core/diffusion_flow_matching.cpp
+    src/core/diffusion_schedules.cpp
+    src/core/diffusion_attention.cpp
+    src/core/diffusion_patchify.cpp
+    src/core/diffusion_pipeline.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS
