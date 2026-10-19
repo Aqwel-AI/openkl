@@ -175,6 +175,7 @@ set(OPENKL_CORE_SOURCES
     src/core/edge_nnapi_gen.cpp
     src/core/edge_runtime.cpp
     src/core/device_dispatcher.cpp
+    src/core/device_coexec.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

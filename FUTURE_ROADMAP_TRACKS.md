@@ -300,13 +300,13 @@ flowchart TD
 
 See full specification: **[docs/HETEROGENEOUS_DEVICE_ORCHESTRATION_PHASES.md](docs/HETEROGENEOUS_DEVICE_ORCHESTRATION_PHASES.md)**
 
-* **Phase 291: Adaptive Workload Thresholding & Auto Device Dispatch (`okl.set_device('auto')`)**
+* **Phase 291: Adaptive Workload Thresholding & Auto Device Dispatch (`okl.set_device('auto')`)** `[COMPLETED]`
   - **Deliverables**:
     - Cost-based heuristic function evaluating operational arithmetic intensity vs kernel launch latency.
     - Dynamic hardware routing between CPU SIMD ($N < \tau$) and GPU Metal/CUDA ($N \ge \tau$).
     - Zero user configuration required for optimal performance on both micro-arrays and massive matrices.
 
-* **Phase 292: Zero-Copy Heterogeneous Co-Execution & Cross-Device Operator Fusion**
+* **Phase 292: Zero-Copy Heterogeneous Co-Execution & Cross-Device Operator Fusion** `[COMPLETED]`
   - **Deliverables**:
     - Transparent binary operations on operands across mismatched devices (`a_cpu + b_gpu`).
     - Unified address mapping on Apple Silicon UMA and CUDA UVA with automatic promotion ($\text{GPU} \succ \text{CPU}$).

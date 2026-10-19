@@ -30,6 +30,7 @@
 #include "openkl/diffusion.hpp"
 #include "openkl/edge.hpp"
 #include "openkl/device/dispatcher.hpp"
+#include "openkl/device/coexec.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -2462,6 +2463,12 @@ PYBIND11_MODULE(_openkl, m) {
         DataType dt = parse_ndarray_dtype(dtype_str);
         return device_type_name(DeviceDispatcher::instance().resolve_creation_device(total_elements, dt));
     }, py::arg("total_elements"), py::arg("dtype") = "float64");
+
+    m.def("promote_device", [parse_ndarray_device](const std::string& d1_str, const std::string& d2_str) {
+        DeviceType d1 = parse_ndarray_device(d1_str);
+        DeviceType d2 = parse_ndarray_device(d2_str);
+        return device_type_name(DeviceCoExecutionManager::promote_device(d1, d2));
+    }, py::arg("device1"), py::arg("device2"));
 
     m.def("ndarray_from_column", [](const Column& col) {
         return NDArray::from_column(col.buffer(), col.size(), col.type(), col.device());

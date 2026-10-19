@@ -1,5 +1,6 @@
 #include "openkl/ndarray.hpp"
 #include "openkl/device/dispatcher.hpp"
+#include "openkl/device/coexec.hpp"
 #include <algorithm>
 #include <numeric>
 #include <cstring>
@@ -506,17 +507,7 @@ std::shared_ptr<NDArray> NDArray::to_device(DeviceType dev) const {
     // Direct zero-copy view sharing with < 50 ns transition latency
     if (metal::is_available()) {
         auto self_base = base_ ? base_ : std::const_pointer_cast<NDArray>(shared_from_this());
-        return std::make_shared<NDArray>(shape_, strides_, dtype_, buffer_, offset_bytes_, self_base);
-    }
-#endif
-
-#ifdef OPENKL_ENABLE_CUDA
-    if (dev == DeviceType::CUDA || device() == DeviceType::CUDA) {
-        auto new_buf = Buffer::create(buffer_->size(), dev);
-        if (new_buf->data() && buffer_->data()) {
-            std::memcpy(new_buf->data(), buffer_->data(), buffer_->size());
-        }
-        auto self_base = base_ ? base_ : std::const_pointer_cast<NDArray>(shared_from_this());
+        auto new_buf = Buffer::from_unowned(buffer_->data(), buffer_->size(), dev, [buf = buffer_]() {});
         return std::make_shared<NDArray>(shape_, strides_, dtype_, new_buf, offset_bytes_, self_base);
     }
 #endif
@@ -525,7 +516,8 @@ std::shared_ptr<NDArray> NDArray::to_device(DeviceType dev) const {
     if (new_buf->data() && buffer_->data()) {
         std::memcpy(new_buf->data(), buffer_->data(), buffer_->size());
     }
-    return std::make_shared<NDArray>(shape_, strides_, dtype_, new_buf, offset_bytes_, base_);
+    auto self_base = base_ ? base_ : std::const_pointer_cast<NDArray>(shared_from_this());
+    return std::make_shared<NDArray>(shape_, strides_, dtype_, new_buf, offset_bytes_, self_base);
 }
 
 // Phase 106: Type Promotion & Automatic Casting Rules
@@ -1168,10 +1160,12 @@ static std::shared_ptr<NDArray> apply_binary_op(const NDArray& a_in, const NDArr
     auto [a_bc, b_bc] = NDArray::broadcast_arrays(a_in, b_in);
     DataType target_dtype = use_forced ? force_type : NDArray::promote_types(a_bc->dtype(), b_bc->dtype());
 
-    auto a_cast = (a_bc->dtype() == target_dtype) ? a_bc : a_bc->astype(target_dtype, false);
-    auto b_cast = (b_bc->dtype() == target_dtype) ? b_bc : b_bc->astype(target_dtype, false);
+    DeviceType dev = DeviceCoExecutionManager::promote_device(a_in.device(), b_in.device());
+    auto [a_aligned, b_aligned] = DeviceCoExecutionManager::instance().prepare_operands(*a_bc, *b_bc, dev);
 
-    DeviceType dev = (a_in.device() == DeviceType::Metal || b_in.device() == DeviceType::Metal) ? DeviceType::Metal : DeviceType::CPU;
+    auto a_cast = (a_aligned->dtype() == target_dtype) ? a_aligned : a_aligned->astype(target_dtype, false);
+    auto b_cast = (b_aligned->dtype() == target_dtype) ? b_aligned : b_aligned->astype(target_dtype, false);
+
     auto out = NDArray::create(a_cast->shape(), target_dtype, dev, false);
 
 #ifdef OPENKL_ENABLE_METAL
@@ -1449,10 +1443,14 @@ template<typename Op>
 static std::shared_ptr<NDArray> apply_comparison_op(const NDArray& a_in, const NDArray& b_in, Op op) {
     auto [a_bc, b_bc] = NDArray::broadcast_arrays(a_in, b_in);
     DataType common_type = NDArray::promote_types(a_bc->dtype(), b_bc->dtype());
-    auto a_cast = (a_bc->dtype() == common_type) ? a_bc : a_bc->astype(common_type, false);
-    auto b_cast = (b_bc->dtype() == common_type) ? b_bc : b_bc->astype(common_type, false);
 
-    auto out = NDArray::create(a_cast->shape(), DataType::Bool, a_in.device(), false);
+    DeviceType dev = DeviceCoExecutionManager::promote_device(a_in.device(), b_in.device());
+    auto [a_aligned, b_aligned] = DeviceCoExecutionManager::instance().prepare_operands(*a_bc, *b_bc, dev);
+
+    auto a_cast = (a_aligned->dtype() == common_type) ? a_aligned : a_aligned->astype(common_type, false);
+    auto b_cast = (b_aligned->dtype() == common_type) ? b_aligned : b_aligned->astype(common_type, false);
+
+    auto out = NDArray::create(a_cast->shape(), DataType::Bool, dev, false);
     uint8_t* out_ptr = out->data<uint8_t>();
     size_t n = out->size();
 

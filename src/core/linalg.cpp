@@ -1,4 +1,5 @@
 #include "openkl/linalg.hpp"
+#include "openkl/device/coexec.hpp"
 #include <stdexcept>
 #include <cmath>
 #include <cstring>
@@ -111,12 +112,15 @@ std::shared_ptr<NDArray> matmul(const NDArray& a, const NDArray& b) {
     DataType target_dt = (a.dtype() == DataType::Float32 && b.dtype() == DataType::Float32) ? 
                          DataType::Float32 : DataType::Float64;
 
-    auto a_cast = (a.dtype() == target_dt) ? (a.is_c_contiguous() ? std::const_pointer_cast<NDArray>(a.shared_from_this()) : a.ascontiguousarray())
-                                           : a.astype(target_dt, false);
-    auto b_cast = (b.dtype() == target_dt) ? (b.is_c_contiguous() ? std::const_pointer_cast<NDArray>(b.shared_from_this()) : b.ascontiguousarray())
-                                           : b.astype(target_dt, false);
+    DeviceType target_dev = DeviceCoExecutionManager::promote_device(a.device(), b.device());
+    auto [a_aligned, b_aligned] = DeviceCoExecutionManager::instance().prepare_operands(a, b, target_dev);
 
-    auto out = NDArray::create({M, N}, target_dt, a.device(), false);
+    auto a_cast = (a_aligned->dtype() == target_dt) ? (a_aligned->is_c_contiguous() ? std::const_pointer_cast<NDArray>(a_aligned) : a_aligned->ascontiguousarray())
+                                           : a_aligned->astype(target_dt, false);
+    auto b_cast = (b_aligned->dtype() == target_dt) ? (b_aligned->is_c_contiguous() ? std::const_pointer_cast<NDArray>(b_aligned) : b_aligned->ascontiguousarray())
+                                           : b_aligned->astype(target_dt, false);
+
+    auto out = NDArray::create({M, N}, target_dt, target_dev, false);
 
 #ifdef __APPLE__
     if (target_dt == DataType::Float64) {
