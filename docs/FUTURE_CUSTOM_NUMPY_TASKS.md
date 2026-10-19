@@ -499,6 +499,46 @@ flowchart TD
 
 ---
 
+### 11. Track N: Advanced Low-Bit Quantization & Weight-Only Kernels (Phases 271–275) - [COMPLETED]
+
+#### Phase 271: Activation-Aware Weight Quantization (AWQ)
+* **Objective**: Protect salient weight channels identified via activation magnitude profiling, minimizing output distortion.
+* **Technical Scope**:
+  - Activation magnitude profiling `awq_profile_activations` identifying top salient channels.
+  - Per-channel scale optimization `awq_compute_scale_factors`: $s = \max(|X|)^\alpha / \max(|W|)^{1-\alpha}$.
+  - Weight quantization and grouping `awq_quantize` and end-to-end `awq_quantize_layer`.
+
+#### Phase 272: Generalized Post-Training Quantization (GPTQ)
+* **Objective**: Second-order Optimal Brain Surgeon (OBS) weight updates compensating for low-bit quantization error.
+* **Technical Scope**:
+  - Empirical activation Hessian calculation `gptq_compute_hessian`: $H = 2 X^T X / B$.
+  - Damped Cholesky inversion `gptq_invert_hessian` ($H + \lambda I$).
+  - Row-by-row / column-by-column quantization with OBS error compensation `gptq_quantize`.
+
+#### Phase 273: SmoothQuant W8A8 Quantization
+* **Objective**: Migrate activation outlier difficulty into weights via mathematically equivalent transformation for uniform INT8 inference.
+* **Technical Scope**:
+  - Channel migration factor calculation `smoothquant_compute_scales`.
+  - Invariant transformation `smoothquant_transform`: $X' = X \cdot \text{diag}(s)^{-1}, W' = \text{diag}(s) \cdot W$.
+  - Symmetric INT8 quantizers `quantize_int8_per_tensor` and `quantize_int8_per_channel`.
+  - Fused INT8 x INT8 -> FP32 GEMM kernel `w8a8_gemm` with per-channel output scaling.
+
+#### Phase 274: Multi-Bit Packing & Fused GEMV Micro-Kernels (INT4 / INT3 / INT2)
+* **Objective**: Fast on-the-fly register-level SIMD unpacking and vector-matrix dot products for bandwidth-bound autoregressive decoding ($B=1$).
+* **Technical Scope**:
+  - Bit packing/unpacking routines for INT4 (2 values/byte), INT2 (4 values/byte), INT3 (8 values/3 bytes).
+  - Multi-threaded fused micro-kernels `gemv_int4`, `gemv_int3`, `gemv_int2`, and dynamic low-bit dispatcher `gemv_lowbit`.
+  - Zero DRAM weight decompression overhead, streaming packed bytes directly from cache/memory into registers.
+
+#### Phase 275: Quantized Model Loader & Serving Engine
+* **Objective**: Unified container structures and execution dispatch for quantized transformer layers.
+* **Technical Scope**:
+  - `QuantizedLinearWeights` metadata struct and `QuantizedModelArchive` dictionary container.
+  - Mixed-precision execution dispatcher `quantized_linear_forward` (1D token decode, 2D prompt prefill, 3D sequence).
+  - High-level modular `openkl.nn.QuantizedLinear` with `.from_float()` converter.
+
+---
+
 ## 📈 Engineering Priority & Execution Matrix
 
 ```mermaid

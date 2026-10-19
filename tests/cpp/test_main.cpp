@@ -7144,6 +7144,196 @@ int main() {
         std::cout << "[PASS] 83. Diffusion Models, Flow Matching & Generative Tensor Operations (Track M, Phases 266–270)" << std::endl;
     }
 
+    // =========================================================================
+    // SECTION 84: Advanced Low-Bit Quantization & Weight-Only Kernels (Track N, Phases 271–275)
+    // =========================================================================
+    {
+        std::cout << "\n--- Running Section 84: Advanced Low-Bit Quantization & Weight-Only Kernels (Track N) ---" << std::endl;
+        using namespace openkl;
+        using namespace openkl::quant;
+
+        // Phase 271: AWQ (Activation-Aware Weight Quantization)
+        {
+            int64_t B = 8, M = 16, K = 32;
+            auto X = NDArray::create({B, K}, DataType::Float32);
+            auto W = NDArray::create({M, K}, DataType::Float32);
+            float* px = static_cast<float*>(X->raw_data());
+            float* pw = static_cast<float*>(W->raw_data());
+            for (int64_t i = 0; i < X->size(); ++i) px[i] = 0.1f * ((i % 13) - 6);
+            for (int64_t i = 0; i < W->size(); ++i) pw[i] = 0.05f * ((i % 17) - 8);
+
+            auto s_X = awq_profile_activations(*X, 0.01f);
+            ASSERT_TRUE(s_X->shape() == std::vector<int64_t>({K}), "awq_profile_activations shape must be [K]");
+
+            auto scales = awq_compute_scale_factors(*W, *s_X, 0.5f, 16);
+            ASSERT_TRUE(scales->shape() == std::vector<int64_t>({K}), "awq_compute_scale_factors shape must be [K]");
+
+            auto awq_res = awq_quantize_layer(*W, *X, 4, 16, 0.5f);
+            ASSERT_TRUE(awq_res.qweight->shape() == std::vector<int64_t>({M, K / 2}), "AWQ INT4 packed shape [M, K/2]");
+            ASSERT_TRUE(awq_res.scales->shape() == std::vector<int64_t>({M, K / 16}), "AWQ scales shape [M, num_groups]");
+            ASSERT_TRUE(awq_res.bits == 4, "AWQ bits == 4");
+            ASSERT_TRUE(awq_res.group_size == 16, "AWQ group_size == 16");
+            std::cout << "  -> Phase 271: Activation-Aware Weight Quantization (AWQ) & Saliency Scaling: PASS" << std::endl;
+        }
+
+        // Phase 272: GPTQ (Second-Order Hessian Weight Updates)
+        {
+            int64_t B = 32, M = 16, K = 32;
+            auto X = NDArray::create({B, K}, DataType::Float32);
+            auto W = NDArray::create({M, K}, DataType::Float32);
+            float* px = static_cast<float*>(X->raw_data());
+            float* pw = static_cast<float*>(W->raw_data());
+            for (int64_t i = 0; i < X->size(); ++i) px[i] = 0.2f * ((i % 7) - 3);
+            for (int64_t i = 0; i < W->size(); ++i) pw[i] = 0.1f * ((i % 11) - 5);
+
+            auto H = gptq_compute_hessian(*X);
+            ASSERT_TRUE(H->shape() == std::vector<int64_t>({K, K}), "Hessian shape must be [K, K]");
+
+            auto H_inv = gptq_invert_hessian(*H, 0.01f);
+            ASSERT_TRUE(H_inv->shape() == std::vector<int64_t>({K, K}), "H_inv shape must be [K, K]");
+
+            auto gptq_res = gptq_quantize_layer(*W, *X, 4, 16, 0.01f);
+            ASSERT_TRUE(gptq_res.qweight->shape() == std::vector<int64_t>({M, K / 2}), "GPTQ INT4 packed shape [M, K/2]");
+            ASSERT_TRUE(gptq_res.scales->shape() == std::vector<int64_t>({M, K / 16}), "GPTQ scales shape [M, num_groups]");
+            ASSERT_TRUE(gptq_res.bits == 4, "GPTQ bits == 4");
+            std::cout << "  -> Phase 272: Generalized Post-Training Quantization (GPTQ) & OBS Updates: PASS" << std::endl;
+        }
+
+        // Phase 273: SmoothQuant (Outlier Migration & W8A8 GEMM)
+        {
+            int64_t B = 4, M = 8, K = 16;
+            auto X = NDArray::create({B, K}, DataType::Float32);
+            auto W = NDArray::create({M, K}, DataType::Float32);
+            float* px = static_cast<float*>(X->raw_data());
+            float* pw = static_cast<float*>(W->raw_data());
+            for (int64_t i = 0; i < X->size(); ++i) px[i] = 1.0f + 0.1f * (i % 5);
+            for (int64_t i = 0; i < W->size(); ++i) pw[i] = 0.5f + 0.05f * (i % 7);
+
+            auto act_max = NDArray::create({K}, DataType::Float32);
+            auto w_max = NDArray::create({K}, DataType::Float32);
+            float* pam = static_cast<float*>(act_max->raw_data());
+            float* pwm = static_cast<float*>(w_max->raw_data());
+            for (int64_t k = 0; k < K; ++k) { pam[k] = 2.0f; pwm[k] = 1.0f; }
+
+            auto sm_scales = smoothquant_compute_scales(*act_max, *w_max, 0.5f);
+            ASSERT_TRUE(sm_scales->shape() == std::vector<int64_t>({K}), "smoothquant scales shape must be [K]");
+
+            auto [X_sm, W_sm] = smoothquant_transform(*X, *W, *sm_scales);
+            ASSERT_TRUE(X_sm->shape() == X->shape(), "X_sm shape matches X");
+            ASSERT_TRUE(W_sm->shape() == W->shape(), "W_sm shape matches W");
+
+            auto [X_int8, x_scale] = quantize_int8_per_tensor(*X);
+            auto [W_int8, w_scales] = quantize_int8_per_channel(*W);
+            ASSERT_TRUE(X_int8->dtype() == DataType::Int8, "X_int8 dtype Int8");
+            ASSERT_TRUE(W_int8->dtype() == DataType::Int8, "W_int8 dtype Int8");
+
+            auto Y_w8a8 = w8a8_gemm(*X_int8, *W_int8, x_scale, *w_scales);
+            ASSERT_TRUE(Y_w8a8->shape() == std::vector<int64_t>({B, M}), "W8A8 GEMM shape [B, M]");
+            std::cout << "  -> Phase 273: SmoothQuant Outlier Migration & W8A8 GEMM: PASS" << std::endl;
+        }
+
+        // Phase 274: Bit Packing & Fused Low-Bit GEMV Micro-Kernels
+        {
+            int64_t M = 4, K = 16;
+            // Test INT4 pack/unpack
+            auto int4_src = NDArray::create({M, K}, DataType::Int8);
+            int8_t* p4 = static_cast<int8_t*>(int4_src->raw_data());
+            for (int64_t i = 0; i < int4_src->size(); ++i) p4[i] = static_cast<int8_t>(i % 16);
+
+            auto packed4 = pack_int4(*int4_src);
+            ASSERT_TRUE(packed4->shape() == std::vector<int64_t>({M, K / 2}), "pack_int4 shape [M, K/2]");
+            auto unpacked4 = unpack_int4(*packed4, K);
+            const int8_t* up4 = static_cast<const int8_t*>(unpacked4->raw_data());
+            for (int64_t i = 0; i < int4_src->size(); ++i) {
+                ASSERT_TRUE(up4[i] == p4[i], "pack_int4 / unpack_int4 roundtrip exactness");
+            }
+
+            // Test INT2 pack/unpack
+            auto int2_src = NDArray::create({M, K}, DataType::Int8);
+            int8_t* p2 = static_cast<int8_t*>(int2_src->raw_data());
+            for (int64_t i = 0; i < int2_src->size(); ++i) p2[i] = static_cast<int8_t>(i % 4);
+
+            auto packed2 = pack_int2(*int2_src);
+            ASSERT_TRUE(packed2->shape() == std::vector<int64_t>({M, K / 4}), "pack_int2 shape [M, K/4]");
+            auto unpacked2 = unpack_int2(*packed2, K);
+            const int8_t* up2 = static_cast<const int8_t*>(unpacked2->raw_data());
+            for (int64_t i = 0; i < int2_src->size(); ++i) {
+                ASSERT_TRUE(up2[i] == p2[i], "pack_int2 / unpack_int2 roundtrip exactness");
+            }
+
+            // Test INT3 pack/unpack
+            auto int3_src = NDArray::create({M, K}, DataType::Int8);
+            int8_t* p3 = static_cast<int8_t*>(int3_src->raw_data());
+            for (int64_t i = 0; i < int3_src->size(); ++i) p3[i] = static_cast<int8_t>(i % 8);
+
+            auto packed3 = pack_int3(*int3_src);
+            auto unpacked3 = unpack_int3(*packed3, K);
+            const int8_t* up3 = static_cast<const int8_t*>(unpacked3->raw_data());
+            for (int64_t i = 0; i < int3_src->size(); ++i) {
+                ASSERT_TRUE(up3[i] == p3[i], "pack_int3 / unpack_int3 roundtrip exactness");
+            }
+
+            // Test GEMV micro-kernels (INT4, INT3, INT2)
+            auto x_vec = NDArray::create({K}, DataType::Float32);
+            float* pxv = static_cast<float*>(x_vec->raw_data());
+            for (int64_t k = 0; k < K; ++k) pxv[k] = 1.0f;
+
+            auto scales = NDArray::create({M, 1}, DataType::Float32);
+            auto zeros = NDArray::create({M, 1}, DataType::Float32);
+            float* ps = static_cast<float*>(scales->raw_data());
+            float* pz = static_cast<float*>(zeros->raw_data());
+            for (int64_t m = 0; m < M; ++m) { ps[m] = 0.5f; pz[m] = 0.0f; }
+
+            auto y4 = gemv_int4(*x_vec, *packed4, *scales, zeros.get(), 16);
+            ASSERT_TRUE(y4->shape() == std::vector<int64_t>({M}), "gemv_int4 shape [M]");
+
+            auto y3 = gemv_int3(*x_vec, *packed3, *scales, zeros.get(), 16);
+            ASSERT_TRUE(y3->shape() == std::vector<int64_t>({M}), "gemv_int3 shape [M]");
+
+            auto y2 = gemv_int2(*x_vec, *packed2, *scales, zeros.get(), 16);
+            ASSERT_TRUE(y2->shape() == std::vector<int64_t>({M}), "gemv_int2 shape [M]");
+
+            std::cout << "  -> Phase 274: Multi-Bit Packing (INT4, INT3, INT2) & Fused GEMV Micro-Kernels: PASS" << std::endl;
+        }
+
+        // Phase 275: Quantized Serving Engine & Model Archive
+        {
+            QuantizedLinearWeights q_layer;
+            q_layer.in_features = 16;
+            q_layer.out_features = 8;
+            q_layer.bits = 4;
+            q_layer.group_size = 16;
+            q_layer.method = QuantMethod::AWQ;
+
+            auto int4_w = NDArray::create({8, 16}, DataType::Int8);
+            q_layer.qweight = pack_int4(*int4_w);
+            q_layer.scales = NDArray::create({8, 1}, DataType::Float32);
+            float* ps = static_cast<float*>(q_layer.scales->raw_data());
+            for (int i = 0; i < 8; ++i) ps[i] = 1.0f;
+
+            QuantizedModelArchive archive;
+            archive.add_layer("model.layers.0.self_attn.q_proj", q_layer);
+            ASSERT_TRUE(archive.has_layer("model.layers.0.self_attn.q_proj"), "Archive has q_proj layer");
+            ASSERT_TRUE(archive.num_layers() == 1, "Archive num_layers == 1");
+
+            auto x_1d = NDArray::create({16}, DataType::Float32);
+            auto y_1d = quantized_linear_forward(*x_1d, q_layer);
+            ASSERT_TRUE(y_1d->shape() == std::vector<int64_t>({8}), "quantized_linear_forward 1D shape [8]");
+
+            auto x_2d = NDArray::create({2, 16}, DataType::Float32);
+            auto y_2d = quantized_linear_forward(*x_2d, q_layer);
+            ASSERT_TRUE(y_2d->shape() == std::vector<int64_t>({2, 8}), "quantized_linear_forward 2D shape [2, 8]");
+
+            auto x_3d = NDArray::create({2, 4, 16}, DataType::Float32);
+            auto y_3d = quantized_linear_forward(*x_3d, q_layer);
+            ASSERT_TRUE(y_3d->shape() == std::vector<int64_t>({2, 4, 8}), "quantized_linear_forward 3D shape [2, 4, 8]");
+
+            std::cout << "  -> Phase 275: Quantized Model Archive & Mixed-Precision Forward Serving: PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 84. Advanced Low-Bit Quantization & Weight-Only Kernels (Track N, Phases 271–275)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

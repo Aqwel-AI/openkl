@@ -154,6 +154,11 @@ set(OPENKL_CORE_SOURCES
     src/core/diffusion_attention.cpp
     src/core/diffusion_patchify.cpp
     src/core/diffusion_pipeline.cpp
+    src/core/quant_awq.cpp
+    src/core/quant_gptq.cpp
+    src/core/quant_smoothquant.cpp
+    src/core/quant_gemv.cpp
+    src/core/quant_loader.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

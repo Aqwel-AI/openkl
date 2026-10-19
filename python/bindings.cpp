@@ -3892,6 +3892,121 @@ PYBIND11_MODULE(_openkl, m) {
              py::arg("x_init"), py::arg("sched"), py::arg("eps_fn"),
              py::arg("guidance_scale") = 1.0f, py::arg("cond") = nullptr,
              py::arg("uncond") = nullptr, py::arg("callback") = nullptr);
+
+    // =========================================================================
+    // Track N (Phases 271–275): Advanced Low-Bit Quantization & Weight-Only Kernels
+    // =========================================================================
+    py::enum_<quant::QuantMethod>(m, "QuantMethod")
+        .value("AWQ", quant::QuantMethod::AWQ)
+        .value("GPTQ", quant::QuantMethod::GPTQ)
+        .value("SmoothQuant", quant::QuantMethod::SmoothQuant)
+        .value("GGUF", quant::QuantMethod::GGUF)
+        .export_values();
+
+    py::class_<quant::AWQQuantResult>(m, "AWQQuantResult")
+        .def(py::init<>())
+        .def_readwrite("qweight", &quant::AWQQuantResult::qweight)
+        .def_readwrite("scales", &quant::AWQQuantResult::scales)
+        .def_readwrite("zeros", &quant::AWQQuantResult::zeros)
+        .def_readwrite("channel_scales", &quant::AWQQuantResult::channel_scales)
+        .def_readwrite("bits", &quant::AWQQuantResult::bits)
+        .def_readwrite("group_size", &quant::AWQQuantResult::group_size)
+        .def_readwrite("in_features", &quant::AWQQuantResult::in_features)
+        .def_readwrite("out_features", &quant::AWQQuantResult::out_features);
+
+    py::class_<quant::GPTQQuantResult>(m, "GPTQQuantResult")
+        .def(py::init<>())
+        .def_readwrite("qweight", &quant::GPTQQuantResult::qweight)
+        .def_readwrite("scales", &quant::GPTQQuantResult::scales)
+        .def_readwrite("zeros", &quant::GPTQQuantResult::zeros)
+        .def_readwrite("bits", &quant::GPTQQuantResult::bits)
+        .def_readwrite("group_size", &quant::GPTQQuantResult::group_size)
+        .def_readwrite("in_features", &quant::GPTQQuantResult::in_features)
+        .def_readwrite("out_features", &quant::GPTQQuantResult::out_features);
+
+    py::class_<quant::SmoothQuantResult>(m, "SmoothQuantResult")
+        .def(py::init<>())
+        .def_readwrite("smoothed_W", &quant::SmoothQuantResult::smoothed_W)
+        .def_readwrite("smoothing_scales", &quant::SmoothQuantResult::smoothing_scales)
+        .def_readwrite("W_int8", &quant::SmoothQuantResult::W_int8)
+        .def_readwrite("W_scales", &quant::SmoothQuantResult::W_scales);
+
+    py::class_<quant::QuantizedLinearWeights>(m, "QuantizedLinearWeights")
+        .def(py::init<>())
+        .def_readwrite("qweight", &quant::QuantizedLinearWeights::qweight)
+        .def_readwrite("scales", &quant::QuantizedLinearWeights::scales)
+        .def_readwrite("zeros", &quant::QuantizedLinearWeights::zeros)
+        .def_readwrite("bias", &quant::QuantizedLinearWeights::bias)
+        .def_readwrite("in_features", &quant::QuantizedLinearWeights::in_features)
+        .def_readwrite("out_features", &quant::QuantizedLinearWeights::out_features)
+        .def_readwrite("bits", &quant::QuantizedLinearWeights::bits)
+        .def_readwrite("group_size", &quant::QuantizedLinearWeights::group_size)
+        .def_readwrite("method", &quant::QuantizedLinearWeights::method);
+
+    py::class_<quant::QuantizedModelArchive>(m, "QuantizedModelArchive")
+        .def(py::init<>())
+        .def("add_layer", &quant::QuantizedModelArchive::add_layer, py::arg("name"), py::arg("layer"))
+        .def("get_layer", &quant::QuantizedModelArchive::get_layer, py::arg("name"))
+        .def("has_layer", &quant::QuantizedModelArchive::has_layer, py::arg("name"))
+        .def("layer_names", &quant::QuantizedModelArchive::layer_names)
+        .def("num_layers", &quant::QuantizedModelArchive::num_layers);
+
+    // Phase 271: AWQ
+    m.def("awq_profile_activations", &quant::awq_profile_activations,
+          py::arg("X"), py::arg("top_k_ratio") = 0.01f);
+    m.def("awq_compute_scale_factors", &quant::awq_compute_scale_factors,
+          py::arg("W"), py::arg("s_X"), py::arg("alpha") = 0.5f, py::arg("group_size") = 128);
+    m.def("awq_quantize", &quant::awq_quantize,
+          py::arg("W"), py::arg("channel_scales"), py::arg("bits") = 4, py::arg("group_size") = 128);
+    m.def("awq_quantize_layer", &quant::awq_quantize_layer,
+          py::arg("W"), py::arg("X_calib"), py::arg("bits") = 4, py::arg("group_size") = 128, py::arg("alpha") = 0.5f);
+
+    // Phase 272: GPTQ
+    m.def("gptq_compute_hessian", &quant::gptq_compute_hessian,
+          py::arg("X"));
+    m.def("gptq_invert_hessian", &quant::gptq_invert_hessian,
+          py::arg("H"), py::arg("damping") = 0.01f);
+    m.def("gptq_quantize", &quant::gptq_quantize,
+          py::arg("W"), py::arg("H"), py::arg("bits") = 4, py::arg("group_size") = 128, py::arg("damping") = 0.01f);
+    m.def("gptq_quantize_layer", &quant::gptq_quantize_layer,
+          py::arg("W"), py::arg("X_calib"), py::arg("bits") = 4, py::arg("group_size") = 128, py::arg("damping") = 0.01f);
+
+    // Phase 273: SmoothQuant
+    m.def("smoothquant_compute_scales", &quant::smoothquant_compute_scales,
+          py::arg("act_max"), py::arg("weight_max"), py::arg("alpha") = 0.5f);
+    m.def("smoothquant_transform", &quant::smoothquant_transform,
+          py::arg("X"), py::arg("W"), py::arg("scales"));
+    m.def("quantize_int8_per_tensor", &quant::quantize_int8_per_tensor,
+          py::arg("X"));
+    m.def("quantize_int8_per_channel", &quant::quantize_int8_per_channel,
+          py::arg("W"));
+    m.def("w8a8_gemm", &quant::w8a8_gemm,
+          py::arg("X_int8"), py::arg("W_int8"), py::arg("x_scale"), py::arg("w_scales"), py::arg("bias") = nullptr);
+
+    // Phase 274: GEMV Micro-Kernels & Packing
+    m.def("pack_int4", &quant::pack_int4, py::arg("int_tensor"));
+    m.def("unpack_int4", &quant::unpack_int4, py::arg("packed_tensor"), py::arg("original_k"));
+    m.def("pack_int2", &quant::pack_int2, py::arg("int_tensor"));
+    m.def("unpack_int2", &quant::unpack_int2, py::arg("packed_tensor"), py::arg("original_k"));
+    m.def("pack_int3", &quant::pack_int3, py::arg("int_tensor"));
+    m.def("unpack_int3", &quant::unpack_int3, py::arg("packed_tensor"), py::arg("original_k"));
+
+    m.def("gemv_int4", &quant::gemv_int4,
+          py::arg("x"), py::arg("packed_w"), py::arg("scales"), py::arg("zeros") = nullptr,
+          py::arg("group_size") = 128, py::arg("bias") = nullptr);
+    m.def("gemv_int3", &quant::gemv_int3,
+          py::arg("x"), py::arg("packed_w"), py::arg("scales"), py::arg("zeros") = nullptr,
+          py::arg("group_size") = 128, py::arg("bias") = nullptr);
+    m.def("gemv_int2", &quant::gemv_int2,
+          py::arg("x"), py::arg("packed_w"), py::arg("scales"), py::arg("zeros") = nullptr,
+          py::arg("group_size") = 128, py::arg("bias") = nullptr);
+    m.def("gemv_lowbit", &quant::gemv_lowbit,
+          py::arg("x"), py::arg("packed_w"), py::arg("scales"), py::arg("zeros") = nullptr,
+          py::arg("bits") = 4, py::arg("group_size") = 128, py::arg("bias") = nullptr);
+
+    // Phase 275: Serving & Loader
+    m.def("quantized_linear_forward", &quant::quantized_linear_forward,
+          py::arg("x"), py::arg("weights"));
 }
 
 

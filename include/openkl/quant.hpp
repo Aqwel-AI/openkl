@@ -57,3 +57,10 @@ inline Int8QuantParams compute_int8_asymmetric_params(const float* data, size_t 
 
 } // namespace quant
 } // namespace openkl
+
+#include "openkl/quant/awq.hpp"
+#include "openkl/quant/gptq.hpp"
+#include "openkl/quant/smoothquant.hpp"
+#include "openkl/quant/gemv.hpp"
+#include "openkl/quant/loader.hpp"
+

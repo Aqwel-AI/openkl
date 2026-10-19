@@ -756,6 +756,87 @@ class DiTBlock(Module):
         return out
 
 
+class QuantizedLinear(Module):
+    """
+    Phase 275: Quantized Linear Layer with AWQ / GPTQ low-bit weight representation (INT4, INT3, INT2).
+    """
+    def __init__(
+        self,
+        in_features: int,
+        out_features: int,
+        bits: int = 4,
+        group_size: int = 128,
+        method: str = "awq",
+        bias: bool = False,
+    ):
+        super().__init__()
+        self.in_features = in_features
+        self.out_features = out_features
+        self.bits = bits
+        self.group_size = group_size
+        self.method = method
+        self.weights = None
+        self._has_bias = bias
+
+    @classmethod
+    def from_float(
+        cls,
+        linear_module: "Linear",
+        method: str = "awq",
+        calib_data: Optional[NDArray] = None,
+        bits: int = 4,
+        group_size: int = 128,
+        **kwargs,
+    ) -> "QuantizedLinear":
+        """
+        Quantize a float32 Linear layer into a QuantizedLinear layer using AWQ or GPTQ.
+        """
+        from .quant.awq import awq_quantize_layer
+        from .quant.gptq import gptq_quantize_layer
+        from .quant.loader import QuantizedLinearWeights
+
+        W = linear_module.weight
+        q_layer = cls(
+            in_features=linear_module.in_features,
+            out_features=linear_module.out_features,
+            bits=bits,
+            group_size=group_size,
+            method=method,
+            bias=(linear_module.bias is not None),
+        )
+
+        if calib_data is None:
+            from .numpy.random import randn
+            calib_data = randn(16, linear_module.in_features, dtype="float32")
+
+        if method.lower() == "awq":
+            res = awq_quantize_layer(W, calib_data, bits=bits, group_size=group_size, **kwargs)
+        elif method.lower() == "gptq":
+            res = gptq_quantize_layer(W, calib_data, bits=bits, group_size=group_size, **kwargs)
+        else:
+            raise ValueError(f"Unsupported quantization method: {method} (expected 'awq' or 'gptq')")
+
+        qw = QuantizedLinearWeights(
+            qweight=res.qweight,
+            scales=res.scales,
+            zeros=res.zeros,
+            bias=linear_module.bias,
+            in_features=linear_module.in_features,
+            out_features=linear_module.out_features,
+            bits=bits,
+            group_size=group_size,
+            method=method,
+        )
+        q_layer.weights = qw
+        return q_layer
+
+    def forward(self, x: NDArray) -> NDArray:
+        if self.weights is None:
+            raise RuntimeError("QuantizedLinear has no quantized weights initialized.")
+        from .quant.loader import quantized_linear_forward
+        return quantized_linear_forward(x, self.weights)
+
+
 def __getattr__(name: str) -> Any:
     if name == "MambaBlock":
         from .mamba.block import MambaBlock

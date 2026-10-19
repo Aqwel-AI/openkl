@@ -82,6 +82,11 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-268** | **268** | **Spatial Cross-Attention & adaLN-Zero Modulation** | `include/openkl/diffusion/attention.hpp`, `src/core/diffusion_attention.cpp` | Very High | 🔴 High | CPU SIMD, Metal, CUDA | ✅ Done |
 | **TSK-269** | **269** | **Tensor Patchification & De-Patchification (2D/3D)** | `include/openkl/diffusion/patchify.hpp`, `src/core/diffusion_patchify.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
 | **TSK-270** | **270** | **High-Level `DiffusionPipeline` & Generative Samplers** | `include/openkl/diffusion/pipeline.hpp`, `src/core/diffusion_pipeline.cpp`, `python/openkl/diffusion/` | Very High | 🔴 High | Full Pipeline Generative Engine | ✅ Done |
+| **TSK-271** | **271** | **Activation-Aware Weight Quantization (AWQ)** | `include/openkl/quant/awq.hpp`, `src/core/quant_awq.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-272** | **272** | **Generalized Post-Training Quantization (GPTQ)** | `include/openkl/quant/gptq.hpp`, `src/core/quant_gptq.cpp` | Very High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-273** | **273** | **SmoothQuant W8A8 Outlier Migration & INT8 GEMM** | `include/openkl/quant/smoothquant.hpp`, `src/core/quant_smoothquant.cpp` | High | 🔴 High | CPU SIMD, Apple Silicon | ✅ Done |
+| **TSK-274** | **274** | **Fused Low-Bit GEMV Micro-Kernels (INT4/INT3/INT2)** | `include/openkl/quant/gemv.hpp`, `src/core/quant_gemv.cpp` | Very High | 🔴 High | Multi-Threaded SIMD | ✅ Done |
+| **TSK-275** | **275** | **Quantized Model Archive & Mixed-Precision Serving** | `include/openkl/quant/loader.hpp`, `src/core/quant_loader.cpp`, `python/openkl/quant/` | High | 🔴 High | Inference Serving Engine | ✅ Done |
 
 See **[docs/FUTURE_CUSTOM_NUMPY_TASKS.md](docs/FUTURE_CUSTOM_NUMPY_TASKS.md)** for detailed phase specifications, mathematical formulations, and engineering architecture.
 

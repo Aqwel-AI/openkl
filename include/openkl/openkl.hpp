@@ -60,6 +60,7 @@
 #include "openkl/multimodal.hpp"
 #include "openkl/mamba.hpp"
 #include "openkl/diffusion.hpp"
+#include "openkl/quant.hpp"
 
 // Distributed
 #include "openkl/distributed/consensus.hpp"

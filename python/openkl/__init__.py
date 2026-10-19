@@ -1256,3 +1256,6 @@ __all__.append("mamba")
 
 from . import diffusion
 __all__.append("diffusion")
+
+from . import quant
+__all__.append("quant")
