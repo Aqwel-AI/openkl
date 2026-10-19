@@ -23,6 +23,9 @@ from ..numpy import (
     reset_device_thresholds,
     profile,
     autotune,
+    Stream,
+    Event,
+    stream,
 )
 
 # Array Creation Routines

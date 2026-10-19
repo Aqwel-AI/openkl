@@ -324,7 +324,7 @@ See full specification: **[docs/HETEROGENEOUS_DEVICE_ORCHESTRATION_PHASES.md](do
     - Automated Roofline model analysis calculating operational intensity and machine balance ($I_{\text{knee}}$).
     - Function decorator `@okl.autotune` and profiling context `okl.profile()` emitting hardware advisories.
 
-* **Phase 295: Non-Blocking Asynchronous Command Queues & Stream Pipelining**
+* **Phase 295: Non-Blocking Asynchronous Command Queues & Stream Pipelining** `[COMPLETED]`
   - **Deliverables**:
     - Hardware stream abstraction (`okl.Stream`) wrapping Metal command queues and CUDA streams.
     - Non-blocking asynchronous submission with event barriers (`okl.Event`).

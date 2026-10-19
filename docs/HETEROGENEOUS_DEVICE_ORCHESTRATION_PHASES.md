@@ -40,7 +40,7 @@ flowchart TD
 | **TSK-292** | **292** | **Zero-Copy Heterogeneous Co-Execution & Fusion** | `include/openkl/device/coexec.hpp`, `src/core/device_coexec.cpp` | Apple Silicon UMA, CUDA UVA | ✅ Completed |
 | **TSK-293** | **293** | **Thread-Isolated & Asyncio-Safe Device Context** | `python/openkl/device_context.py`, `src/core/device_context.cpp` | Multi-Thread / Asyncio | ✅ Completed |
 | **TSK-294** | **294** | **Hardware Telemetry & Auto-Placement Micro-Profiler** | `include/openkl/device/profiler.hpp`, `python/openkl/profiler/` | CPU / GPU Hardware Timers | ✅ Completed |
-| **TSK-295** | **295** | **Non-Blocking Asynchronous Streams & Pipelining** | `include/openkl/device/stream.hpp`, `src/core/device_stream.cpp` | Metal Queue, CUDA Streams | 🔴 Critical |
+| **TSK-295** | **295** | **Non-Blocking Asynchronous Streams & Pipelining** | `include/openkl/device/stream.hpp`, `src/core/device_stream.cpp` | Metal Queue, CUDA Streams | ✅ Completed |
 
 ---
 

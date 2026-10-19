@@ -1142,6 +1142,9 @@ from .pyplot import figure, subplots
 from . import profiler
 from .profiler import profile, autotune
 
+from . import stream
+from .stream import Stream, Event, stream as stream_ctx, current_stream, default_stream
+
 # Unified Ecosystem Aliases
 knp = numpy
 np = numpy
@@ -1166,6 +1169,11 @@ __all__.extend([
     "profile",
     "autotune",
     "profiler",
+    "Stream",
+    "Event",
+    "stream",
+    "current_stream",
+    "default_stream",
     "numpy",
     "knp",
     "np",

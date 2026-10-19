@@ -33,6 +33,7 @@
 #include "openkl/device/coexec.hpp"
 #include "openkl/device/context.hpp"
 #include "openkl/device/profiler.hpp"
+#include "openkl/device/stream.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -2560,6 +2561,86 @@ PYBIND11_MODULE(_openkl, m) {
             list.append(d);
         }
         return list;
+    });
+
+    // Phase 295: Non-Blocking Asynchronous Command Queues & Stream Pipelining
+    py::class_<Stream, std::shared_ptr<Stream>>(m, "Stream")
+        .def(py::init([parse_ndarray_device](const std::string& dev_str) {
+            return Stream::create(parse_ndarray_device(dev_str));
+        }), py::arg("device") = "cpu")
+        .def_property_readonly("device", [](const Stream& s) {
+            return device_type_name(s.device());
+        })
+        .def_property_readonly("stream_id", &Stream::stream_id)
+        .def("launch", [](Stream& s, py::object func) {
+            struct PyTask {
+                py::object fn;
+                ~PyTask() {
+                    py::gil_scoped_acquire g;
+                    fn = py::object();
+                }
+            };
+            auto holder = std::make_shared<PyTask>();
+            holder->fn = func;
+            s.launch([holder]() {
+                py::gil_scoped_acquire acquire;
+                try {
+                    holder->fn();
+                } catch (py::error_already_set& e) {
+                    // python error handled
+                }
+            });
+        }, py::arg("task"))
+        .def("synchronize", [](Stream& s) {
+            py::gil_scoped_release release;
+            s.synchronize();
+        })
+        .def("query", &Stream::query)
+        .def("record_event", &Stream::record_event, py::arg("event"))
+        .def("wait_event", &Stream::wait_event, py::arg("event"))
+        .def("__enter__", [](std::shared_ptr<Stream> s) {
+            StreamContext::push_stream(s);
+            return s;
+        })
+        .def("__exit__", [](std::shared_ptr<Stream> /*s*/, py::args) {
+            StreamContext::pop_stream();
+        })
+        .def("__repr__", [](const Stream& s) {
+            return "<openkl.Stream id=" + std::to_string(s.stream_id()) + " device=" + device_type_name(s.device()) + ">";
+        });
+
+    py::class_<Event, std::shared_ptr<Event>>(m, "Event")
+        .def(py::init([parse_ndarray_device](const std::string& dev_str) {
+            return Event::create(parse_ndarray_device(dev_str));
+        }), py::arg("device") = "cpu")
+        .def_property_readonly("device", [](const Event& e) {
+            return device_type_name(e.device());
+        })
+        .def_property_readonly("event_id", &Event::event_id)
+        .def("record", [](std::shared_ptr<Event> e, std::shared_ptr<Stream> s) {
+            if (s) {
+                s->record_event(e);
+            } else {
+                e->record(nullptr);
+            }
+        }, py::arg("stream") = nullptr)
+        .def("synchronize", [](std::shared_ptr<Event> e) {
+            py::gil_scoped_release release;
+            e->synchronize();
+        })
+        .def("query", [](std::shared_ptr<Event> e) {
+            return e->query();
+        })
+        .def("elapsed_time", [](std::shared_ptr<Event> e, std::shared_ptr<Event> end) {
+            return e->elapsed_time(*end);
+        }, py::arg("end"))
+        .def("__repr__", [](const Event& e) {
+            return "<openkl.Event id=" + std::to_string(e.event_id()) + " device=" + device_type_name(e.device()) + ">";
+        });
+
+    m.def("current_stream", &StreamContext::current_stream);
+    m.def("default_stream", []() {
+        return Stream::get_current_stream();
     });
 
     m.def("ndarray_from_column", [](const Column& col) {

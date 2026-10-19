@@ -42,6 +42,12 @@ from ..profiler import (
     autotune,
 )
 
+from ..stream import (
+    Stream,
+    Event,
+    stream,
+)
+
 def get_device_thresholds() -> dict:
     """Get the current adaptive workload thresholds for 'auto' dispatch."""
     from .. import _openkl
