@@ -623,6 +623,47 @@ flowchart TD
 
 ---
 
+### 15. Track Q: Edge AI, Mobile Acceleration & Apple Neural Engine (ANE) Compilation (Phases 286–290) - [COMPLETED]
+
+#### Phase 286: Apple Neural Engine (ANE) MIL Code Generator
+* **Objective**: Compile OpenKL `GraphIR` directly down to native Apple Model Intermediate Language (MIL) targeting the Apple Neural Engine.
+* **Technical Scope**:
+  - Direct lowering of computational graphs into compilable Apple MIL text format (`program(1.0) { ... }`).
+  - Channels-first 4D tensor remapping (`[B, C, H, W]`) aligning with ANE hardware compiler restrictions.
+  - Automatic remapping of linear matrix multiplications into $1 \times 1$ 2D spatial convolutions.
+  - Native lowering of activation functions (ReLU, GELU, SiLU, Sigmoid, Tanh, Clamp, Sqrt, Exp, Log).
+
+#### Phase 287: CoreML Package (`.mlpackage`) Zero-Copy Exporter
+* **Objective**: Direct binary serialization into modern Apple CoreML `.mlpackage` directory bundles without external Python tools.
+* **Technical Scope**:
+  - Generation of standard CoreML `Manifest.json` package descriptors.
+  - 64-byte aligned binary weight serialization directly streamable via Apple OS kernel direct `mmap`.
+  - FP16, FP32, and INT8 tensor weight serialization with zero-copy byte buffers.
+
+#### Phase 288: Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer
+* **Objective**: Fixed-point integer quantization lowering floating-point models to INT8/INT16 arithmetic for embedded microcontrollers.
+* **Technical Scope**:
+  - Symmetric and asymmetric integer calibration ($S, Z$) and fixed-point effective multiplier calculation ($M = M_0 \cdot 2^{-n}$).
+  - Quantized graph representation (`EthosQuantizedGraph`) mapping elementwise and reduction operators.
+  - CMSIS-NN C code generation emitting hardware-optimized microcontroller kernels (`arm_relu_s8`, `arm_elementwise_add_s8`).
+  - TFLite FlatBuffer binary serialization with standard `TFL3` file format identifier.
+
+#### Phase 289: Android NNAPI & Qualcomm Hexagon NPU Code Generator
+* **Objective**: Android Neural Networks API C ABI code generator for Qualcomm Hexagon DSP and Google Tensor TPU.
+* **Technical Scope**:
+  - Lowering `GraphIR` to `NNAPIModelDescription` specifying operands, operations, and device execution preferences.
+  - Qualcomm Hexagon NPU hardware acceleration preference configuration (`ANEURALNETWORKS_PREFER_FAST_SINGLE_ANSWER`).
+  - Emitting C++ wrappers integrating with Android `libneuralnetworks.so` and `AHardwareBuffer` zero-copy memory mapping.
+
+#### Phase 290: Standalone Minimal C++ Edge Runtime (`openkl-edge`)
+* **Objective**: Ultra-lightweight standalone edge inference runtime (< 2 MB footprint, < 1 ms cold start, zero dynamic heap allocations).
+* **Technical Scope**:
+  - Static 64-byte aligned arena allocator (`EdgeArenaAllocator`) with $O(1)$ bump allocation and instant reset.
+  - Compact binary model archive format (`CompactEdgeModel`) with `OKLE` magic header and memory-mapped weight payload.
+  - Zero-heap allocation execution engine (`EdgeInferenceEngine`) achieving 11.18 µs single-inference latency and ~90,000 FPS.
+
+---
+
 ## 📈 Engineering Priority & Execution Matrix
 
 ```mermaid

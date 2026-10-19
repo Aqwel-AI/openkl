@@ -97,6 +97,11 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-283** | **283** | **Adaptive Query Execution (AQE) & Skew Re-Planning** | `include/openkl/optimizer/aqe.hpp`, `src/core/opt_aqe.cpp` | High | 🔴 High | Runtime Adaptation | ✅ Done |
 | **TSK-284** | **284** | **Self-Tuning Bit-Sliced Indices & Materialized Views** | `include/openkl/optimizer/self_tuning.hpp`, `src/core/opt_self_tuning.cpp` | High | 🔴 High | Bit-Sliced / Aggregation | ✅ Done |
 | **TSK-285** | **285** | **Multi-Query Subexpression Merging & Shared Memory Scan** | `include/openkl/optimizer/multi_query.hpp`, `src/core/opt_multi_query.cpp`, `python/openkl/optimizer/` | Very High | 🔴 High | Multi-Query Optimizer | ✅ Done |
+| **TSK-286** | **286** | **Apple Neural Engine (ANE) MIL Code Generator** | `include/openkl/edge/mil_gen.hpp`, `src/core/edge_mil_gen.cpp` | Very High | 🔴 High | ANE Channels-First 4D | ✅ Done |
+| **TSK-287** | **287** | **CoreML Package (`.mlpackage`) Zero-Copy Exporter** | `include/openkl/edge/coreml_export.hpp`, `src/core/edge_coreml_export.cpp` | High | 🔴 High | 64-byte Direct mmap | ✅ Done |
+| **TSK-288** | **288** | **Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer** | `include/openkl/edge/ethos_lowerer.hpp`, `src/core/edge_ethos_lowerer.cpp` | High | 🔴 High | CMSIS-NN & TFLite FlatBuffer | ✅ Done |
+| **TSK-289** | **289** | **Android NNAPI & Qualcomm Hexagon NPU Code Generator** | `include/openkl/edge/nnapi_gen.hpp`, `src/core/edge_nnapi_gen.cpp` | High | 🔴 High | Hexagon NPU / AHardwareBuffer | ✅ Done |
+| **TSK-290** | **290** | **Standalone Minimal C++ Edge Runtime (`openkl-edge`)** | `include/openkl/edge/edge_runtime.hpp`, `src/core/edge_runtime.cpp`, `python/openkl/edge/` | Very High | 🔴 High | Arena Zero-Alloc < 2MB | ✅ Done |
 
 See **[docs/FUTURE_CUSTOM_NUMPY_TASKS.md](docs/FUTURE_CUSTOM_NUMPY_TASKS.md)** for detailed phase specifications, mathematical formulations, and engineering architecture.
 

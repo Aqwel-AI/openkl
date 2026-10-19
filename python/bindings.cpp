@@ -28,6 +28,7 @@
 #include "openkl/multimodal.hpp"
 #include "openkl/mamba.hpp"
 #include "openkl/diffusion.hpp"
+#include "openkl/edge.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -4419,7 +4420,302 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("total_physical_bytes_read", &optimizer::SharedScanPipeline::total_physical_bytes_read)
         .def_property_readonly("total_logical_bytes_consumed", &optimizer::SharedScanPipeline::total_logical_bytes_consumed)
         .def_property_readonly("bandwidth_reduction_factor", &optimizer::SharedScanPipeline::bandwidth_reduction_factor);
+
+    // ========================================================================
+    // Track Q: Edge AI, Mobile Acceleration & Apple Neural Engine Compilation
+    // ========================================================================
+
+    // Phase 286: Apple Neural Engine (ANE) MIL Generator
+    py::enum_<edge::MILDataType>(m, "MILDataType")
+        .value("Float16", edge::MILDataType::Float16)
+        .value("Float32", edge::MILDataType::Float32)
+        .value("Int8", edge::MILDataType::Int8)
+        .value("Int32", edge::MILDataType::Int32)
+        .value("Bool", edge::MILDataType::Bool)
+        .export_values();
+
+    py::class_<edge::MILTensorType>(m, "MILTensorType")
+        .def(py::init<>())
+        .def_readwrite("shape", &edge::MILTensorType::shape)
+        .def_readwrite("dtype", &edge::MILTensorType::dtype)
+        .def("to_string", &edge::MILTensorType::to_string)
+        .def("__repr__", &edge::MILTensorType::to_string);
+
+    py::class_<edge::MILOp>(m, "MILOp")
+        .def(py::init<>())
+        .def_readwrite("op_type", &edge::MILOp::op_type)
+        .def_readwrite("output_name", &edge::MILOp::output_name)
+        .def_readwrite("output_type", &edge::MILOp::output_type)
+        .def_readwrite("inputs", &edge::MILOp::inputs)
+        .def_readwrite("attributes", &edge::MILOp::attributes)
+        .def("to_string", &edge::MILOp::to_string, py::arg("indent_level") = 2);
+
+    py::class_<edge::MILFunction>(m, "MILFunction")
+        .def(py::init<>())
+        .def_readwrite("name", &edge::MILFunction::name)
+        .def_readwrite("inputs", &edge::MILFunction::inputs)
+        .def_readwrite("outputs", &edge::MILFunction::outputs)
+        .def_readwrite("operations", &edge::MILFunction::operations)
+        .def("to_string", &edge::MILFunction::to_string, py::arg("indent_level") = 1);
+
+    py::class_<edge::MILProgram>(m, "MILProgram")
+        .def(py::init<const std::string&>(), py::arg("version") = "1.0")
+        .def("set_main_function", &edge::MILProgram::set_main_function)
+        .def("main_function", &edge::MILProgram::main_function)
+        .def("emit_mil_text", &edge::MILProgram::emit_mil_text);
+
+    py::class_<edge::ANECodeGenerator>(m, "ANECodeGenerator")
+        .def(py::init<bool, bool>(), py::arg("force_fp16") = true, py::arg("remap_linear_to_conv") = true)
+        .def("lower_to_mil", &edge::ANECodeGenerator::lower_to_mil, py::arg("graph"), py::arg("function_name") = "main")
+        .def_static("to_ane_4d_shape", &edge::ANECodeGenerator::to_ane_4d_shape, py::arg("shape"));
+
+    // Phase 287: CoreML Package (.mlpackage) Zero-Copy Exporter
+    py::class_<edge::CoreMLPackageConfig>(m, "CoreMLPackageConfig")
+        .def(py::init<>())
+        .def_readwrite("model_name", &edge::CoreMLPackageConfig::model_name)
+        .def_readwrite("author", &edge::CoreMLPackageConfig::author)
+        .def_readwrite("description", &edge::CoreMLPackageConfig::description)
+        .def_readwrite("version", &edge::CoreMLPackageConfig::version)
+        .def_readwrite("compute_unit", &edge::CoreMLPackageConfig::compute_unit)
+        .def_readwrite("weight_alignment", &edge::CoreMLPackageConfig::weight_alignment);
+
+    py::class_<edge::CoreMLWeightMetadata>(m, "CoreMLWeightMetadata")
+        .def_readonly("name", &edge::CoreMLWeightMetadata::name)
+        .def_readonly("shape", &edge::CoreMLWeightMetadata::shape)
+        .def_readonly("dtype", &edge::CoreMLWeightMetadata::dtype)
+        .def_readonly("offset", &edge::CoreMLWeightMetadata::offset)
+        .def_readonly("size_bytes", &edge::CoreMLWeightMetadata::size_bytes);
+
+    py::class_<edge::CoreMLExporter>(m, "CoreMLExporter")
+        .def(py::init<edge::CoreMLPackageConfig>(), py::arg("config") = edge::CoreMLPackageConfig())
+        .def("set_config", &edge::CoreMLExporter::set_config)
+        .def("config", &edge::CoreMLExporter::config)
+        .def("set_mil_program", &edge::CoreMLExporter::set_mil_program)
+        .def("set_mil_text", &edge::CoreMLExporter::set_mil_text)
+        .def_property_readonly("mil_text", &edge::CoreMLExporter::mil_text)
+        .def("add_weight", [](edge::CoreMLExporter& self, const std::string& name,
+                              const std::vector<int64_t>& shape, DataType dtype, py::buffer b) {
+            py::buffer_info info = b.request();
+            self.add_weight(name, shape, dtype, info.ptr, info.size * info.itemsize);
+        }, py::arg("name"), py::arg("shape"), py::arg("dtype"), py::arg("data"))
+        .def("generate_manifest_json", &edge::CoreMLExporter::generate_manifest_json)
+        .def("serialize_weights", [](const edge::CoreMLExporter& self) {
+            std::vector<edge::CoreMLWeightMetadata> meta;
+            auto bytes = self.serialize_weights(meta);
+            return py::make_tuple(py::bytes(reinterpret_cast<const char*>(bytes.data()), bytes.size()), meta);
+        })
+        .def("export_package", [](const edge::CoreMLExporter& self, const std::string& path) {
+            std::string err;
+            bool ok = self.export_package(path, &err);
+            if (!ok) throw std::runtime_error(err);
+            return true;
+        }, py::arg("path"))
+        .def_property_readonly("total_weight_bytes", &edge::CoreMLExporter::total_weight_bytes)
+        .def_property_readonly("num_weights", &edge::CoreMLExporter::num_weights)
+        .def_property_readonly("weight_metadata", &edge::CoreMLExporter::get_weight_metadata);
+
+    // Phase 288: Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer
+    py::class_<edge::QuantizationParams>(m, "QuantizationParams")
+        .def(py::init<>())
+        .def_readwrite("scale", &edge::QuantizationParams::scale)
+        .def_readwrite("zero_point", &edge::QuantizationParams::zero_point)
+        .def_readwrite("qmin", &edge::QuantizationParams::qmin)
+        .def_readwrite("qmax", &edge::QuantizationParams::qmax)
+        .def_readwrite("quantized_multiplier", &edge::QuantizationParams::quantized_multiplier)
+        .def_readwrite("shift", &edge::QuantizationParams::shift)
+        .def("compute_multiplier_and_shift", &edge::QuantizationParams::compute_multiplier_and_shift)
+        .def("quantize", &edge::QuantizationParams::quantize)
+        .def("dequantize", &edge::QuantizationParams::dequantize);
+
+    py::enum_<edge::EthosOpCode>(m, "EthosOpCode")
+        .value("Conv2D", edge::EthosOpCode::Conv2D)
+        .value("DepthwiseConv2D", edge::EthosOpCode::DepthwiseConv2D)
+        .value("FullyConnected", edge::EthosOpCode::FullyConnected)
+        .value("Add", edge::EthosOpCode::Add)
+        .value("Sub", edge::EthosOpCode::Sub)
+        .value("Mul", edge::EthosOpCode::Mul)
+        .value("Relu", edge::EthosOpCode::Relu)
+        .value("Relu6", edge::EthosOpCode::Relu6)
+        .value("Softmax", edge::EthosOpCode::Softmax)
+        .value("Reshape", edge::EthosOpCode::Reshape)
+        .value("AveragePool2D", edge::EthosOpCode::AveragePool2D)
+        .value("MaxPool2D", edge::EthosOpCode::MaxPool2D)
+        .value("Identity", edge::EthosOpCode::Identity)
+        .export_values();
+
+    py::class_<edge::EthosQuantizedOp>(m, "EthosQuantizedOp")
+        .def_readonly("opcode", &edge::EthosQuantizedOp::opcode)
+        .def_readonly("name", &edge::EthosQuantizedOp::name)
+        .def_readonly("inputs", &edge::EthosQuantizedOp::inputs)
+        .def_readonly("output", &edge::EthosQuantizedOp::output)
+        .def_readonly("input_quant", &edge::EthosQuantizedOp::input_quant)
+        .def_readonly("weight_quant", &edge::EthosQuantizedOp::weight_quant)
+        .def_readonly("output_quant", &edge::EthosQuantizedOp::output_quant)
+        .def_readonly("output_shape", &edge::EthosQuantizedOp::output_shape);
+
+    py::class_<edge::EthosQuantizedGraph>(m, "EthosQuantizedGraph")
+        .def_readonly("inputs", &edge::EthosQuantizedGraph::inputs)
+        .def_readonly("outputs", &edge::EthosQuantizedGraph::outputs)
+        .def_readonly("operations", &edge::EthosQuantizedGraph::operations);
+
+    py::class_<edge::EthosLowerer>(m, "EthosLowerer")
+        .def(py::init<bool, bool>(), py::arg("symmetric") = true, py::arg("use_int8") = true)
+        .def("calibrate_from_minmax", &edge::EthosLowerer::calibrate_from_minmax, py::arg("min_val"), py::arg("max_val"))
+        .def("calibrate_tensor", [](const edge::EthosLowerer& self, py::buffer b) {
+            py::buffer_info info = b.request();
+            if (info.format != py::format_descriptor<float>::format() && info.format != "f") {
+                throw std::runtime_error("calibrate_tensor expects float32 array");
+            }
+            return self.calibrate_tensor(reinterpret_cast<const float*>(info.ptr), info.size);
+        }, py::arg("tensor"))
+        .def("lower_graph", &edge::EthosLowerer::lower_graph, py::arg("graph"), py::arg("calibrations") = std::unordered_map<std::string, edge::QuantizationParams>{})
+        .def("emit_cmsis_nn_c_code", &edge::EthosLowerer::emit_cmsis_nn_c_code, py::arg("graph"), py::arg("function_name") = "openkl_ethos_inference")
+        .def("emit_tflite_flatbuffer", [](const edge::EthosLowerer& self, const edge::EthosQuantizedGraph& qgraph) {
+            auto fb = self.emit_tflite_flatbuffer(qgraph);
+            return py::bytes(reinterpret_cast<const char*>(fb.data()), fb.size());
+        }, py::arg("graph"));
+
+    // Phase 289: Android NNAPI & Qualcomm Hexagon NPU Code Generator
+    py::enum_<edge::NNAPIDevicePreference>(m, "NNAPIDevicePreference")
+        .value("FastSingleAnswer", edge::NNAPIDevicePreference::FastSingleAnswer)
+        .value("SustainedSpeed", edge::NNAPIDevicePreference::SustainedSpeed)
+        .value("LowPower", edge::NNAPIDevicePreference::LowPower)
+        .export_values();
+
+    py::enum_<edge::NNAPIOperandType>(m, "NNAPIOperandType")
+        .value("Float32", edge::NNAPIOperandType::Float32)
+        .value("Int32", edge::NNAPIOperandType::Int32)
+        .value("TensorFloat32", edge::NNAPIOperandType::TensorFloat32)
+        .value("TensorQuant8Asymm", edge::NNAPIOperandType::TensorQuant8Asymm)
+        .value("TensorInt32", edge::NNAPIOperandType::TensorInt32)
+        .value("TensorFloat16", edge::NNAPIOperandType::TensorFloat16)
+        .value("Bool", edge::NNAPIOperandType::Bool)
+        .export_values();
+
+    py::class_<edge::NNAPIOperand>(m, "NNAPIOperand")
+        .def_readonly("index", &edge::NNAPIOperand::index)
+        .def_readonly("name", &edge::NNAPIOperand::name)
+        .def_readonly("type", &edge::NNAPIOperand::type)
+        .def_readonly("dimensions", &edge::NNAPIOperand::dimensions)
+        .def_readonly("scale", &edge::NNAPIOperand::scale)
+        .def_readonly("zero_point", &edge::NNAPIOperand::zero_point)
+        .def_readonly("is_constant", &edge::NNAPIOperand::is_constant);
+
+    py::class_<edge::NNAPIOperation>(m, "NNAPIOperation")
+        .def_readonly("op_type", &edge::NNAPIOperation::op_type)
+        .def_readonly("op_name", &edge::NNAPIOperation::op_name)
+        .def_readonly("input_indices", &edge::NNAPIOperation::input_indices)
+        .def_readonly("output_indices", &edge::NNAPIOperation::output_indices);
+
+    py::class_<edge::NNAPIModelDescription>(m, "NNAPIModelDescription")
+        .def_readonly("operands", &edge::NNAPIModelDescription::operands)
+        .def_readonly("operations", &edge::NNAPIModelDescription::operations)
+        .def_readonly("input_indices", &edge::NNAPIModelDescription::input_indices)
+        .def_readonly("output_indices", &edge::NNAPIModelDescription::output_indices)
+        .def_readonly("preference", &edge::NNAPIModelDescription::preference)
+        .def_readonly("use_hardware_buffer", &edge::NNAPIModelDescription::use_hardware_buffer);
+
+    py::class_<edge::NNAPICodeGenerator>(m, "NNAPICodeGenerator")
+        .def(py::init<edge::NNAPIDevicePreference, bool>(),
+             py::arg("preference") = edge::NNAPIDevicePreference::FastSingleAnswer,
+             py::arg("use_hardware_buffer") = true)
+        .def("lower_graph", &edge::NNAPICodeGenerator::lower_graph, py::arg("graph"))
+        .def("emit_nnapi_c_source", &edge::NNAPICodeGenerator::emit_nnapi_c_source,
+             py::arg("model"), py::arg("class_name") = "OpenKLNNAPIModel")
+        .def("emit_nnapi_header", &edge::NNAPICodeGenerator::emit_nnapi_header,
+             py::arg("class_name") = "OpenKLNNAPIModel");
+
+    // Phase 290: Standalone Minimal C++ Edge Runtime
+    py::class_<edge::EdgeArenaAllocator>(m, "EdgeArenaAllocator")
+        .def(py::init<size_t>(), py::arg("capacity_bytes") = 4 * 1024 * 1024)
+        .def("reset", &edge::EdgeArenaAllocator::reset)
+        .def_property_readonly("capacity", &edge::EdgeArenaAllocator::capacity)
+        .def_property_readonly("allocated_bytes", &edge::EdgeArenaAllocator::allocated_bytes)
+        .def_property_readonly("available_bytes", &edge::EdgeArenaAllocator::available_bytes);
+
+    py::enum_<edge::CompactEdgeOpType>(m, "CompactEdgeOpType")
+        .value("Identity", edge::CompactEdgeOpType::Identity)
+        .value("Add", edge::CompactEdgeOpType::Add)
+        .value("Sub", edge::CompactEdgeOpType::Sub)
+        .value("Mul", edge::CompactEdgeOpType::Mul)
+        .value("Relu", edge::CompactEdgeOpType::Relu)
+        .value("Gelu", edge::CompactEdgeOpType::Gelu)
+        .value("Silu", edge::CompactEdgeOpType::Silu)
+        .value("Linear", edge::CompactEdgeOpType::Linear)
+        .value("Conv2D", edge::CompactEdgeOpType::Conv2D)
+        .value("Softmax", edge::CompactEdgeOpType::Softmax)
+        .value("LayerNorm", edge::CompactEdgeOpType::LayerNorm)
+        .export_values();
+
+    py::class_<edge::CompactTensorDesc>(m, "CompactTensorDesc")
+        .def_readonly("name", &edge::CompactTensorDesc::name)
+        .def_readonly("shape", &edge::CompactTensorDesc::shape)
+        .def_readonly("dtype", &edge::CompactTensorDesc::dtype)
+        .def_readonly("byte_offset", &edge::CompactTensorDesc::byte_offset)
+        .def_readonly("byte_size", &edge::CompactTensorDesc::byte_size)
+        .def_readonly("arena_offset", &edge::CompactTensorDesc::arena_offset);
+
+    py::class_<edge::CompactEdgeOp>(m, "CompactEdgeOp")
+        .def(py::init<>())
+        .def_readwrite("type", &edge::CompactEdgeOp::type)
+        .def_readwrite("input_tensor_ids", &edge::CompactEdgeOp::input_tensor_ids)
+        .def_readwrite("output_tensor_id", &edge::CompactEdgeOp::output_tensor_id)
+        .def_readwrite("float_params", &edge::CompactEdgeOp::float_params);
+
+    py::class_<edge::CompactEdgeModel>(m, "CompactEdgeModel")
+        .def(py::init<>())
+        .def("add_tensor", [](edge::CompactEdgeModel& self, const std::string& name,
+                              const std::vector<int64_t>& shape, DataType dtype,
+                              py::object weight_arr) -> uint32_t {
+            if (weight_arr.is_none()) {
+                return self.add_tensor(name, shape, dtype, nullptr, 0);
+            }
+            py::buffer b = weight_arr.cast<py::buffer>();
+            py::buffer_info info = b.request();
+            return self.add_tensor(name, shape, dtype, info.ptr, info.size * info.itemsize);
+        }, py::arg("name"), py::arg("shape"), py::arg("dtype"), py::arg("weights") = py::none())
+        .def("add_input", &edge::CompactEdgeModel::add_input, py::arg("tensor_id"))
+        .def("add_output", &edge::CompactEdgeModel::add_output, py::arg("tensor_id"))
+        .def("add_operation", &edge::CompactEdgeModel::add_operation, py::arg("op"))
+        .def_property_readonly("tensors", &edge::CompactEdgeModel::tensors)
+        .def_property_readonly("operations", &edge::CompactEdgeModel::operations)
+        .def_property_readonly("inputs", &edge::CompactEdgeModel::inputs)
+        .def_property_readonly("outputs", &edge::CompactEdgeModel::outputs)
+        .def("serialize", [](const edge::CompactEdgeModel& self) {
+            auto b = self.serialize();
+            return py::bytes(reinterpret_cast<const char*>(b.data()), b.size());
+        })
+        .def_static("deserialize", [](py::bytes b) {
+            std::string s = b;
+            return edge::CompactEdgeModel::deserialize(reinterpret_cast<const uint8_t*>(s.data()), s.size());
+        })
+        .def("save_to_file", &edge::CompactEdgeModel::save_to_file, py::arg("filepath"))
+        .def_static("load_from_file", &edge::CompactEdgeModel::load_from_file, py::arg("filepath"));
+
+    py::class_<edge::EdgeInferenceEngine>(m, "EdgeInferenceEngine")
+        .def(py::init<size_t>(), py::arg("arena_capacity") = 4 * 1024 * 1024)
+        .def("load_model", &edge::EdgeInferenceEngine::load_model, py::arg("model"))
+        .def("set_input", [](edge::EdgeInferenceEngine& self, size_t input_idx, py::buffer b) {
+            py::buffer_info info = b.request();
+            if (info.format != py::format_descriptor<float>::format() && info.format != "f") {
+                throw std::runtime_error("set_input requires float32 buffer");
+            }
+            self.set_input(input_idx, reinterpret_cast<const float*>(info.ptr), info.size);
+        }, py::arg("input_idx"), py::arg("data"))
+        .def("run", &edge::EdgeInferenceEngine::run)
+        .def("get_output", [](const edge::EdgeInferenceEngine& self, size_t output_idx) {
+            size_t count = 0;
+            const float* ptr = self.get_output(output_idx, &count);
+            if (!ptr || count == 0) {
+                return py::array_t<float>();
+            }
+            return py::array_t<float>({count}, {sizeof(float)}, ptr);
+        }, py::arg("output_idx") = 0)
+        .def_property_readonly("cold_start_time_ms", &edge::EdgeInferenceEngine::cold_start_time_ms)
+        .def_property_readonly("last_inference_time_us", &edge::EdgeInferenceEngine::last_inference_time_us)
+        .def_property_readonly("memory_footprint_bytes", &edge::EdgeInferenceEngine::memory_footprint_bytes);
 }
+
 
 
 

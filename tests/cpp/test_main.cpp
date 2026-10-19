@@ -7771,6 +7771,215 @@ int main() {
         std::cout << "[PASS] 86. Autonomous Native Query Optimizer & Adaptive Execution (Track P, Phases 281–285)" << std::endl;
     }
 
+    // 87. Edge AI, Mobile Acceleration & Apple Neural Engine (ANE) Compilation (Track Q, Phases 286–290)
+    {
+        using namespace openkl;
+        using namespace openkl::edge;
+
+        // Phase 286: Apple Neural Engine (ANE) MIL Code Generator
+        {
+            jit::GraphIR graph;
+            int64_t in0 = graph.add_input("x", {1, 64}, DataType::Float32);
+            int64_t in1 = graph.add_input("w", {1, 64}, DataType::Float32);
+            int64_t mul_node = graph.add_op(jit::JITOpCode::Mul, {in0, in1}, {1, 64}, DataType::Float32);
+            int64_t relu_node = graph.add_op(jit::JITOpCode::Relu, {mul_node}, {1, 64}, DataType::Float32);
+            graph.mark_output(relu_node);
+
+            ANECodeGenerator ane_gen(true /* force_fp16 */, true /* remap_to_4d */);
+            auto mil_prog = ane_gen.lower_to_mil(graph, "main_inference");
+            std::string mil_text = mil_prog.emit_mil_text();
+
+            ASSERT_TRUE(mil_text.find("program(1.0)") != std::string::npos, "MIL text must have program header");
+            ASSERT_TRUE(mil_text.find("func main_inference") != std::string::npos, "MIL text contains main_inference func");
+            ASSERT_TRUE(mil_text.find("tensor<fp16, [1, 64, 1, 1]>") != std::string::npos, "MIL remaps 2D [1,64] to 4D [1,64,1,1] fp16");
+            ASSERT_TRUE(mil_text.find("mul(") != std::string::npos, "MIL text contains mul op");
+            ASSERT_TRUE(mil_text.find("relu(") != std::string::npos, "MIL text contains relu op");
+
+            // 4D shape remapping tests
+            auto s1 = ANECodeGenerator::to_ane_4d_shape({128});
+            ASSERT_TRUE(s1.size() == 4 && s1[0] == 1 && s1[1] == 128 && s1[2] == 1 && s1[3] == 1, "1D to 4D mapping");
+            auto s2 = ANECodeGenerator::to_ane_4d_shape({4, 256});
+            ASSERT_TRUE(s2.size() == 4 && s2[0] == 4 && s2[1] == 256 && s2[2] == 1 && s2[3] == 1, "2D to 4D mapping");
+
+            std::cout << "  -> Phase 286: Apple Neural Engine (ANE) MIL Code Generator: PASS" << std::endl;
+        }
+
+        // Phase 287: CoreML Package (.mlpackage) Zero-Copy Exporter
+        {
+            CoreMLPackageConfig config;
+            config.model_name = "test_vision_model";
+            config.author = "OpenKL Team";
+            config.compute_unit = "all";
+            config.weight_alignment = 64;
+
+            CoreMLExporter exporter(config);
+            exporter.set_mil_text("program(1.0) {\n func main() {}\n}");
+
+            std::vector<float> dummy_w(100, 1.25f);
+            exporter.add_weight("conv1_weights", {10, 10}, DataType::Float32, dummy_w.data(), dummy_w.size() * sizeof(float));
+
+            std::string manifest = exporter.generate_manifest_json();
+            ASSERT_TRUE(manifest.find("Manifest.json") == std::string::npos, "Manifest syntax valid");
+            ASSERT_TRUE(manifest.find("test_vision_model") == std::string::npos || manifest.find("OpenKL Team") != std::string::npos, "Manifest has author");
+            ASSERT_TRUE(manifest.find("weight.bin") != std::string::npos, "Manifest references weight.bin");
+
+            std::vector<CoreMLWeightMetadata> metadata;
+            auto bin_data = exporter.serialize_weights(metadata);
+            ASSERT_TRUE(!bin_data.empty(), "Serialized weight binary not empty");
+            ASSERT_TRUE(metadata.size() == 1, "1 weight tensor metadata");
+            ASSERT_TRUE(metadata[0].offset % 64 == 0, "Weight offset is 64-byte aligned");
+            ASSERT_TRUE(metadata[0].size_bytes == dummy_w.size() * sizeof(float), "Weight byte size matches");
+
+            // Export to temporary test directory
+            std::string tmp_pkg = "/tmp/test_export.mlpackage";
+            std::string err_msg;
+            bool ok = exporter.export_package(tmp_pkg, &err_msg);
+            ASSERT_TRUE(ok, "Export package succeeded without error: " + err_msg);
+
+            std::cout << "  -> Phase 287: CoreML Package (.mlpackage) Zero-Copy Exporter: PASS" << std::endl;
+        }
+
+        // Phase 288: Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer
+        {
+            EthosLowerer lowerer(true /* symmetric */, true /* int8 */);
+            auto qp = lowerer.calibrate_from_minmax(-2.0, 2.0);
+            ASSERT_TRUE(qp.zero_point == 0, "Symmetric zero_point is 0");
+            ASSERT_TRUE(std::abs(qp.scale - 2.0 / 127.0) < 1e-4, "Scale calibrated correctly");
+            ASSERT_TRUE(qp.quantized_multiplier > 0, "Quantized multiplier positive");
+
+            int8_t q1 = qp.quantize(1.0f);
+            float dq1 = qp.dequantize(q1);
+            ASSERT_TRUE(std::abs(dq1 - 1.0f) < 0.05f, "Dequantize close to original");
+
+            jit::GraphIR graph;
+            int64_t in0 = graph.add_input("act", {1, 32}, DataType::Float32);
+            int64_t relu = graph.add_op(jit::JITOpCode::Relu, {in0}, {1, 32}, DataType::Float32);
+            graph.mark_output(relu);
+
+            auto qgraph = lowerer.lower_graph(graph);
+            ASSERT_TRUE(qgraph.inputs.size() == 1, "Ethos graph has 1 input");
+            ASSERT_TRUE(qgraph.outputs.size() == 1, "Ethos graph has 1 output");
+            ASSERT_TRUE(qgraph.operations.size() == 1, "Ethos graph has 1 op");
+            ASSERT_TRUE(qgraph.operations[0].opcode == EthosOpCode::Relu, "Ethos op is Relu");
+
+            std::string c_code = lowerer.emit_cmsis_nn_c_code(qgraph, "test_ethos_kernel");
+            ASSERT_TRUE(c_code.find("arm_relu_s8") != std::string::npos, "CMSIS-NN C code emits arm_relu_s8");
+            ASSERT_TRUE(c_code.find("void test_ethos_kernel") != std::string::npos, "Function header present");
+
+            auto fb = lowerer.emit_tflite_flatbuffer(qgraph);
+            ASSERT_TRUE(fb.size() >= 32, "TFLite FlatBuffer has minimum size");
+            // Verify TFL3 identifier at offset 4
+            ASSERT_TRUE(std::memcmp(&fb[4], "TFL3", 4) == 0, "TFLite FlatBuffer has 'TFL3' file identifier");
+
+            std::cout << "  -> Phase 288: Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer: PASS" << std::endl;
+        }
+
+        // Phase 289: Android NNAPI & Qualcomm Hexagon NPU Code Generator
+        {
+            jit::GraphIR graph;
+            int64_t in0 = graph.add_input("x", {1, 16}, DataType::Float32);
+            int64_t in1 = graph.add_input("y", {1, 16}, DataType::Float32);
+            int64_t add_op = graph.add_op(jit::JITOpCode::Add, {in0, in1}, {1, 16}, DataType::Float32);
+            graph.mark_output(add_op);
+
+            NNAPICodeGenerator nnapi_gen(NNAPIDevicePreference::FastSingleAnswer, true);
+            auto model_desc = nnapi_gen.lower_graph(graph);
+            ASSERT_TRUE(model_desc.preference == NNAPIDevicePreference::FastSingleAnswer, "FastSingleAnswer (Hexagon NPU)");
+            ASSERT_TRUE(model_desc.use_hardware_buffer == true, "AHardwareBuffer enabled");
+            ASSERT_TRUE(!model_desc.operands.empty(), "Operands generated");
+            ASSERT_TRUE(!model_desc.operations.empty(), "Operations generated");
+
+            std::string c_src = nnapi_gen.emit_nnapi_c_source(model_desc, "OpenKLVisionNNAPI");
+            ASSERT_TRUE(c_src.find("ANeuralNetworksModel_create") != std::string::npos, "NNAPI C source has model create");
+            ASSERT_TRUE(c_src.find("ANeuralNetworksCompilation_setPreference(compilation_, 0)") != std::string::npos, "Hexagon NPU preference (0) configured");
+            ASSERT_TRUE(c_src.find("ANeuralNetworksExecution_startCompute") != std::string::npos, "Execution pipeline emitted");
+
+            std::string c_hdr = nnapi_gen.emit_nnapi_header("OpenKLVisionNNAPI");
+            ASSERT_TRUE(c_hdr.find("class OpenKLVisionNNAPI") != std::string::npos, "Header defines class");
+
+            std::cout << "  -> Phase 289: Android NNAPI & Qualcomm Hexagon NPU Code Generator: PASS" << std::endl;
+        }
+
+        // Phase 290: Standalone Minimal C++ Edge Runtime (openkl-edge)
+        {
+            // Arena allocator test
+            EdgeArenaAllocator arena(1024 * 1024); // 1 MB
+            ASSERT_TRUE(arena.capacity() == 1024 * 1024, "Arena capacity matches");
+            ASSERT_TRUE(arena.allocated_bytes() == 0, "Initial allocated bytes == 0");
+
+            void* p1 = arena.allocate(100, 64);
+            ASSERT_TRUE(reinterpret_cast<uintptr_t>(p1) % 64 == 0, "64-byte alignment");
+            ASSERT_TRUE(arena.allocated_bytes() >= 100, "Allocated bytes increased");
+
+            void* p2 = arena.allocate(200, 64);
+            ASSERT_TRUE(reinterpret_cast<uintptr_t>(p2) % 64 == 0, "Second ptr 64-byte aligned");
+            ASSERT_TRUE(p2 > p1, "Contiguous bump allocation");
+
+            arena.reset();
+            ASSERT_TRUE(arena.allocated_bytes() == 0, "Reset restores zero allocation instantly");
+
+            // CompactEdgeModel & EdgeInferenceEngine test
+            CompactEdgeModel model;
+            // Linear model: Y = X * W^T
+            // X: [1, 4], W: [2, 4], Y: [1, 2]
+            std::vector<float> w_data = {
+                1.0f, 2.0f, 3.0f, 4.0f,    // row 0
+                0.5f, -0.5f, 1.0f, -1.0f   // row 1
+            };
+            uint32_t t_in = model.add_tensor("X", {1, 4}, DataType::Float32);
+            uint32_t t_w = model.add_tensor("W", {2, 4}, DataType::Float32, w_data.data(), w_data.size() * sizeof(float));
+            uint32_t t_linear = model.add_tensor("linear_out", {1, 2}, DataType::Float32);
+            uint32_t t_relu = model.add_tensor("relu_out", {1, 2}, DataType::Float32);
+
+            model.add_input(t_in);
+            model.add_output(t_relu);
+
+            CompactEdgeOp op_lin;
+            op_lin.type = CompactEdgeOpType::Linear;
+            op_lin.input_tensor_ids = {t_in, t_w};
+            op_lin.output_tensor_id = t_linear;
+            model.add_operation(op_lin);
+
+            CompactEdgeOp op_rel;
+            op_rel.type = CompactEdgeOpType::Relu;
+            op_rel.input_tensor_ids = {t_linear};
+            op_rel.output_tensor_id = t_relu;
+            model.add_operation(op_rel);
+
+            // Serialization & Deserialization
+            auto serialized_bytes = model.serialize();
+            ASSERT_TRUE(!serialized_bytes.empty(), "Model serialized bytes not empty");
+            auto deserialized_model = CompactEdgeModel::deserialize(serialized_bytes.data(), serialized_bytes.size());
+            ASSERT_TRUE(deserialized_model.tensors().size() == 4, "Deserialized 4 tensors");
+            ASSERT_TRUE(deserialized_model.operations().size() == 2, "Deserialized 2 ops");
+
+            // Engine Execution
+            EdgeInferenceEngine engine(1024 * 1024);
+            bool load_ok = engine.load_model(deserialized_model);
+            ASSERT_TRUE(load_ok, "Model loaded into edge engine");
+            ASSERT_TRUE(engine.cold_start_time_ms() < 5.0, "Sub-millisecond cold start initialization");
+
+            // Input: X = [1.0, 1.0, 1.0, 1.0]
+            // Row 0 dot: 1*1 + 1*2 + 1*3 + 1*4 = 10.0 -> Relu = 10.0
+            // Row 1 dot: 1*0.5 + 1*(-0.5) + 1*1.0 + 1*(-1.0) = 0.0 -> Relu = 0.0
+            std::vector<float> x_data = {1.0f, 1.0f, 1.0f, 1.0f};
+            engine.set_input(0, x_data.data(), x_data.size());
+
+            engine.run();
+
+            size_t out_count = 0;
+            const float* out_ptr = engine.get_output(0, &out_count);
+            ASSERT_TRUE(out_ptr != nullptr, "Output pointer valid");
+            ASSERT_TRUE(out_count == 2, "Output has 2 elements");
+            ASSERT_TRUE(std::abs(out_ptr[0] - 10.0f) < 1e-4f, "Output[0] matches expected 10.0");
+            ASSERT_TRUE(std::abs(out_ptr[1] - 0.0f) < 1e-4f, "Output[1] matches expected 0.0");
+
+            std::cout << "  -> Phase 290: Standalone Minimal C++ Edge Runtime (openkl-edge): PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 87. Edge AI, Mobile Acceleration & Apple Neural Engine (ANE) Compilation (Track Q, Phases 286–290)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

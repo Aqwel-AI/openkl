@@ -169,6 +169,11 @@ set(OPENKL_CORE_SOURCES
     src/core/opt_aqe.cpp
     src/core/opt_self_tuning.cpp
     src/core/opt_multi_query.cpp
+    src/core/edge_mil_gen.cpp
+    src/core/edge_coreml_export.cpp
+    src/core/edge_ethos_lowerer.cpp
+    src/core/edge_nnapi_gen.cpp
+    src/core/edge_runtime.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS
