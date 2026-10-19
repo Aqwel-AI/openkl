@@ -1125,6 +1125,7 @@ from . import array
 from .klarray import (
     zeros, ones, empty, asarray, ascontiguousarray, from_dlpack,
     set_device, get_device, device,
+    get_device_thresholds, set_device_thresholds, reset_device_thresholds,
     quantize_int8, dequantize_int8, quantize_int4, dequantize_int4,
     quantize_fp8, dequantize_fp8, matmul_quantized,
     bfloat16, bf16, fp8_e4m3, fp8_e5m2, int4
@@ -1153,6 +1154,9 @@ __all__.extend([
     "set_device",
     "get_device",
     "device",
+    "get_device_thresholds",
+    "set_device_thresholds",
+    "reset_device_thresholds",
     "numpy",
     "knp",
     "np",

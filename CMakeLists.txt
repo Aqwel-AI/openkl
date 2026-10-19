@@ -174,6 +174,7 @@ set(OPENKL_CORE_SOURCES
     src/core/edge_ethos_lowerer.cpp
     src/core/edge_nnapi_gen.cpp
     src/core/edge_runtime.cpp
+    src/core/device_dispatcher.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

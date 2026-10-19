@@ -29,6 +29,7 @@
 #include "openkl/mamba.hpp"
 #include "openkl/diffusion.hpp"
 #include "openkl/edge.hpp"
+#include "openkl/device/dispatcher.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -2015,6 +2016,7 @@ PYBIND11_MODULE(_openkl, m) {
             return DeviceType::CPU;
 #endif
         }
+        if (s == "auto") return DeviceType::Auto;
         return DeviceType::CPU;
     };
 
@@ -2412,6 +2414,11 @@ PYBIND11_MODULE(_openkl, m) {
                 py::gil_scoped_acquire gil;
                 Py_DECREF(py_ptr);
             };
+            if (dev == DeviceType::Auto) {
+                size_t num_elems = 1;
+                for (auto d : shape) num_elems *= static_cast<size_t>(d);
+                dev = DeviceDispatcher::instance().resolve_creation_device(num_elems, dt);
+            }
             auto buf = Buffer::from_unowned(info.ptr, total_bytes, dev, deleter);
             return NDArray::from_buffer(buf, shape, strides, 0, dt, nullptr);
         }
@@ -2432,6 +2439,29 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("load_npy", [](const std::string& filepath, bool use_mmap) {
         return NDArray::load_npy(filepath, use_mmap);
     }, py::arg("filepath"), py::arg("use_mmap") = true);
+
+    m.def("device_dispatcher_get_thresholds", []() {
+        py::dict d;
+        const auto& t = DeviceDispatcher::instance().thresholds();
+        d["elementwise"] = t.elementwise_threshold;
+        d["reduction"] = t.reduction_threshold;
+        d["gemm"] = t.gemm_threshold;
+        d["allocation"] = t.allocation_threshold;
+        return d;
+    });
+
+    m.def("device_dispatcher_set_thresholds", [](size_t elem, size_t red, size_t gemm, size_t alloc) {
+        DeviceDispatcher::instance().set_thresholds(elem, red, gemm, alloc);
+    }, py::arg("elementwise") = 65536, py::arg("reduction") = 16384, py::arg("gemm") = 262144, py::arg("allocation") = 1024);
+
+    m.def("device_dispatcher_reset_thresholds", []() {
+        DeviceDispatcher::instance().reset_thresholds();
+    });
+
+    m.def("resolve_device", [parse_ndarray_dtype](size_t total_elements, const std::string& dtype_str) {
+        DataType dt = parse_ndarray_dtype(dtype_str);
+        return device_type_name(DeviceDispatcher::instance().resolve_creation_device(total_elements, dt));
+    }, py::arg("total_elements"), py::arg("dtype") = "float64");
 
     m.def("ndarray_from_column", [](const Column& col) {
         return NDArray::from_column(col.buffer(), col.size(), col.type(), col.device());

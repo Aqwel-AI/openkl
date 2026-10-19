@@ -60,6 +60,30 @@ def device(dev: str) -> _DeviceContext:
     """Scoped context manager for device placement: `with okl.device('gpu'):`"""
     return _DeviceContext(dev)
 
+def get_device_thresholds() -> dict:
+    """Get the current adaptive workload thresholds for 'auto' dispatch."""
+    from .. import _openkl
+    return _openkl.device_dispatcher_get_thresholds()
+
+def set_device_thresholds(elementwise: Optional[int] = None, 
+                          reduction: Optional[int] = None, 
+                          gemm: Optional[int] = None, 
+                          allocation: Optional[int] = None) -> None:
+    """Configure adaptive workload dispatch thresholds."""
+    from .. import _openkl
+    current = get_device_thresholds()
+    _openkl.device_dispatcher_set_thresholds(
+        elementwise if elementwise is not None else current["elementwise"],
+        reduction if reduction is not None else current["reduction"],
+        gemm if gemm is not None else current["gemm"],
+        allocation if allocation is not None else current["allocation"]
+    )
+
+def reset_device_thresholds() -> None:
+    """Reset adaptive workload dispatch thresholds to factory defaults."""
+    from .. import _openkl
+    _openkl.device_dispatcher_reset_thresholds()
+
 import array as _py_array
 
 def _shape_and_flatten(obj: Any) -> Tuple[Tuple[int, ...], List[Any]]:

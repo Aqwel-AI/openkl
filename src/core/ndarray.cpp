@@ -1,4 +1,5 @@
 #include "openkl/ndarray.hpp"
+#include "openkl/device/dispatcher.hpp"
 #include <algorithm>
 #include <numeric>
 #include <cstring>
@@ -79,6 +80,10 @@ std::shared_ptr<NDArray> NDArray::create(const std::vector<int64_t>& shape,
     }
     size_t itemsize = data_type_size(dtype);
     size_t total_bytes = total * itemsize;
+
+    if (device == DeviceType::Auto) {
+        device = DeviceDispatcher::instance().resolve_creation_device(total, dtype);
+    }
 
     auto buf = Buffer::create(total_bytes, device);
     auto strides = fortran_order ? compute_f_strides(shape, itemsize)

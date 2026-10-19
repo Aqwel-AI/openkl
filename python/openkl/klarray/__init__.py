@@ -16,6 +16,9 @@ from ..numpy import (
     set_device,
     get_device,
     device,
+    get_device_thresholds,
+    set_device_thresholds,
+    reset_device_thresholds,
 )
 
 # Array Creation Routines
@@ -142,6 +145,9 @@ __all__ = [
     "set_device",
     "get_device",
     "device",
+    "get_device_thresholds",
+    "set_device_thresholds",
+    "reset_device_thresholds",
     # Creation
     "array",
     "zeros",
