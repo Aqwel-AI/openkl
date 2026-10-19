@@ -295,6 +295,43 @@ flowchart TD
 
 ---
 
+### 8. Track R: Intelligent Heterogeneous Hardware Orchestration & Adaptive Device Placement (Phases 291–295)
+> **Strategic Motivation**: Eliminate device dispatch bottlenecks, resolve mixed-device conflicts without user friction, and guarantee thread safety for concurrent server deployments.
+
+See full specification: **[docs/HETEROGENEOUS_DEVICE_ORCHESTRATION_PHASES.md](docs/HETEROGENEOUS_DEVICE_ORCHESTRATION_PHASES.md)**
+
+* **Phase 291: Adaptive Workload Thresholding & Auto Device Dispatch (`okl.set_device('auto')`)**
+  - **Deliverables**:
+    - Cost-based heuristic function evaluating operational arithmetic intensity vs kernel launch latency.
+    - Dynamic hardware routing between CPU SIMD ($N < \tau$) and GPU Metal/CUDA ($N \ge \tau$).
+    - Zero user configuration required for optimal performance on both micro-arrays and massive matrices.
+
+* **Phase 292: Zero-Copy Heterogeneous Co-Execution & Cross-Device Operator Fusion**
+  - **Deliverables**:
+    - Transparent binary operations on operands across mismatched devices (`a_cpu + b_gpu`).
+    - Unified address mapping on Apple Silicon UMA and CUDA UVA with automatic promotion ($\text{GPU} \succ \text{CPU}$).
+    - Lazy memory migration and cache coherency barrier management.
+
+* **Phase 293: Thread-Isolated & Asyncio-Safe Device Context Manager (`contextvars` & C++ TLS)**
+  - **Deliverables**:
+    - Python `contextvars.ContextVar` backed device stack for asynchronous coroutine isolation.
+    - C++ `thread_local` device state manager eliminating GIL contention in multi-threaded serving.
+    - Full support for `with okl.device('gpu'):` and `async with okl.device('gpu'):`.
+
+* **Phase 294: Hardware Telemetry, Execution Tracer & Auto-Placement Micro-Profiler**
+  - **Deliverables**:
+    - Low-overhead nanosecond execution tracer using hardware timers (`mach_absolute_time`).
+    - Automated Roofline model analysis calculating operational intensity and machine balance ($I_{\text{knee}}$).
+    - Function decorator `@okl.autotune` and profiling context `okl.profile()` emitting hardware advisories.
+
+* **Phase 295: Non-Blocking Asynchronous Command Queues & Stream Pipelining**
+  - **Deliverables**:
+    - Hardware stream abstraction (`okl.Stream`) wrapping Metal command queues and CUDA streams.
+    - Non-blocking asynchronous submission with event barriers (`okl.Event`).
+    - Compute-transfer overlapping achieving >95% theoretical GPU compute occupancy.
+
+---
+
 ## 📈 Value vs. Engineering Effort Matrix
 
 ```mermaid
@@ -313,6 +350,7 @@ quadrantChart
     "Track O: RLHF & DPO Alignment": [0.70, 0.82]
     "Track P: Autonomous Query Optimizer": [0.55, 0.70]
     "Track Q: Apple Neural Engine (ANE)": [0.85, 0.75]
+    "Track R: Heterogeneous Orchestration": [0.50, 0.95]
 ```
 
 ---

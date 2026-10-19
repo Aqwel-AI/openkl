@@ -96,6 +96,11 @@ flowchart TD
 | **TSK-243** | **243** | **PagedAttention Virtual Memory KV-Cache** | `src/core/paged_cache.cpp`, `python/openkl/nn.py` | Very High | 🔴 High | Multi-Sequence LLM Serving | ✅ Done | Paged physical block allocator, BlockTable mapping, zero-copy COW fork sequence prompt sharing, and paged decode attention. |
 | **TSK-244** | **244** | **Quantized KV-Cache (INT8/FP8) & Streaming Dequant** | `src/core/paged_cache.cpp`, `python/openkl/nn.py` | High | 🔴 High | Low-Memory LLM Inference | ✅ Done | INT8 / FP8 quantized key-value pools, dynamic per-head scale factors, 3.5x–4x memory compression, register-level streaming dequant. |
 | **TSK-245** | **245** | **Fused SwiGLU / GeGLU & Speculative Decoding** | `src/core/transformer_ops.cpp`, `python/openkl/nn.py` | High | 🔴 High | High-Throughput LLM Serving | ✅ Done | Cache-blocked fused SwiGLU and GeGLU feed-forward networks, and vectorized speculative decoding parallel rejection sampler. |
+| **TSK-291** | **291** | **Adaptive Workload Thresholding & Auto Dispatch** | `include/openkl/device/dispatcher.hpp`, `src/core/device_dispatcher.cpp` | High | 🔴 High | CPU SIMD, Metal, CUDA | 📅 Planned | Automatic cost-based routing between CPU SIMD and GPU (Metal/CUDA) based on arithmetic intensity and launch overhead. |
+| **TSK-292** | **292** | **Zero-Copy Heterogeneous Co-Execution & Fusion** | `include/openkl/device/coexec.hpp`, `src/core/device_coexec.cpp` | Very High | 🔴 High | Apple Silicon UMA, CUDA UVA | 📅 Planned | Zero-copy execution of binary/variadic operators across mismatched device tensors (`a_cpu + b_gpu`) with automatic promotion. |
+| **TSK-293** | **293** | **Thread-Isolated & Asyncio-Safe Device Context** | `python/openkl/device_context.py`, `src/core/device_context.cpp` | Medium | 🟡 Medium | Multi-Thread / Asyncio | 📅 Planned | Thread-local and `contextvars` backed device context stack guaranteeing 100% thread isolation and async safety. |
+| **TSK-294** | **294** | **Hardware Telemetry & Auto-Placement Micro-Profiler** | `include/openkl/device/profiler.hpp`, `python/openkl/profiler/` | High | 🟡 Medium | CPU / GPU Hardware Timers | 📅 Planned | Low-overhead nanosecond execution tracer and Roofline model analyzer generating optimal hardware placement recommendations. |
+| **TSK-295** | **295** | **Non-Blocking Asynchronous Streams & Pipelining** | `include/openkl/device/stream.hpp`, `src/core/device_stream.cpp` | Very High | 🔴 High | Metal Queue, CUDA Streams | 📅 Planned | Hardware stream abstraction with non-blocking kernel submission, event barriers, and double-buffered compute-transfer overlap. |
 
 ---
 
@@ -661,6 +666,52 @@ flowchart TD
   - Static 64-byte aligned arena allocator (`EdgeArenaAllocator`) with $O(1)$ bump allocation and instant reset.
   - Compact binary model archive format (`CompactEdgeModel`) with `OKLE` magic header and memory-mapped weight payload.
   - Zero-heap allocation execution engine (`EdgeInferenceEngine`) achieving 11.18 µs single-inference latency and ~90,000 FPS.
+
+---
+
+### 16. Track R: Intelligent Heterogeneous Hardware Orchestration & Adaptive Device Placement (Phases 291–295)
+
+See full specification: **[docs/HETEROGENEOUS_DEVICE_ORCHESTRATION_PHASES.md](docs/HETEROGENEOUS_DEVICE_ORCHESTRATION_PHASES.md)**
+
+#### Phase 291: Adaptive Workload Thresholding & Auto Device Dispatch (`okl.set_device('auto')`)
+* **Objective**: Automatically route tensor operations between CPU SIMD and GPU (Metal/CUDA) based on arithmetic intensity and launch overhead.
+* **Technical Scope**:
+  - Cost-based heuristic function evaluating tensor size, operator complexity, and memory residency.
+  - Threshold calibration matrices: $N_{\text{crit}} = 65,536$ for elementwise, $16,384$ for reductions, and $M \cdot N \cdot K \ge 262,144$ for GEMMs.
+  - C++ `DeviceDispatcher` runtime singleton in `src/core/device_dispatcher.cpp` with zero-overhead inline checks.
+  - Python configuration API: `okl.set_device('auto')` with customizable sensitivity thresholds.
+
+#### Phase 292: Zero-Copy Heterogeneous Co-Execution & Cross-Device Operator Fusion
+* **Objective**: Transparently execute binary and variadic operations on operands spanning different memory spaces (`a_cpu + b_gpu`) with zero user friction.
+* **Technical Scope**:
+  - Zero-copy physical address sharing via Apple Silicon UMA (`MTLStorageModeShared`) and CUDA UVA (`cudaMallocManaged`).
+  - Automatic in-place device promotion ($\text{GPU} \succ \text{CPU}$) and cache-coherency fence synchronization.
+  - Transparent fallback copy-on-write migration for discrete PCIe architectures.
+  - Implementation in `include/openkl/device/coexec.hpp` and `src/core/device_coexec.cpp`.
+
+#### Phase 293: Thread-Isolated & Asyncio-Safe Device Context Manager (`contextvars` & C++ TLS)
+* **Objective**: Guarantee 100% thread safety and coroutine isolation for device contexts in concurrent production environments.
+* **Technical Scope**:
+  - Python `contextvars.ContextVar` backed scoped context hierarchy enabling concurrent async tasks to maintain distinct device targets.
+  - C++ `thread_local DeviceType g_active_thread_device` eliminating GIL contention during high-frequency device queries.
+  - Scoped synchronous (`with okl.device('gpu'):`) and asynchronous (`async with okl.device('gpu'):`) context managers.
+  - Implementation in `python/openkl/device_context.py` and `src/core/device_context.cpp`.
+
+#### Phase 294: Hardware Telemetry, Execution Tracer & Auto-Placement Micro-Profiler
+* **Objective**: Measure execution latency, operational arithmetic intensity, and recommend optimal hardware targets for arbitrary tensor graphs.
+* **Technical Scope**:
+  - Nanosecond hardware timestamp timers using `mach_absolute_time` and `CLOCK_MONOTONIC_RAW`.
+  - Roofline model analysis: operational intensity calculation vs hardware machine balance boundary ($I_{\text{knee}}$).
+  - Profiling context `okl.profile()` and function decorator `@okl.autotune` emitting placement advisories.
+  - Implementation in `include/openkl/device/profiler.hpp` and `python/openkl/profiler/`.
+
+#### Phase 295: Non-Blocking Asynchronous Command Queues & Stream Pipelining
+* **Objective**: Decouple CPU kernel encoding from GPU execution to enable concurrent compute and memory transfer overlap.
+* **Technical Scope**:
+  - Hardware stream abstraction (`okl.Stream`) wrapping Apple Metal `MTLCommandQueue` and CUDA `cudaStream_t`.
+  - Non-blocking asynchronous kernel submission with event synchronization barriers (`okl.Event`).
+  - Double-buffered computation pipelines overlapping host data preparation with device kernel execution.
+  - Implementation in `include/openkl/device/stream.hpp` and `src/core/device_stream.cpp`.
 
 ---
 

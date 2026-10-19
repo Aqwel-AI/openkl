@@ -102,7 +102,12 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-288** | **288** | **Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer** | `include/openkl/edge/ethos_lowerer.hpp`, `src/core/edge_ethos_lowerer.cpp` | High | 🔴 High | CMSIS-NN & TFLite FlatBuffer | ✅ Done |
 | **TSK-289** | **289** | **Android NNAPI & Qualcomm Hexagon NPU Code Generator** | `include/openkl/edge/nnapi_gen.hpp`, `src/core/edge_nnapi_gen.cpp` | High | 🔴 High | Hexagon NPU / AHardwareBuffer | ✅ Done |
 | **TSK-290** | **290** | **Standalone Minimal C++ Edge Runtime (`openkl-edge`)** | `include/openkl/edge/edge_runtime.hpp`, `src/core/edge_runtime.cpp`, `python/openkl/edge/` | Very High | 🔴 High | Arena Zero-Alloc < 2MB | ✅ Done |
+| **TSK-291** | **291** | **Adaptive Workload Thresholding & Auto Dispatch** | `include/openkl/device/dispatcher.hpp`, `src/core/device_dispatcher.cpp` | High | 🔴 High | CPU SIMD, Metal, CUDA | 📅 Planned |
+| **TSK-292** | **292** | **Zero-Copy Heterogeneous Co-Execution & Fusion** | `include/openkl/device/coexec.hpp`, `src/core/device_coexec.cpp` | Very High | 🔴 High | Apple Silicon UMA, CUDA UVA | 📅 Planned |
+| **TSK-293** | **293** | **Thread-Isolated & Asyncio-Safe Device Context** | `python/openkl/device_context.py`, `src/core/device_context.cpp` | Medium | 🟡 Medium | Multi-Thread / Asyncio | 📅 Planned |
+| **TSK-294** | **294** | **Hardware Telemetry & Auto-Placement Micro-Profiler** | `include/openkl/device/profiler.hpp`, `python/openkl/profiler/` | High | 🟡 Medium | CPU / GPU Hardware Timers | 📅 Planned |
+| **TSK-295** | **295** | **Non-Blocking Asynchronous Streams & Pipelining** | `include/openkl/device/stream.hpp`, `src/core/device_stream.cpp` | Very High | 🔴 High | Metal Queue, CUDA Streams | 📅 Planned |
 
-See **[docs/FUTURE_CUSTOM_NUMPY_TASKS.md](docs/FUTURE_CUSTOM_NUMPY_TASKS.md)** for detailed phase specifications, mathematical formulations, and engineering architecture.
+See **[docs/HETEROGENEOUS_DEVICE_ORCHESTRATION_PHASES.md](docs/HETEROGENEOUS_DEVICE_ORCHESTRATION_PHASES.md)** and **[docs/FUTURE_CUSTOM_NUMPY_TASKS.md](docs/FUTURE_CUSTOM_NUMPY_TASKS.md)** for detailed phase specifications, mathematical formulations, and engineering architecture.
 
 
