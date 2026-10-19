@@ -1259,3 +1259,6 @@ __all__.append("diffusion")
 
 from . import quant
 __all__.append("quant")
+
+from . import rlhf
+__all__.append("rlhf")

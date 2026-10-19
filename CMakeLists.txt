@@ -159,6 +159,11 @@ set(OPENKL_CORE_SOURCES
     src/core/quant_smoothquant.cpp
     src/core/quant_gemv.cpp
     src/core/quant_loader.cpp
+    src/core/rlhf_log_prob.cpp
+    src/core/rlhf_dpo.cpp
+    src/core/rlhf_gae.cpp
+    src/core/rlhf_ppo.cpp
+    src/core/rlhf_trainer.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

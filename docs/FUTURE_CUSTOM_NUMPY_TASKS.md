@@ -539,6 +539,49 @@ flowchart TD
 
 ---
 
+### 12. Track O: Reinforcement Learning from Human Feedback (RLHF), DPO & Model Alignment (Phases 276–280) - [COMPLETED]
+
+#### Phase 276: Sequence Log-Likelihood & Logit Cross-Entropy with Masking
+* **Objective**: Numerically stable sequence log-probability extraction and masked cross-entropy evaluation.
+* **Technical Scope**:
+  - Vectorized max subtraction and log-sum-exp normalization across vocabulary dimensions.
+  - Selective boolean / float token masking ignoring prompt tokens and padding in loss accumulation.
+  - Per-token Shannon entropy calculation: $H(p_t) = -\sum_v p_t(v) \log p_t(v)$.
+  - Sequence-level and batch-averaged log-likelihood metrics with token count reduction.
+
+#### Phase 277: Direct Preference Optimization (DPO) Loss & Reward Margins
+* **Objective**: Closed-form preference optimization replacing explicit reward modeling and RL rollouts.
+* **Technical Scope**:
+  - Implicit reward formulation: $r(x, y) = \beta (\log \pi_\theta(y|x) - \log \pi_{\text{ref}}(y|x))$.
+  - Multi-formulation objective kernels: Sigmoid, Hinge, IPO (Identity Preference Optimization), and KTO (Kahneman-Tversky).
+  - Implicit reward margin calculation $\Delta = r_w - r_l$ and pairwise classification accuracy.
+  - Exact analytical backward adjoints: $\partial \mathcal{L} / \partial \log \pi_\theta(y_w) = -\beta \sigma(-\Delta)$, $\partial \mathcal{L} / \partial \log \pi_\theta(y_l) = \beta \sigma(-\Delta)$.
+
+#### Phase 278: Generalized Advantage Estimation (GAE-$\lambda$)
+* **Objective**: Variance-reduced policy gradient advantage and target return estimation for RLHF rollouts.
+* **Technical Scope**:
+  - Vectorized temporal difference residual calculation: $\delta_t^V = r_t + \gamma V(s_{t+1}) (1 - d_t) - V(s_t)$.
+  - Backward discounted accumulator scan: $\hat{A}_t = \delta_t + (\gamma \lambda) (1 - d_t) \hat{A}_{t+1}$ in $O(T)$ time.
+  - State value targets: $\text{Return}_t = \hat{A}_t + V(s_t)$.
+  - Optional batch/sequence advantage normalization (zero mean, unit variance).
+
+#### Phase 279: Proximal Policy Optimization (PPO) Clipped Surrogate Loss
+* **Objective**: Stable policy improvement via probability ratio clipping, value function clipping, and entropy regularization.
+* **Technical Scope**:
+  - Importance sampling ratio: $r_t(\theta) = \exp(\log \pi_\theta(a_t|s_t) - \log \pi_{\text{old}}(a_t|s_t))$.
+  - Dual-clip surrogate loss: $\min(r_t \hat{A}_t, \text{clip}(r_t, 1-\epsilon, 1+\epsilon) \hat{A}_t)$.
+  - Value function MSE loss with optional clipped baseline: $\max((V - V_{\text{targ}})^2, (V_{\text{clip}} - V_{\text{targ}})^2)$.
+  - High-precision $k_3$ unbiased KL divergence estimator: $D_{KL} = \exp(\log \pi_0 - \log \pi) - (\log \pi_0 - \log \pi) - 1 \ge 0$.
+
+#### Phase 280: High-Level `openkl.rlhf` Trainer & Pipeline Coordination
+* **Objective**: Multi-network orchestration and modular alignment harness.
+* **Technical Scope**:
+  - `RLHFConfig` hyperparameter container covering learning rates, clipping ranges, GAE coefficients, and loss weights.
+  - `RLHFCoordinator` engine executing complete `dpo_step` updates and PPO rollout parsing.
+  - Pythonic modules in `openkl.rlhf`: `compute_sequence_log_probs`, `compute_dpo_loss`, `compute_gae`, `compute_ppo_loss`, `RLHFTrainer`.
+
+---
+
 ## 📈 Engineering Priority & Execution Matrix
 
 ```mermaid

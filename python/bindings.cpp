@@ -4007,6 +4007,124 @@ PYBIND11_MODULE(_openkl, m) {
     // Phase 275: Serving & Loader
     m.def("quantized_linear_forward", &quant::quantized_linear_forward,
           py::arg("x"), py::arg("weights"));
+
+    // =========================================================================
+    // Track O: RLHF, DPO & Model Alignment (Phases 276–280)
+    // =========================================================================
+
+    // Phase 276: Sequence Log-Likelihood
+    py::class_<rlhf::SequenceLogProbResult>(m, "SequenceLogProbResult")
+        .def(py::init<>())
+        .def_readwrite("token_log_probs", &rlhf::SequenceLogProbResult::token_log_probs)
+        .def_readwrite("sequence_log_prob", &rlhf::SequenceLogProbResult::sequence_log_prob)
+        .def_readwrite("sequence_lengths", &rlhf::SequenceLogProbResult::sequence_lengths)
+        .def_readwrite("average_entropy", &rlhf::SequenceLogProbResult::average_entropy);
+
+    m.def("compute_sequence_log_probs", &rlhf::compute_sequence_log_probs,
+          py::arg("logits"), py::arg("targets"), py::arg("mask") = nullptr, py::arg("label_smoothing") = 0.0f);
+    m.def("masked_cross_entropy_loss", &rlhf::masked_cross_entropy_loss,
+          py::arg("logits"), py::arg("targets"), py::arg("mask") = nullptr, py::arg("label_smoothing") = 0.0f);
+    m.def("compute_token_entropy", &rlhf::compute_token_entropy,
+          py::arg("logits"));
+
+    // Phase 277: DPO
+    py::enum_<rlhf::DPOLossType>(m, "DPOLossType")
+        .value("Sigmoid", rlhf::DPOLossType::Sigmoid)
+        .value("Hinge", rlhf::DPOLossType::Hinge)
+        .value("IPO", rlhf::DPOLossType::IPO)
+        .value("KTO", rlhf::DPOLossType::KTO)
+        .export_values();
+
+    py::class_<rlhf::DPOResult>(m, "DPOResult")
+        .def(py::init<>())
+        .def_readwrite("loss", &rlhf::DPOResult::loss)
+        .def_readwrite("chosen_rewards", &rlhf::DPOResult::chosen_rewards)
+        .def_readwrite("rejected_rewards", &rlhf::DPOResult::rejected_rewards)
+        .def_readwrite("reward_margin", &rlhf::DPOResult::reward_margin)
+        .def_readwrite("accuracy", &rlhf::DPOResult::accuracy)
+        .def_readwrite("mean_loss", &rlhf::DPOResult::mean_loss)
+        .def_readwrite("mean_accuracy", &rlhf::DPOResult::mean_accuracy)
+        .def_readwrite("mean_reward_margin", &rlhf::DPOResult::mean_reward_margin);
+
+    m.def("compute_dpo_loss", &rlhf::compute_dpo_loss,
+          py::arg("pi_chosen_logps"), py::arg("pi_rejected_logps"),
+          py::arg("ref_chosen_logps"), py::arg("ref_rejected_logps"),
+          py::arg("beta") = 0.1f, py::arg("label_smoothing") = 0.0f,
+          py::arg("loss_type") = rlhf::DPOLossType::Sigmoid);
+    m.def("dpo_loss_backward", &rlhf::dpo_loss_backward,
+          py::arg("pi_chosen_logps"), py::arg("pi_rejected_logps"),
+          py::arg("ref_chosen_logps"), py::arg("ref_rejected_logps"),
+          py::arg("beta") = 0.1f, py::arg("label_smoothing") = 0.0f,
+          py::arg("loss_type") = rlhf::DPOLossType::Sigmoid);
+
+    // Phase 278: GAE
+    py::class_<rlhf::GAEResult>(m, "GAEResult")
+        .def(py::init<>())
+        .def_readwrite("advantages", &rlhf::GAEResult::advantages)
+        .def_readwrite("returns", &rlhf::GAEResult::returns)
+        .def_readwrite("td_errors", &rlhf::GAEResult::td_errors);
+
+    m.def("compute_gae", &rlhf::compute_gae,
+          py::arg("rewards"), py::arg("values"), py::arg("next_values") = nullptr,
+          py::arg("dones") = nullptr, py::arg("mask") = nullptr,
+          py::arg("gamma") = 0.99f, py::arg("lambda_") = 0.95f, py::arg("normalize") = true);
+
+    // Phase 279: PPO
+    py::class_<rlhf::PPOResult>(m, "PPOResult")
+        .def(py::init<>())
+        .def_readwrite("total_loss", &rlhf::PPOResult::total_loss)
+        .def_readwrite("policy_loss", &rlhf::PPOResult::policy_loss)
+        .def_readwrite("value_loss", &rlhf::PPOResult::value_loss)
+        .def_readwrite("entropy", &rlhf::PPOResult::entropy)
+        .def_readwrite("approx_kl", &rlhf::PPOResult::approx_kl)
+        .def_readwrite("clip_fraction", &rlhf::PPOResult::clip_fraction)
+        .def_readwrite("mean_policy_loss", &rlhf::PPOResult::mean_policy_loss)
+        .def_readwrite("mean_value_loss", &rlhf::PPOResult::mean_value_loss)
+        .def_readwrite("mean_entropy", &rlhf::PPOResult::mean_entropy)
+        .def_readwrite("mean_approx_kl", &rlhf::PPOResult::mean_approx_kl)
+        .def_readwrite("mean_clip_frac", &rlhf::PPOResult::mean_clip_frac);
+
+    m.def("compute_ppo_loss", &rlhf::compute_ppo_loss,
+          py::arg("log_probs"), py::arg("old_log_probs"), py::arg("advantages"),
+          py::arg("values"), py::arg("returns"), py::arg("old_values") = nullptr,
+          py::arg("mask") = nullptr, py::arg("clip_range") = 0.2f,
+          py::arg("vf_clip_range") = 0.2f, py::arg("vf_coef") = 0.5f,
+          py::arg("ent_coef") = 0.01f);
+    m.def("compute_kl_divergence", &rlhf::compute_kl_divergence,
+          py::arg("log_probs"), py::arg("ref_log_probs"),
+          py::arg("mask") = nullptr, py::arg("use_k3_estimator") = false);
+
+    // Phase 280: RLHF Trainer & Coordinator
+    py::class_<rlhf::RLHFConfig>(m, "RLHFConfig")
+        .def(py::init<>())
+        .def_readwrite("beta", &rlhf::RLHFConfig::beta)
+        .def_readwrite("gamma", &rlhf::RLHFConfig::gamma)
+        .def_readwrite("gae_lambda", &rlhf::RLHFConfig::gae_lambda)
+        .def_readwrite("clip_range", &rlhf::RLHFConfig::clip_range)
+        .def_readwrite("vf_clip_range", &rlhf::RLHFConfig::vf_clip_range)
+        .def_readwrite("vf_coef", &rlhf::RLHFConfig::vf_coef)
+        .def_readwrite("ent_coef", &rlhf::RLHFConfig::ent_coef)
+        .def_readwrite("learning_rate", &rlhf::RLHFConfig::learning_rate)
+        .def_readwrite("ppo_epochs", &rlhf::RLHFConfig::ppo_epochs)
+        .def_readwrite("batch_size", &rlhf::RLHFConfig::batch_size)
+        .def_readwrite("mini_batch_size", &rlhf::RLHFConfig::mini_batch_size)
+        .def_readwrite("normalize_advantages", &rlhf::RLHFConfig::normalize_advantages);
+
+    py::class_<rlhf::RLHFCoordinator::PPORolloutResult>(m, "PPORolloutResult")
+        .def_readwrite("gae", &rlhf::RLHFCoordinator::PPORolloutResult::gae)
+        .def_readwrite("ppo", &rlhf::RLHFCoordinator::PPORolloutResult::ppo);
+
+    py::class_<rlhf::RLHFCoordinator>(m, "RLHFCoordinator")
+        .def(py::init<const rlhf::RLHFConfig&>(), py::arg("config") = rlhf::RLHFConfig{})
+        .def("dpo_step", &rlhf::RLHFCoordinator::dpo_step,
+             py::arg("pi_chosen_logps"), py::arg("pi_rejected_logps"),
+             py::arg("ref_chosen_logps"), py::arg("ref_rejected_logps"),
+             py::arg("loss_type") = rlhf::DPOLossType::Sigmoid)
+        .def("process_ppo_rollout", &rlhf::RLHFCoordinator::process_ppo_rollout,
+             py::arg("log_probs"), py::arg("old_log_probs"), py::arg("rewards"),
+             py::arg("values"), py::arg("next_values") = nullptr,
+             py::arg("dones") = nullptr, py::arg("mask") = nullptr)
+        .def_property_readonly("config", [](const rlhf::RLHFCoordinator& self) { return self.config(); });
 }
 
 

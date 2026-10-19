@@ -87,6 +87,11 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-273** | **273** | **SmoothQuant W8A8 Outlier Migration & INT8 GEMM** | `include/openkl/quant/smoothquant.hpp`, `src/core/quant_smoothquant.cpp` | High | 🔴 High | CPU SIMD, Apple Silicon | ✅ Done |
 | **TSK-274** | **274** | **Fused Low-Bit GEMV Micro-Kernels (INT4/INT3/INT2)** | `include/openkl/quant/gemv.hpp`, `src/core/quant_gemv.cpp` | Very High | 🔴 High | Multi-Threaded SIMD | ✅ Done |
 | **TSK-275** | **275** | **Quantized Model Archive & Mixed-Precision Serving** | `include/openkl/quant/loader.hpp`, `src/core/quant_loader.cpp`, `python/openkl/quant/` | High | 🔴 High | Inference Serving Engine | ✅ Done |
+| **TSK-276** | **276** | **Sequence Log-Likelihood & Token Cross-Entropy** | `include/openkl/rlhf/log_prob.hpp`, `src/core/rlhf_log_prob.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-277** | **277** | **Direct Preference Optimization (DPO) Loss & Adjoint** | `include/openkl/rlhf/dpo.hpp`, `src/core/rlhf_dpo.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-278** | **278** | **Generalized Advantage Estimation (GAE-$\lambda$)** | `include/openkl/rlhf/gae.hpp`, `src/core/rlhf_gae.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-279** | **279** | **Proximal Policy Optimization (PPO) Clipped Surrogate** | `include/openkl/rlhf/ppo.hpp`, `src/core/rlhf_ppo.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
+| **TSK-280** | **280** | **Multi-Model RLHF Coordinator & Reference Model Sharding** | `include/openkl/rlhf/trainer.hpp`, `src/core/rlhf_trainer.cpp`, `python/openkl/rlhf/` | Very High | 🔴 High | Alignment Pipeline / Serving | ✅ Done |
 
 See **[docs/FUTURE_CUSTOM_NUMPY_TASKS.md](docs/FUTURE_CUSTOM_NUMPY_TASKS.md)** for detailed phase specifications, mathematical formulations, and engineering architecture.
 

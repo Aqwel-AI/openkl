@@ -7334,6 +7334,197 @@ int main() {
         std::cout << "[PASS] 84. Advanced Low-Bit Quantization & Weight-Only Kernels (Track N, Phases 271–275)" << std::endl;
     }
 
+    // =========================================================================
+    // SECTION 85: RLHF, DPO & Model Alignment (Track O, Phases 276–280)
+    // =========================================================================
+    {
+        std::cout << "\n--- Running Section 85: RLHF, DPO & Model Alignment (Track O) ---" << std::endl;
+        using namespace openkl;
+        using namespace openkl::rlhf;
+
+        // Phase 276: Sequence Log-Likelihood & Logit Cross-Entropy with Masking
+        {
+            int64_t B = 2, L = 4, V = 8;
+            auto logits = NDArray::create({B, L, V}, DataType::Float32);
+            auto targets = NDArray::create({B, L}, DataType::Int32);
+            auto mask = NDArray::create({B, L}, DataType::Float32);
+
+            float* plog = static_cast<float*>(logits->raw_data());
+            int32_t* ptar = static_cast<int32_t*>(targets->raw_data());
+            float* pmask = static_cast<float*>(mask->raw_data());
+
+            for (int64_t i = 0; i < logits->size(); ++i) plog[i] = 0.1f * ((i % 11) - 5);
+            for (int64_t i = 0; i < targets->size(); ++i) ptar[i] = static_cast<int32_t>(i % V);
+            for (int64_t i = 0; i < mask->size(); ++i) pmask[i] = (i % 2 == 0) ? 1.0f : 0.0f;
+
+            auto res = compute_sequence_log_probs(*logits, *targets, mask.get(), 0.0f);
+            ASSERT_TRUE(res.token_log_probs->shape() == std::vector<int64_t>({B, L}), "token_log_probs shape [B, L]");
+            ASSERT_TRUE(res.sequence_log_prob->shape() == std::vector<int64_t>({B}), "sequence_log_prob shape [B]");
+            ASSERT_TRUE(res.sequence_lengths->shape() == std::vector<int64_t>({B}), "sequence_lengths shape [B]");
+
+            auto loss = masked_cross_entropy_loss(*logits, *targets, mask.get(), 0.05f);
+            ASSERT_TRUE(loss->shape() == std::vector<int64_t>({1}), "loss shape [1]");
+            const float* ploss = static_cast<const float*>(loss->raw_data());
+            ASSERT_TRUE(ploss[0] > 0.0f, "Masked CE loss must be positive");
+
+            auto ent = compute_token_entropy(*logits);
+            ASSERT_TRUE(ent->shape() == std::vector<int64_t>({B, L}), "Entropy shape [B, L]");
+            std::cout << "  -> Phase 276: Sequence Log-Likelihood & Logit Cross-Entropy with Masking: PASS" << std::endl;
+        }
+
+        // Phase 277: Direct Preference Optimization (DPO) Loss & Reward Margins
+        {
+            int64_t B = 4;
+            auto pi_w = NDArray::create({B}, DataType::Float32);
+            auto pi_l = NDArray::create({B}, DataType::Float32);
+            auto ref_w = NDArray::create({B}, DataType::Float32);
+            auto ref_l = NDArray::create({B}, DataType::Float32);
+
+            float* pw = static_cast<float*>(pi_w->raw_data());
+            float* pl = static_cast<float*>(pi_l->raw_data());
+            float* rw = static_cast<float*>(ref_w->raw_data());
+            float* rl = static_cast<float*>(ref_l->raw_data());
+
+            for (int64_t b = 0; b < B; ++b) {
+                pw[b] = -1.0f; pl[b] = -3.0f;
+                rw[b] = -2.0f; rl[b] = -2.0f;
+            }
+
+            auto dpo_res = compute_dpo_loss(*pi_w, *pi_l, *ref_w, *ref_l, 0.1f, 0.0f, DPOLossType::Sigmoid);
+            ASSERT_TRUE(dpo_res.loss->shape() == std::vector<int64_t>({B}), "DPO loss shape [B]");
+            ASSERT_TRUE(dpo_res.mean_accuracy == 1.0f, "DPO accuracy must be 100% when chosen > rejected");
+            ASSERT_TRUE(dpo_res.mean_reward_margin > 0.0f, "DPO reward margin must be positive");
+
+            auto [g_w, g_l] = dpo_loss_backward(*pi_w, *pi_l, *ref_w, *ref_l, 0.1f, 0.0f, DPOLossType::Sigmoid);
+            const float* pgw = static_cast<const float*>(g_w->raw_data());
+            const float* pgl = static_cast<const float*>(g_l->raw_data());
+            for (int64_t b = 0; b < B; ++b) {
+                ASSERT_TRUE(pgw[b] < 0.0f, "Grad w must be negative (gradient descent pushes up pi_w)");
+                ASSERT_TRUE(pgl[b] > 0.0f, "Grad l must be positive (gradient descent pushes down pi_l)");
+            }
+
+            auto ipo_res = compute_dpo_loss(*pi_w, *pi_l, *ref_w, *ref_l, 0.1f, 0.0f, DPOLossType::IPO);
+            ASSERT_TRUE(ipo_res.loss->shape() == std::vector<int64_t>({B}), "IPO loss shape [B]");
+            std::cout << "  -> Phase 277: Direct Preference Optimization (DPO) Loss & Reward Margins: PASS" << std::endl;
+        }
+
+        // Phase 278: Generalized Advantage Estimation (GAE-lambda)
+        {
+            int64_t B = 2, T = 6;
+            auto rewards = NDArray::create({B, T}, DataType::Float32);
+            auto values = NDArray::create({B, T}, DataType::Float32);
+            auto dones = NDArray::create({B, T}, DataType::Float32);
+
+            float* pr = static_cast<float*>(rewards->raw_data());
+            float* pv = static_cast<float*>(values->raw_data());
+            float* pd = static_cast<float*>(dones->raw_data());
+
+            for (int64_t i = 0; i < B * T; ++i) {
+                pr[i] = 1.0f;
+                pv[i] = 2.0f;
+                pd[i] = 0.0f;
+            }
+            pd[B * T - 1] = 1.0f; // Terminal step
+
+            auto gae_res = compute_gae(*rewards, *values, nullptr, dones.get(), nullptr, 0.99f, 0.95f, true);
+            ASSERT_TRUE(gae_res.advantages->shape() == std::vector<int64_t>({B, T}), "GAE advantages shape [B, T]");
+            ASSERT_TRUE(gae_res.returns->shape() == std::vector<int64_t>({B, T}), "GAE returns shape [B, T]");
+            ASSERT_TRUE(gae_res.td_errors->shape() == std::vector<int64_t>({B, T}), "GAE td_errors shape [B, T]");
+
+            const float* padv = static_cast<const float*>(gae_res.advantages->raw_data());
+            float mean_adv = 0.0f;
+            for (int64_t i = 0; i < B * T; ++i) mean_adv += padv[i];
+            mean_adv /= static_cast<float>(B * T);
+            ASSERT_FLOAT_NEAR(mean_adv, 0.0f, 1e-4f, "Normalized advantages mean must be zero");
+            std::cout << "  -> Phase 278: Generalized Advantage Estimation (GAE-lambda): PASS" << std::endl;
+        }
+
+        // Phase 279: Proximal Policy Optimization (PPO) Clipped Surrogate Loss
+        {
+            int64_t B = 2, T = 4;
+            auto log_probs = NDArray::create({B, T}, DataType::Float32);
+            auto old_log_probs = NDArray::create({B, T}, DataType::Float32);
+            auto advantages = NDArray::create({B, T}, DataType::Float32);
+            auto values = NDArray::create({B, T}, DataType::Float32);
+            auto returns = NDArray::create({B, T}, DataType::Float32);
+
+            float* plp = static_cast<float*>(log_probs->raw_data());
+            float* polp = static_cast<float*>(old_log_probs->raw_data());
+            float* padv = static_cast<float*>(advantages->raw_data());
+            float* pv = static_cast<float*>(values->raw_data());
+            float* pret = static_cast<float*>(returns->raw_data());
+
+            for (int64_t i = 0; i < B * T; ++i) {
+                plp[i] = -1.2f;
+                polp[i] = -1.0f;
+                padv[i] = 0.5f;
+                pv[i] = 1.0f;
+                pret[i] = 1.5f;
+            }
+
+            auto ppo_res = compute_ppo_loss(*log_probs, *old_log_probs, *advantages, *values, *returns);
+            ASSERT_TRUE(ppo_res.total_loss->shape() == std::vector<int64_t>({B, T}), "PPO total_loss shape [B, T]");
+            ASSERT_TRUE(ppo_res.policy_loss->shape() == std::vector<int64_t>({B, T}), "PPO policy_loss shape [B, T]");
+            ASSERT_TRUE(ppo_res.value_loss->shape() == std::vector<int64_t>({B, T}), "PPO value_loss shape [B, T]");
+            ASSERT_TRUE(ppo_res.mean_approx_kl >= 0.0f, "Approx KL non-negative");
+
+            auto kl_std = compute_kl_divergence(*log_probs, *old_log_probs, nullptr, false);
+            auto kl_k3 = compute_kl_divergence(*log_probs, *old_log_probs, nullptr, true);
+            ASSERT_TRUE(kl_std->shape() == log_probs->shape(), "KL shape matches input");
+            ASSERT_TRUE(kl_k3->shape() == log_probs->shape(), "KL k3 shape matches input");
+            std::cout << "  -> Phase 279: Proximal Policy Optimization (PPO) Clipped Surrogate Loss: PASS" << std::endl;
+        }
+
+        // Phase 280: RLHF Trainer & Coordinator
+        {
+            RLHFConfig cfg;
+            cfg.beta = 0.05f;
+            cfg.gamma = 0.99f;
+            cfg.gae_lambda = 0.95f;
+            cfg.clip_range = 0.2f;
+
+            RLHFCoordinator coord(cfg);
+            ASSERT_TRUE(coord.config().beta == 0.05f, "Coordinator config beta match");
+
+            int64_t B = 2;
+            auto pw = NDArray::create({B}, DataType::Float32);
+            auto pl = NDArray::create({B}, DataType::Float32);
+            auto rw = NDArray::create({B}, DataType::Float32);
+            auto rl = NDArray::create({B}, DataType::Float32);
+            float* ppw = static_cast<float*>(pw->raw_data());
+            float* ppl = static_cast<float*>(pl->raw_data());
+            float* prw = static_cast<float*>(rw->raw_data());
+            float* prl = static_cast<float*>(rl->raw_data());
+            for (int64_t b = 0; b < B; ++b) {
+                ppw[b] = -0.5f; ppl[b] = -1.5f;
+                prw[b] = -1.0f; prl[b] = -1.0f;
+            }
+
+            auto dpo_out = coord.dpo_step(*pw, *pl, *rw, *rl);
+            ASSERT_TRUE(dpo_out.mean_accuracy == 1.0f, "Coordinator DPO step accuracy");
+
+            int64_t T = 3;
+            auto lp = NDArray::create({B, T}, DataType::Float32);
+            auto olp = NDArray::create({B, T}, DataType::Float32);
+            auto rew = NDArray::create({B, T}, DataType::Float32);
+            auto val = NDArray::create({B, T}, DataType::Float32);
+            for (int64_t i = 0; i < B * T; ++i) {
+                static_cast<float*>(lp->raw_data())[i] = -0.5f;
+                static_cast<float*>(olp->raw_data())[i] = -0.5f;
+                static_cast<float*>(rew->raw_data())[i] = 1.0f;
+                static_cast<float*>(val->raw_data())[i] = 0.8f;
+            }
+
+            auto ppo_rollout = coord.process_ppo_rollout(*lp, *olp, *rew, *val);
+            ASSERT_TRUE(ppo_rollout.gae.advantages->shape() == std::vector<int64_t>({B, T}), "Rollout GAE advantages shape");
+            ASSERT_TRUE(ppo_rollout.ppo.total_loss->shape() == std::vector<int64_t>({B, T}), "Rollout PPO loss shape");
+
+            std::cout << "  -> Phase 280: RLHF Trainer & Coordinator Pipeline: PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 85. RLHF, DPO & Model Alignment (Track O, Phases 276–280)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;
