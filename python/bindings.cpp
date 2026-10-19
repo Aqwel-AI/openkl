@@ -2002,8 +2002,19 @@ PYBIND11_MODULE(_openkl, m) {
     };
 
     auto parse_ndarray_device = [](const std::string& str) -> DeviceType {
-        if (str == "metal" || str == "Metal") return DeviceType::Metal;
-        if (str == "cuda"  || str == "CUDA")  return DeviceType::CUDA;
+        std::string s = str;
+        for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (s == "metal") return DeviceType::Metal;
+        if (s == "cuda")  return DeviceType::CUDA;
+        if (s == "gpu") {
+#if defined(__APPLE__)
+            return DeviceType::Metal;
+#elif defined(OPENKL_ENABLE_CUDA)
+            return DeviceType::CUDA;
+#else
+            return DeviceType::CPU;
+#endif
+        }
         return DeviceType::CPU;
     };
 

@@ -28,6 +28,38 @@ uint16 = "uint16"
 uint8 = "uint8"
 bool_ = "bool"
 
+_DEFAULT_DEVICE: str = "cpu"
+
+def set_device(device: str) -> None:
+    """Set global default device for array allocations and operations ('cpu', 'gpu', 'metal', 'cuda', 'auto')."""
+    global _DEFAULT_DEVICE
+    dev = str(device).lower().strip()
+    if dev in ("gpu", "metal", "cuda", "cpu", "auto"):
+        _DEFAULT_DEVICE = dev
+    else:
+        raise ValueError(f"Unknown device: {device}. Supported: 'cpu', 'gpu', 'metal', 'cuda', 'auto'")
+
+def get_device() -> str:
+    """Get the current default execution device."""
+    return _DEFAULT_DEVICE
+
+class _DeviceContext:
+    def __init__(self, device: str):
+        self.device = str(device).lower().strip()
+        self.prev = None
+
+    def __enter__(self):
+        self.prev = get_device()
+        set_device(self.device)
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        set_device(self.prev)
+
+def device(dev: str) -> _DeviceContext:
+    """Scoped context manager for device placement: `with okl.device('gpu'):`"""
+    return _DeviceContext(dev)
+
 import array as _py_array
 
 def _shape_and_flatten(obj: Any) -> Tuple[Tuple[int, ...], List[Any]]:
@@ -53,16 +85,17 @@ def _shape_and_flatten(obj: Any) -> Tuple[Tuple[int, ...], List[Any]]:
 def array(object: Any, 
           dtype: Optional[str] = None, 
           copy: bool = True, 
-          device: str = "cpu", 
+          device: Optional[str] = None, 
           order: str = "C",
           requires_grad: bool = False) -> NDArray:
     """
     Create an OpenKL NDArray from any sequence, buffer, or array.
     100% standalone implementation with zero runtime dependency on NumPy.
     """
+    dev = device if device is not None else get_device()
     if isinstance(object, NDArray):
         if copy:
-            arr = NDArray.from_buffer(object._handle, dtype=dtype or object.dtype, device=device, copy=True)
+            arr = NDArray.from_buffer(object._handle, dtype=dtype or object.dtype, device=dev, copy=True)
             arr.requires_grad = requires_grad
             return arr
         object.requires_grad = requires_grad
@@ -77,14 +110,14 @@ def array(object: Any,
 
 
     if hasattr(object, "__array_interface__"):
-        arr = NDArray.from_buffer(object, dtype="", device=device, copy=copy)
+        arr = NDArray.from_buffer(object, dtype="", device=dev, copy=copy)
         if dtype and arr.dtype != str(dtype).lower():
             arr = arr.astype(str(dtype).lower())
         arr.requires_grad = requires_grad
         return arr
 
     if isinstance(object, (bytes, bytearray, memoryview)):
-        arr = NDArray.from_buffer(object, dtype=dtype or "", device=device, copy=copy)
+        arr = NDArray.from_buffer(object, dtype=dtype or "", device=dev, copy=copy)
         arr.requires_grad = requires_grad
         return arr
 
@@ -94,8 +127,8 @@ def array(object: Any,
             arr = arr.astype(dtype)
         if copy:
             arr = arr.copy()
-        if device and device.lower() != "cpu":
-            arr = arr.to_device(device)
+        if dev and dev.lower() != "cpu":
+            arr = arr.to_device(dev)
         arr.requires_grad = requires_grad
         return arr
 
@@ -197,7 +230,7 @@ def array(object: Any,
     else:
         buf = _py_array.array('d', [float(x) for x in flat])
 
-    arr = NDArray.from_buffer(buf, dtype=target_dt, device=device, copy=True)
+    arr = NDArray.from_buffer(buf, dtype=target_dt, device=dev, copy=True)
     if len(shape) > 1 or shape == ():
         arr = arr.reshape(shape)
     if order == "F":
@@ -207,32 +240,36 @@ def array(object: Any,
 
 def zeros(shape: Union[int, Tuple[int, ...], List[int]], 
           dtype: str = "float64", 
-          device: str = "cpu",
+          device: Optional[str] = None,
           requires_grad: bool = False) -> NDArray:
-    arr = NDArray.zeros(shape, dtype=dtype, device=device)
+    dev = device if device is not None else get_device()
+    arr = NDArray.zeros(shape, dtype=dtype, device=dev)
     arr.requires_grad = requires_grad
     return arr
 
 def ones(shape: Union[int, Tuple[int, ...], List[int]], 
          dtype: str = "float64", 
-         device: str = "cpu",
+         device: Optional[str] = None,
          requires_grad: bool = False) -> NDArray:
-    arr = NDArray.ones(shape, dtype=dtype, device=device)
+    dev = device if device is not None else get_device()
+    arr = NDArray.ones(shape, dtype=dtype, device=dev)
     arr.requires_grad = requires_grad
     return arr
 
 def empty(shape: Union[int, Tuple[int, ...], List[int]], 
           dtype: str = "float64", 
-          device: str = "cpu", 
+          device: Optional[str] = None, 
           order: str = "C") -> NDArray:
-    return NDArray.create(shape, dtype=dtype, device=device, fortran_order=(order == "F"))
+    dev = device if device is not None else get_device()
+    return NDArray.create(shape, dtype=dtype, device=dev, fortran_order=(order == "F"))
 
 def full(shape: Union[int, Tuple[int, ...], List[int]], 
          fill_value: Any, 
          dtype: Optional[str] = None, 
-         device: str = "cpu") -> NDArray:
+         device: Optional[str] = None) -> NDArray:
     """Return a new array of given shape and type, filled with fill_value."""
-    arr = zeros(shape, dtype=dtype or "float64", device=device)
+    dev = device if device is not None else get_device()
+    arr = zeros(shape, dtype=dtype or "float64", device=dev)
     if fill_value != 0:
         arr = arr + fill_value
     return arr
@@ -271,8 +308,8 @@ def linspace(start: float, stop: float, num: int = 50, endpoint: bool = True, dt
     vals = [float(start) + i * step for i in range(num)]
     return array(vals, dtype=dtype or "float64")
 
-def asarray(a: Any, dtype: Optional[str] = None, device: str = "cpu") -> NDArray:
-    if isinstance(a, NDArray) and (dtype is None or a.dtype == dtype):
+def asarray(a: Any, dtype: Optional[str] = None, device: Optional[str] = None) -> NDArray:
+    if isinstance(a, NDArray) and (dtype is None or a.dtype == dtype) and (device is None or a.device == device):
         return a
     return array(a, dtype=dtype, copy=False, device=device)
 

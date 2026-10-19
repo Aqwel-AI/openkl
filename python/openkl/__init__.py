@@ -1117,34 +1117,45 @@ def backend_info() -> dict:
         "zero_copy_support": has_metal, # Metal on Apple Silicon UMA supports true unified zero-copy
     }
 
-# Hardware-Accelerated Custom NumPy & Plot Engine (Phases 101–200)
+# Hardware-Accelerated Array & Plot Engine
 from .ndarray import NDArray
 from . import numpy
-from .numpy import (
-    array, zeros, ones, empty, asarray, ascontiguousarray, from_dlpack,
+from . import klarray
+from . import array
+from .klarray import (
+    zeros, ones, empty, asarray, ascontiguousarray, from_dlpack,
+    set_device, get_device, device,
     quantize_int8, dequantize_int8, quantize_int4, dequantize_int4,
     quantize_fp8, dequantize_fp8, matmul_quantized,
     bfloat16, bf16, fp8_e4m3, fp8_e5m2, int4
 )
-from .numpy import random
-from .numpy import fft
-from .numpy import linalg
+from .klarray import random
+from .klarray import fft
+from .klarray import linalg
 
 from . import plot
 from . import pyplot
 from .pyplot import figure, subplots
 
-# Unified 3-in-1 Ecosystem Drop-in Aliases (Pandas + NumPy + Matplotlib)
+# Unified Ecosystem Aliases
 knp = numpy
 np = numpy
+kla = klarray
+ka = array
 plt = pyplot
 
 __all__.extend([
     "NDArray",
+    "klarray",
+    "kla",
+    "array",
+    "ka",
+    "set_device",
+    "get_device",
+    "device",
     "numpy",
     "knp",
     "np",
-    "array",
     "zeros",
     "ones",
     "empty",
