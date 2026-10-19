@@ -578,7 +578,48 @@ flowchart TD
 * **Technical Scope**:
   - `RLHFConfig` hyperparameter container covering learning rates, clipping ranges, GAE coefficients, and loss weights.
   - `RLHFCoordinator` engine executing complete `dpo_step` updates and PPO rollout parsing.
-  - Pythonic modules in `openkl.rlhf`: `compute_sequence_log_probs`, `compute_dpo_loss`, `compute_gae`, `compute_ppo_loss`, `RLHFTrainer`.
+---
+
+### 13. Track P: Autonomous Native Query Optimizer & Adaptive Execution (Phases 281–285) - [COMPLETED]
+
+#### Phase 281: HyperLogLog & Count-Min Sketch Approximate Statistics
+* **Objective**: Streaming single-pass cardinality and frequency estimation with bounded relative error.
+* **Technical Scope**:
+  - 64-bit HyperLogLog counter (`HyperLogLog64`) with configurable register precision $p \in [4, 18]$ and standard error $\le 1.04 / \sqrt{m}$.
+  - Dynamic bias correction with small-range linear counting and large-range 64-bit Flajolet adjustment.
+  - Mergeable union, intersection estimation ($|A \cap B| = |A| + |B| - |A \cup B|$), and Jaccard similarity estimation.
+  - Count-Min Sketch (`CountMinSketch64`) with optional conservative updates, inner products, and top-$k$ heavy hitters tracking.
+
+#### Phase 282: Cost-Based Dynamic Programming Join Order Optimizer
+* **Objective**: Exhaustive bushy join tree exploration for multi-way table joins ($N \le 16$) with physical hardware cost modeling.
+* **Technical Scope**:
+  - Relational join hypergraph representation with table stats, equijoin predicates, and selectivities.
+  - Hardware cost metrics accounting for memory bandwidth ($B_{\text{mem}}$), hash build/probe costs, and CPU comparison overheads.
+  - Exact DP-size algorithm exploring bushy trees, cross-product avoidance heuristics, and physical operator selection (HashJoin Left/Right, BroadcastHashJoin, SortMergeJoin).
+  - Formatted ASCII explain tree generator showing cost and cardinality breakdowns.
+
+#### Phase 283: Adaptive Query Execution (AQE) & Runtime Skew Re-Planning
+* **Objective**: Dynamic runtime plan re-optimization at materialization boundaries and stage barriers.
+* **Technical Scope**:
+  - Stage execution barriers collecting actual row counts, byte volumes, and partition metrics.
+  - Dynamic join conversion switching Hash Join to Broadcast Hash Join when build side cardinality falls below threshold.
+  - Data skew detection ($P_i > 2.5 \times \text{median}$) and automatic skewed partition splitting into sub-tasks.
+  - Dynamic coalescing of small adjacent partitions into single execution tasks to reduce dispatch latency.
+
+#### Phase 284: Self-Tuning Secondary Indices & Automatic Materialized Views
+* **Objective**: Automated index candidate selection, bit-sliced range evaluation, and incremental view maintenance.
+* **Technical Scope**:
+  - Workload access frequency analyzer tracking filter predicates, join keys, and group-by dimensions.
+  - Bit-Sliced Index (`BitSlicedIndex`) storing integer columns across bit-plane slices for SIMD bitwise range queries ($<, \le, >, \ge, ==, \text{between}$) without decompression.
+  - Instantaneous bit-sliced popcount summation: $\sum C_i = \sum_{b=0}^{B-1} 2^b \cdot \text{popcount}(S_b \wedge \text{mask})$.
+  - Incremental Materialized View engine (`MaterializedViewEngine`) applying delta appends in $O(|\Delta T|)$ instead of re-scanning base tables.
+
+#### Phase 285: Multi-Query Subexpression Merging & Shared Memory Scan
+* **Objective**: Multi-query plan DAG merging and cooperative shared columnar scans.
+* **Technical Scope**:
+  - Canonical deterministic subexpression fingerprinting and Common Subexpression Elimination (CSE).
+  - Multi-Query DAG optimizer (`MultiQueryOptimizer`) consolidating redundant scans, filters, and projections across batched queries.
+  - Cooperative shared-memory scan pipeline (`SharedScanPipeline`) broadcasting single-pass columnar chunks to $K$ independent query consumers, yielding $K\times$ DRAM bandwidth savings.
 
 ---
 

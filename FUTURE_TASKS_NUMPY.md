@@ -92,6 +92,11 @@ This file serves as a root pointer to the comprehensive future roadmap for OpenK
 | **TSK-278** | **278** | **Generalized Advantage Estimation (GAE-$\lambda$)** | `include/openkl/rlhf/gae.hpp`, `src/core/rlhf_gae.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
 | **TSK-279** | **279** | **Proximal Policy Optimization (PPO) Clipped Surrogate** | `include/openkl/rlhf/ppo.hpp`, `src/core/rlhf_ppo.cpp` | High | 🔴 High | CPU SIMD, Metal | ✅ Done |
 | **TSK-280** | **280** | **Multi-Model RLHF Coordinator & Reference Model Sharding** | `include/openkl/rlhf/trainer.hpp`, `src/core/rlhf_trainer.cpp`, `python/openkl/rlhf/` | Very High | 🔴 High | Alignment Pipeline / Serving | ✅ Done |
+| **TSK-281** | **281** | **HyperLogLog & Count-Min Sketch Approximate Statistics** | `include/openkl/optimizer/sketches.hpp`, `src/core/opt_sketches.cpp` | High | 🔴 High | Ingestion / Columnar | ✅ Done |
+| **TSK-282** | **282** | **Cost-Based Dynamic Programming Join Order Optimizer** | `include/openkl/optimizer/join_order.hpp`, `src/core/opt_join_order.cpp` | Very High | 🔴 High | Multi-Way Bushy Join | ✅ Done |
+| **TSK-283** | **283** | **Adaptive Query Execution (AQE) & Skew Re-Planning** | `include/openkl/optimizer/aqe.hpp`, `src/core/opt_aqe.cpp` | High | 🔴 High | Runtime Adaptation | ✅ Done |
+| **TSK-284** | **284** | **Self-Tuning Bit-Sliced Indices & Materialized Views** | `include/openkl/optimizer/self_tuning.hpp`, `src/core/opt_self_tuning.cpp` | High | 🔴 High | Bit-Sliced / Aggregation | ✅ Done |
+| **TSK-285** | **285** | **Multi-Query Subexpression Merging & Shared Memory Scan** | `include/openkl/optimizer/multi_query.hpp`, `src/core/opt_multi_query.cpp`, `python/openkl/optimizer/` | Very High | 🔴 High | Multi-Query Optimizer | ✅ Done |
 
 See **[docs/FUTURE_CUSTOM_NUMPY_TASKS.md](docs/FUTURE_CUSTOM_NUMPY_TASKS.md)** for detailed phase specifications, mathematical formulations, and engineering architecture.
 

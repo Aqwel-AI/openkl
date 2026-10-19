@@ -62,6 +62,7 @@
 #include "openkl/diffusion.hpp"
 #include "openkl/quant.hpp"
 #include "openkl/rlhf.hpp"
+#include "openkl/optimizer.hpp"
 
 // Distributed
 #include "openkl/distributed/consensus.hpp"

@@ -7525,6 +7525,252 @@ int main() {
         std::cout << "[PASS] 85. RLHF, DPO & Model Alignment (Track O, Phases 276–280)" << std::endl;
     }
 
+    {
+        std::cout << "\n--- Running Section 86: Autonomous Native Query Optimizer & Adaptive Execution (Track P) ---" << std::endl;
+        using namespace openkl;
+        using namespace openkl::optimizer;
+
+        // Phase 281: HyperLogLog & Count-Min Sketch Approximate Statistics
+        {
+            HyperLogLog64 hll(12); // m = 4096 registers, std err ~ 1.6%
+            ASSERT_TRUE(hll.num_registers() == 4096, "HLL num_registers == 4096");
+            ASSERT_TRUE(hll.standard_error() < 0.02, "HLL standard error < 2%");
+
+            size_t true_cardinality = 20000;
+            for (size_t i = 0; i < true_cardinality; ++i) {
+                hll.add_int64(static_cast<int64_t>(i));
+            }
+            double est = hll.estimate_cardinality();
+            double relative_err = std::abs(est - static_cast<double>(true_cardinality)) / static_cast<double>(true_cardinality);
+            ASSERT_TRUE(relative_err < 0.05, "HLL relative error < 5% on 20k distinct items");
+
+            // Merge / union test
+            HyperLogLog64 hll2(12);
+            for (size_t i = 10000; i < 30000; ++i) {
+                hll2.add_int64(static_cast<int64_t>(i));
+            }
+            double union_card = HyperLogLog64::compute_union(hll, hll2).estimate_cardinality();
+            double union_err = std::abs(union_card - 30000.0) / 30000.0;
+            ASSERT_TRUE(union_err < 0.06, "HLL union error < 6% on 30k union");
+
+            double jaccard = HyperLogLog64::estimate_jaccard(hll, hll2);
+            // Expected Jaccard: 10000 / 30000 = 0.333
+            ASSERT_TRUE(jaccard > 0.25 && jaccard < 0.45, "HLL Jaccard estimate near 0.33");
+
+            // Count-Min Sketch test
+            CountMinSketch64 cms(2048, 5, true);
+            cms.update_string("apple", 150);
+            cms.update_string("banana", 80);
+            cms.update_string("cherry", 25);
+            for (int i = 0; i < 500; ++i) {
+                cms.update_string("fruit_" + std::to_string(i), 1);
+            }
+
+            ASSERT_TRUE(cms.estimate_string("apple") >= 150, "CMS overestimate bound for apple");
+            ASSERT_TRUE(cms.estimate_string("banana") >= 80, "CMS overestimate bound for banana");
+            ASSERT_TRUE(cms.estimate_string("nonexistent") <= 2, "CMS near zero for nonexistent");
+
+            auto heavy = cms.get_heavy_hitters(0.05); // >= 5% of total count
+            ASSERT_TRUE(!heavy.empty(), "CMS heavy hitters found");
+            ASSERT_TRUE(heavy[0].key == "apple", "Top heavy hitter is apple");
+
+            std::cout << "  -> Phase 281: HyperLogLog & Count-Min Sketch Approximate Statistics: PASS" << std::endl;
+        }
+
+        // Phase 282: Cost-Based Dynamic Programming Join Order Optimizer
+        {
+            DPJoinOptimizer opt;
+            uint32_t t_lineitem = opt.add_table("lineitem", 6000000.0, 120.0);
+            uint32_t t_orders = opt.add_table("orders", 1500000.0, 80.0);
+            uint32_t t_customer = opt.add_table("customer", 150000.0, 64.0);
+            uint32_t t_nation = opt.add_table("nation", 25.0, 32.0);
+
+            opt.add_predicate(t_lineitem, "l_orderkey", t_orders, "o_orderkey", 0.001);
+            opt.add_predicate(t_orders, "o_custkey", t_customer, "c_custkey", 0.005);
+            opt.add_predicate(t_customer, "c_nationkey", t_nation, "n_nationkey", 0.04);
+
+            auto plan = opt.optimize();
+            ASSERT_TRUE(plan != nullptr, "DPJoinOptimizer produced optimal plan");
+            ASSERT_TRUE(plan->total_cost > 0.0, "Plan cost must be positive");
+            ASSERT_TRUE(plan->estimated_rows > 0.0, "Plan estimated rows must be positive");
+
+            std::string expl = plan->explain(0);
+            ASSERT_TRUE(expl.find("lineitem") != std::string::npos, "Explain tree contains lineitem");
+            ASSERT_TRUE(expl.find("nation") != std::string::npos, "Explain tree contains nation");
+
+            std::cout << "  -> Phase 282: Cost-Based Dynamic Programming Join Order Optimizer: PASS" << std::endl;
+        }
+
+        // Phase 283: Adaptive Query Execution (AQE) & Runtime Skew Re-Planning
+        {
+            AQECoordinator aqe(10 * 1024 * 1024, 50000, 2.5, 5000, 32 * 1024 * 1024);
+
+            // 1. Dynamic Join Strategy Conversion
+            StageMetrics build_metrics;
+            build_metrics.stage_id = 1;
+            build_metrics.stage_name = "BuildCustomer";
+            build_metrics.total_rows = 15000; // Below 50,000 broadcast threshold
+            build_metrics.total_bytes = 1024 * 1024;
+            aqe.record_stage_completion(build_metrics);
+
+            auto join_update = aqe.check_join_strategy_conversion(1, PhysicalJoinType::HashJoinBuildLeft);
+            ASSERT_TRUE(join_update.action == AdaptiveActionType::ConvertToBroadcastJoin, "AQE converted to broadcast");
+            ASSERT_TRUE(join_update.new_join_op == PhysicalJoinType::BroadcastHashJoin, "New op is BroadcastHashJoin");
+
+            // 2. Data Skew Detection & Partition Splitting
+            StageMetrics shuffle_metrics;
+            shuffle_metrics.stage_id = 2;
+            shuffle_metrics.stage_name = "ShuffleJoin";
+            shuffle_metrics.partitions = {
+                {0, 1000, 64000, false},
+                {1, 1200, 76800, false},
+                {2, 1100, 70400, false},
+                {3, 60000, 3840000, false} // Skewed partition (> 2.5x median)
+            };
+            shuffle_metrics.total_rows = 63300;
+            aqe.record_stage_completion(shuffle_metrics);
+
+            auto skew_update = aqe.detect_and_split_skew(2);
+            ASSERT_TRUE(skew_update.action == AdaptiveActionType::SplitSkewedPartition, "Skew detected");
+            ASSERT_TRUE(skew_update.affected_partitions.size() == 1, "One partition affected");
+            ASSERT_TRUE(skew_update.affected_partitions[0] == 3, "Partition 3 is skewed");
+            ASSERT_TRUE(skew_update.num_splits > 1, "Split into multiple sub-partitions");
+
+            auto scheduled_tasks = aqe.schedule_next_stage_tasks(2);
+            ASSERT_TRUE(scheduled_tasks.size() > 4, "Scheduled tasks expanded due to skew splits");
+
+            // 3. Small Partition Coalescing
+            StageMetrics small_parts;
+            small_parts.stage_id = 3;
+            small_parts.partitions = {
+                {0, 500, 5000, false},
+                {1, 600, 6000, false},
+                {2, 400, 4000, false}
+            };
+            aqe.record_stage_completion(small_parts);
+            auto coalesced = aqe.coalesce_partitions(3);
+            ASSERT_TRUE(coalesced.size() == 1, "Small partitions coalesced into 1 task");
+
+            std::cout << "  -> Phase 283: Adaptive Query Execution (AQE) & Runtime Skew Re-Planning: PASS" << std::endl;
+        }
+
+        // Phase 284: Self-Tuning Secondary Indices & Automatic Materialized Views
+        {
+            // Bit-Sliced Index test
+            BitSlicedIndex bsi(16); // 16-bit integers
+            std::vector<uint32_t> data = {10, 25, 50, 75, 100, 150, 200, 500};
+            bsi.build_from_uint32(data.data(), data.size());
+            ASSERT_TRUE(bsi.num_rows() == 8, "BSI rows == 8");
+
+            auto lt_50 = bsi.evaluate_less_than(50);
+            // 10, 25 are < 50
+            ASSERT_TRUE(lt_50[0] == 1 && lt_50[1] == 1 && lt_50[2] == 0, "BSI < 50 matches rows 0, 1");
+
+            auto ge_100 = bsi.evaluate_greater_equal(100);
+            // 100, 150, 200, 500 are >= 100
+            ASSERT_TRUE(ge_100[4] == 1 && ge_100[5] == 1 && ge_100[6] == 1 && ge_100[7] == 1, "BSI >= 100 matches rows 4..7");
+
+            uint64_t sum_all = bsi.compute_sum_all();
+            uint64_t expected_sum = 10 + 25 + 50 + 75 + 100 + 150 + 200 + 500;
+            ASSERT_TRUE(sum_all == expected_sum, "BSI bit-sliced sum matches arithmetic sum");
+
+            // Workload Analyzer & Materialized View test
+            WorkloadAnalyzer wa;
+            for (int i = 0; i < 10; ++i) {
+                wa.record_filter("sales", "amount", ">", 0.05);
+                wa.record_group_by("sales", "store_id", "revenue", "SUM");
+            }
+            auto rec_indices = wa.recommend_indices("sales", 5);
+            ASSERT_TRUE(!rec_indices.empty() && rec_indices[0] == "amount", "Recommended amount index");
+
+            auto rec_mvs = wa.recommend_materialized_views("sales", 3);
+            ASSERT_TRUE(!rec_mvs.empty() && rec_mvs[0].group_col == "store_id", "Recommended store_id MV");
+
+            // Incremental Materialized View Maintenance
+            ViewDefinition vdef{"mv_store_rev", "sales", "store_id", "revenue", "SUM"};
+            auto c_store = Column::from_strings({"S1", "S2", "S1", "S3"});
+            c_store->set_name("store_id");
+            auto c_rev = Column::from_vector(std::vector<double>{100.0, 200.0, 50.0, 300.0});
+            c_rev->set_name("revenue");
+
+            auto base_tbl = std::make_shared<Table>();
+            base_tbl->add_column(c_store);
+            base_tbl->add_column(c_rev);
+
+            MaterializedView mv(vdef);
+            mv.build_initial(*base_tbl);
+            ASSERT_TRUE(mv.num_rows() == 3, "MV initial has 3 stores (S1, S2, S3)");
+
+            // Append Delta
+            auto d_store = Column::from_strings({"S1", "S4"});
+            d_store->set_name("store_id");
+            auto d_rev = Column::from_vector(std::vector<double>{50.0, 400.0});
+            d_rev->set_name("revenue");
+
+            auto delta_tbl = std::make_shared<Table>();
+            delta_tbl->add_column(d_store);
+            delta_tbl->add_column(d_rev);
+
+            mv.apply_delta(*delta_tbl);
+            ASSERT_TRUE(mv.num_rows() == 4, "MV has 4 stores after delta");
+            ASSERT_TRUE(mv.total_delta_rows_applied() == 6, "Total 6 rows processed");
+
+            std::cout << "  -> Phase 284: Self-Tuning Secondary Indices & Automatic Materialized Views: PASS" << std::endl;
+        }
+
+        // Phase 285: Multi-Query Subexpression Merging & Common Plan Elimination
+        {
+            MultiQueryOptimizer mqo;
+
+            // Q1: Scan(users) -> Filter(age > 18) -> Project(id, name)
+            auto scan1 = std::make_shared<QueryExprNode>();
+            scan1->op = QueryOpType::Scan; scan1->table_name = "users";
+            auto filt1 = std::make_shared<QueryExprNode>();
+            filt1->op = QueryOpType::Filter; filt1->expression = "age > 18"; filt1->children = {scan1};
+            auto proj1 = std::make_shared<QueryExprNode>();
+            proj1->op = QueryOpType::Project; proj1->expression = "id, name"; proj1->children = {filt1};
+            mqo.add_query(proj1);
+
+            // Q2: Scan(users) -> Filter(age > 18) -> Project(id, email)
+            auto scan2 = std::make_shared<QueryExprNode>();
+            scan2->op = QueryOpType::Scan; scan2->table_name = "users";
+            auto filt2 = std::make_shared<QueryExprNode>();
+            filt2->op = QueryOpType::Filter; filt2->expression = "age > 18"; filt2->children = {scan2};
+            auto proj2 = std::make_shared<QueryExprNode>();
+            proj2->op = QueryOpType::Project; proj2->expression = "id, email"; proj2->children = {filt2};
+            mqo.add_query(proj2);
+
+            auto merged_dag = mqo.optimize();
+            ASSERT_TRUE(merged_dag.total_original_nodes == 6, "Total orig nodes == 6");
+            ASSERT_TRUE(merged_dag.shared_subexpressions_found >= 1, "Shared Filter(age > 18) subexpression found");
+            ASSERT_TRUE(merged_dag.merged_nodes_count < 6, "Merged nodes count < 6");
+            ASSERT_TRUE(merged_dag.estimated_bandwidth_savings_pct > 0.0, "Bandwidth savings > 0");
+
+            // Shared Scan Pipeline test
+            SharedScanPipeline pipeline(512);
+            uint32_t c1 = pipeline.add_consumer("val", ">", 50.0);
+            uint32_t c2 = pipeline.add_consumer("val", "<", 25.0);
+            uint32_t c3 = pipeline.add_consumer("val", ">=", 75.0);
+
+            auto src_tbl = std::make_shared<Table>();
+            std::vector<double> vals;
+            for (int i = 0; i < 2000; ++i) vals.push_back(static_cast<double>(i % 100));
+            auto col_val = Column::from_vector(vals);
+            col_val->set_name("val");
+            src_tbl->add_column(col_val);
+
+            pipeline.execute_scan(*src_tbl);
+            ASSERT_TRUE(pipeline.bandwidth_reduction_factor() == 3.0, "Bandwidth reduction factor is 3.0x");
+            ASSERT_TRUE(pipeline.consumers()[c1].matched_rows > 0, "Consumer 1 matched rows");
+            ASSERT_TRUE(pipeline.consumers()[c2].matched_rows > 0, "Consumer 2 matched rows");
+            ASSERT_TRUE(pipeline.consumers()[c3].matched_rows > 0, "Consumer 3 matched rows");
+
+            std::cout << "  -> Phase 285: Multi-Query Subexpression Merging & Common Plan Elimination: PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 86. Autonomous Native Query Optimizer & Adaptive Execution (Track P, Phases 281–285)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;

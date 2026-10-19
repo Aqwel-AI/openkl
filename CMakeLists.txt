@@ -164,6 +164,11 @@ set(OPENKL_CORE_SOURCES
     src/core/rlhf_gae.cpp
     src/core/rlhf_ppo.cpp
     src/core/rlhf_trainer.cpp
+    src/core/opt_sketches.cpp
+    src/core/opt_join_order.cpp
+    src/core/opt_aqe.cpp
+    src/core/opt_self_tuning.cpp
+    src/core/opt_multi_query.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

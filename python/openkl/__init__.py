@@ -1262,3 +1262,7 @@ __all__.append("quant")
 
 from . import rlhf
 __all__.append("rlhf")
+
+from . import optimizer
+__all__.append("optimizer")
+

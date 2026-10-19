@@ -4125,7 +4125,302 @@ PYBIND11_MODULE(_openkl, m) {
              py::arg("values"), py::arg("next_values") = nullptr,
              py::arg("dones") = nullptr, py::arg("mask") = nullptr)
         .def_property_readonly("config", [](const rlhf::RLHFCoordinator& self) { return self.config(); });
+
+    // =========================================================================
+    // Track P: Autonomous Native Query Optimizer & Adaptive Execution (Phases 281–285)
+    // =========================================================================
+
+    // Phase 281: Sketches
+    py::class_<optimizer::HyperLogLog64>(m, "HyperLogLog64")
+        .def(py::init<uint8_t>(), py::arg("precision") = 12)
+        .def("add_int64", &optimizer::HyperLogLog64::add_int64, py::arg("val"))
+        .def("add_double", &optimizer::HyperLogLog64::add_double, py::arg("val"))
+        .def("add_string", &optimizer::HyperLogLog64::add_string, py::arg("str"))
+        .def("add_column", &optimizer::HyperLogLog64::add_column, py::arg("col"))
+        .def("add_table_column", &optimizer::HyperLogLog64::add_table_column, py::arg("table"), py::arg("col_name"))
+        .def("estimate_cardinality", &optimizer::HyperLogLog64::estimate_cardinality)
+        .def("merge", &optimizer::HyperLogLog64::merge, py::arg("other"))
+        .def_static("compute_union", &optimizer::HyperLogLog64::compute_union, py::arg("a"), py::arg("b"))
+        .def_static("estimate_intersection", &optimizer::HyperLogLog64::estimate_intersection, py::arg("a"), py::arg("b"))
+        .def_static("estimate_jaccard", &optimizer::HyperLogLog64::estimate_jaccard, py::arg("a"), py::arg("b"))
+        .def_property_readonly("precision", &optimizer::HyperLogLog64::precision)
+        .def_property_readonly("num_registers", &optimizer::HyperLogLog64::num_registers)
+        .def_property_readonly("standard_error", &optimizer::HyperLogLog64::standard_error)
+        .def("clear", &optimizer::HyperLogLog64::clear);
+
+    py::class_<optimizer::HeavyHitter>(m, "HeavyHitter")
+        .def_readonly("key", &optimizer::HeavyHitter::key)
+        .def_readonly("hash", &optimizer::HeavyHitter::hash)
+        .def_readonly("estimated_frequency", &optimizer::HeavyHitter::estimated_frequency);
+
+    py::class_<optimizer::CountMinSketch64>(m, "CountMinSketch64")
+        .def(py::init<size_t, size_t, bool>(),
+             py::arg("width") = 2048, py::arg("depth") = 5, py::arg("conservative") = true)
+        .def("update_string", &optimizer::CountMinSketch64::update_string, py::arg("str"), py::arg("count") = 1)
+        .def("update_int64", &optimizer::CountMinSketch64::update_int64, py::arg("val"), py::arg("count") = 1)
+        .def("update_column", &optimizer::CountMinSketch64::update_column, py::arg("col"))
+        .def("estimate_string", &optimizer::CountMinSketch64::estimate_string, py::arg("str"))
+        .def("estimate_int64", &optimizer::CountMinSketch64::estimate_int64, py::arg("val"))
+        .def_static("inner_product", &optimizer::CountMinSketch64::inner_product, py::arg("a"), py::arg("b"))
+        .def("get_heavy_hitters", &optimizer::CountMinSketch64::get_heavy_hitters, py::arg("threshold_ratio") = 0.01)
+        .def("merge", &optimizer::CountMinSketch64::merge, py::arg("other"))
+        .def_property_readonly("width", &optimizer::CountMinSketch64::width)
+        .def_property_readonly("depth", &optimizer::CountMinSketch64::depth)
+        .def_property_readonly("total_count", &optimizer::CountMinSketch64::total_count)
+        .def_property_readonly("is_conservative", &optimizer::CountMinSketch64::is_conservative)
+        .def("clear", &optimizer::CountMinSketch64::clear);
+
+    // Phase 282: Join Order Optimizer
+    py::enum_<optimizer::PhysicalJoinType>(m, "PhysicalJoinType")
+        .value("Scan", optimizer::PhysicalJoinType::Scan)
+        .value("HashJoinBuildLeft", optimizer::PhysicalJoinType::HashJoinBuildLeft)
+        .value("HashJoinBuildRight", optimizer::PhysicalJoinType::HashJoinBuildRight)
+        .value("BroadcastHashJoin", optimizer::PhysicalJoinType::BroadcastHashJoin)
+        .value("SortMergeJoin", optimizer::PhysicalJoinType::SortMergeJoin)
+        .value("CrossJoin", optimizer::PhysicalJoinType::CrossJoin)
+        .export_values();
+
+    py::class_<optimizer::JoinTable>(m, "JoinTable")
+        .def(py::init<uint32_t, std::string, double, double>(),
+             py::arg("id") = 0, py::arg("name") = "", py::arg("estimated_rows") = 1000.0, py::arg("row_width_bytes") = 64.0)
+        .def_readwrite("id", &optimizer::JoinTable::id)
+        .def_readwrite("name", &optimizer::JoinTable::name)
+        .def_readwrite("estimated_rows", &optimizer::JoinTable::estimated_rows)
+        .def_readwrite("row_width_bytes", &optimizer::JoinTable::row_width_bytes);
+
+    py::class_<optimizer::JoinPredicate>(m, "JoinPredicate")
+        .def(py::init<uint32_t, std::string, uint32_t, std::string, double>(),
+             py::arg("left_table") = 0, py::arg("left_col") = "",
+             py::arg("right_table") = 0, py::arg("right_col") = "",
+             py::arg("selectivity") = 0.05)
+        .def_readwrite("left_table", &optimizer::JoinPredicate::left_table)
+        .def_readwrite("left_col", &optimizer::JoinPredicate::left_col)
+        .def_readwrite("right_table", &optimizer::JoinPredicate::right_table)
+        .def_readwrite("right_col", &optimizer::JoinPredicate::right_col)
+        .def_readwrite("selectivity", &optimizer::JoinPredicate::selectivity);
+
+    py::class_<optimizer::CostModelConfig>(m, "CostModelConfig")
+        .def(py::init<>())
+        .def_readwrite("cpu_hash_cost_ns", &optimizer::CostModelConfig::cpu_hash_cost_ns)
+        .def_readwrite("cpu_probe_cost_ns", &optimizer::CostModelConfig::cpu_probe_cost_ns)
+        .def_readwrite("cpu_comp_cost_ns", &optimizer::CostModelConfig::cpu_comp_cost_ns)
+        .def_readwrite("mem_bandwidth_gb_s", &optimizer::CostModelConfig::mem_bandwidth_gb_s)
+        .def_readwrite("broadcast_threshold_rows", &optimizer::CostModelConfig::broadcast_threshold_rows)
+        .def_readwrite("cross_join_penalty", &optimizer::CostModelConfig::cross_join_penalty);
+
+    py::class_<optimizer::PlanNode, std::shared_ptr<optimizer::PlanNode>>(m, "PlanNode")
+        .def_readwrite("subset_mask", &optimizer::PlanNode::subset_mask)
+        .def_readwrite("op", &optimizer::PlanNode::op)
+        .def_readwrite("table_name", &optimizer::PlanNode::table_name)
+        .def_readwrite("estimated_rows", &optimizer::PlanNode::estimated_rows)
+        .def_readwrite("total_cost", &optimizer::PlanNode::total_cost)
+        .def_readwrite("left", &optimizer::PlanNode::left)
+        .def_readwrite("right", &optimizer::PlanNode::right)
+        .def("explain", &optimizer::PlanNode::explain, py::arg("depth") = 0);
+
+    py::class_<optimizer::DPJoinOptimizer>(m, "DPJoinOptimizer")
+        .def(py::init<optimizer::CostModelConfig>(), py::arg("config") = optimizer::CostModelConfig{})
+        .def("add_table", &optimizer::DPJoinOptimizer::add_table,
+             py::arg("name"), py::arg("estimated_rows"), py::arg("row_width_bytes") = 64.0)
+        .def("add_predicate", &optimizer::DPJoinOptimizer::add_predicate,
+             py::arg("left_table"), py::arg("left_col"),
+             py::arg("right_table"), py::arg("right_col"),
+             py::arg("selectivity") = 0.05)
+        .def("optimize", &optimizer::DPJoinOptimizer::optimize)
+        .def("clear", &optimizer::DPJoinOptimizer::clear)
+        .def_property_readonly("tables", &optimizer::DPJoinOptimizer::tables)
+        .def_property_readonly("predicates", &optimizer::DPJoinOptimizer::predicates);
+
+    // Phase 283: Adaptive Query Execution (AQE)
+    py::class_<optimizer::PartitionMetric>(m, "PartitionMetric")
+        .def(py::init<uint32_t, uint64_t, uint64_t, bool>(),
+             py::arg("partition_id") = 0, py::arg("row_count") = 0,
+             py::arg("byte_size") = 0, py::arg("is_skewed") = false)
+        .def_readwrite("partition_id", &optimizer::PartitionMetric::partition_id)
+        .def_readwrite("row_count", &optimizer::PartitionMetric::row_count)
+        .def_readwrite("byte_size", &optimizer::PartitionMetric::byte_size)
+        .def_readwrite("is_skewed", &optimizer::PartitionMetric::is_skewed);
+
+    py::class_<optimizer::StageMetrics>(m, "StageMetrics")
+        .def(py::init<>())
+        .def_readwrite("stage_id", &optimizer::StageMetrics::stage_id)
+        .def_readwrite("stage_name", &optimizer::StageMetrics::stage_name)
+        .def_readwrite("total_rows", &optimizer::StageMetrics::total_rows)
+        .def_readwrite("total_bytes", &optimizer::StageMetrics::total_bytes)
+        .def_readwrite("partitions", &optimizer::StageMetrics::partitions)
+        .def_readwrite("execution_time_ms", &optimizer::StageMetrics::execution_time_ms);
+
+    py::enum_<optimizer::AdaptiveActionType>(m, "AdaptiveActionType")
+        .value("None", optimizer::AdaptiveActionType::None)
+        .value("ConvertToBroadcastJoin", optimizer::AdaptiveActionType::ConvertToBroadcastJoin)
+        .value("SplitSkewedPartition", optimizer::AdaptiveActionType::SplitSkewedPartition)
+        .value("CoalesceSmallPartitions", optimizer::AdaptiveActionType::CoalesceSmallPartitions)
+        .export_values();
+
+    py::class_<optimizer::AdaptivePlanUpdate>(m, "AdaptivePlanUpdate")
+        .def_readwrite("action", &optimizer::AdaptivePlanUpdate::action)
+        .def_readwrite("stage_id", &optimizer::AdaptivePlanUpdate::stage_id)
+        .def_readwrite("description", &optimizer::AdaptivePlanUpdate::description)
+        .def_readwrite("new_join_op", &optimizer::AdaptivePlanUpdate::new_join_op)
+        .def_readwrite("affected_partitions", &optimizer::AdaptivePlanUpdate::affected_partitions)
+        .def_readwrite("num_splits", &optimizer::AdaptivePlanUpdate::num_splits);
+
+    py::class_<optimizer::ExecutionTask>(m, "ExecutionTask")
+        .def_readwrite("task_id", &optimizer::ExecutionTask::task_id)
+        .def_readwrite("stage_id", &optimizer::ExecutionTask::stage_id)
+        .def_readwrite("source_partitions", &optimizer::ExecutionTask::source_partitions)
+        .def_readwrite("estimated_rows", &optimizer::ExecutionTask::estimated_rows)
+        .def_readwrite("is_subpartition", &optimizer::ExecutionTask::is_subpartition)
+        .def_readwrite("subpartition_index", &optimizer::ExecutionTask::subpartition_index)
+        .def_readwrite("total_subpartitions", &optimizer::ExecutionTask::total_subpartitions);
+
+    py::class_<optimizer::AQECoordinator>(m, "AQECoordinator")
+        .def(py::init<uint64_t, uint64_t, double, uint64_t, uint64_t>(),
+             py::arg("broadcast_threshold_bytes") = 10 * 1024 * 1024,
+             py::arg("broadcast_threshold_rows") = 50000,
+             py::arg("skew_factor") = 2.5,
+             py::arg("min_skew_rows") = 10000,
+             py::arg("target_partition_bytes") = 64 * 1024 * 1024)
+        .def("register_stage", &optimizer::AQECoordinator::register_stage, py::arg("stage_id"), py::arg("name"))
+        .def("record_stage_completion", &optimizer::AQECoordinator::record_stage_completion, py::arg("metrics"))
+        .def("check_join_strategy_conversion", &optimizer::AQECoordinator::check_join_strategy_conversion,
+             py::arg("build_stage_id"), py::arg("current_join_type"))
+        .def("detect_and_split_skew", &optimizer::AQECoordinator::detect_and_split_skew, py::arg("stage_id"))
+        .def("coalesce_partitions", &optimizer::AQECoordinator::coalesce_partitions, py::arg("stage_id"))
+        .def("schedule_next_stage_tasks", &optimizer::AQECoordinator::schedule_next_stage_tasks, py::arg("stage_id"))
+        .def("reset", &optimizer::AQECoordinator::reset);
+
+    // Phase 284: Self-Tuning Secondary Indices & Automatic Materialized Views
+    py::class_<optimizer::BitSlicedIndex>(m, "BitSlicedIndex")
+        .def(py::init<uint8_t>(), py::arg("bit_width") = 32)
+        .def("build", &optimizer::BitSlicedIndex::build, py::arg("col"))
+        .def("build_from_numpy", [](optimizer::BitSlicedIndex& self, py::array_t<uint32_t> arr) {
+            py::buffer_info info = arr.request();
+            if (info.ndim != 1) throw std::runtime_error("Array must be 1D uint32");
+            self.build_from_uint32(static_cast<const uint32_t*>(info.ptr), info.shape[0]);
+        }, py::arg("array"))
+        .def("build_from_list", [](optimizer::BitSlicedIndex& self, const std::vector<uint32_t>& list) {
+            self.build_from_uint32(list.data(), list.size());
+        }, py::arg("values"))
+        .def("evaluate_equal", &optimizer::BitSlicedIndex::evaluate_equal, py::arg("value"))
+        .def("evaluate_less_than", &optimizer::BitSlicedIndex::evaluate_less_than, py::arg("value"))
+        .def("evaluate_less_equal", &optimizer::BitSlicedIndex::evaluate_less_equal, py::arg("value"))
+        .def("evaluate_greater_than", &optimizer::BitSlicedIndex::evaluate_greater_than, py::arg("value"))
+        .def("evaluate_greater_equal", &optimizer::BitSlicedIndex::evaluate_greater_equal, py::arg("value"))
+        .def("evaluate_between", &optimizer::BitSlicedIndex::evaluate_between, py::arg("low"), py::arg("high"))
+        .def("compute_sum", &optimizer::BitSlicedIndex::compute_sum, py::arg("mask"))
+        .def("compute_sum_all", &optimizer::BitSlicedIndex::compute_sum_all)
+        .def_property_readonly("num_rows", &optimizer::BitSlicedIndex::num_rows)
+        .def_property_readonly("bit_width", &optimizer::BitSlicedIndex::bit_width)
+        .def_property_readonly("memory_bytes", &optimizer::BitSlicedIndex::memory_bytes);
+
+    py::class_<optimizer::GroupByPattern>(m, "GroupByPattern")
+        .def_readwrite("table_name", &optimizer::GroupByPattern::table_name)
+        .def_readwrite("group_col", &optimizer::GroupByPattern::group_col)
+        .def_readwrite("agg_col", &optimizer::GroupByPattern::agg_col)
+        .def_readwrite("agg_op", &optimizer::GroupByPattern::agg_op)
+        .def_readwrite("frequency", &optimizer::GroupByPattern::frequency);
+
+    py::class_<optimizer::WorkloadAnalyzer>(m, "WorkloadAnalyzer")
+        .def(py::init<>())
+        .def("record_filter", &optimizer::WorkloadAnalyzer::record_filter,
+             py::arg("table"), py::arg("col"), py::arg("op"), py::arg("sel"))
+        .def("record_group_by", &optimizer::WorkloadAnalyzer::record_group_by,
+             py::arg("table"), py::arg("group_col"), py::arg("agg_col"), py::arg("agg_op"))
+        .def("recommend_indices", &optimizer::WorkloadAnalyzer::recommend_indices,
+             py::arg("table"), py::arg("min_frequency") = 5)
+        .def("recommend_materialized_views", &optimizer::WorkloadAnalyzer::recommend_materialized_views,
+             py::arg("table"), py::arg("min_frequency") = 3)
+        .def("clear", &optimizer::WorkloadAnalyzer::clear);
+
+    py::class_<optimizer::ViewDefinition>(m, "ViewDefinition")
+        .def(py::init<std::string, std::string, std::string, std::string, std::string>(),
+             py::arg("view_name") = "", py::arg("source_table") = "",
+             py::arg("group_by_col") = "", py::arg("agg_col") = "",
+             py::arg("agg_op") = "SUM")
+        .def_readwrite("view_name", &optimizer::ViewDefinition::view_name)
+        .def_readwrite("source_table", &optimizer::ViewDefinition::source_table)
+        .def_readwrite("group_by_col", &optimizer::ViewDefinition::group_by_col)
+        .def_readwrite("agg_col", &optimizer::ViewDefinition::agg_col)
+        .def_readwrite("agg_op", &optimizer::ViewDefinition::agg_op);
+
+    py::class_<optimizer::MaterializedView, std::shared_ptr<optimizer::MaterializedView>>(m, "MaterializedView")
+        .def(py::init<optimizer::ViewDefinition>(), py::arg("def"))
+        .def("build_initial", &optimizer::MaterializedView::build_initial, py::arg("base_table"))
+        .def("apply_delta", &optimizer::MaterializedView::apply_delta, py::arg("delta_table"))
+        .def_property_readonly("data", &optimizer::MaterializedView::data)
+        .def_property_readonly("definition", &optimizer::MaterializedView::definition)
+        .def_property_readonly("num_rows", &optimizer::MaterializedView::num_rows)
+        .def_property_readonly("total_delta_rows_applied", &optimizer::MaterializedView::total_delta_rows_applied);
+
+    py::class_<optimizer::MaterializedViewEngine>(m, "MaterializedViewEngine")
+        .def(py::init<>())
+        .def("register_view", &optimizer::MaterializedViewEngine::register_view,
+             py::arg("def"), py::arg("base_table"))
+        .def("propagate_delta", &optimizer::MaterializedViewEngine::propagate_delta,
+             py::arg("source_table"), py::arg("delta_table"))
+        .def("get_view", &optimizer::MaterializedViewEngine::get_view, py::arg("view_name"))
+        .def("can_rewrite_query", [](const optimizer::MaterializedViewEngine& self,
+                                     const std::string& table, const std::string& group_col,
+                                     const std::string& agg_col, const std::string& agg_op) {
+            std::string view_name;
+            bool ok = self.can_rewrite_query(table, group_col, agg_col, agg_op, view_name);
+            return std::make_pair(ok, view_name);
+        }, py::arg("table"), py::arg("group_col"), py::arg("agg_col"), py::arg("agg_op"))
+        .def_property_readonly("view_names", &optimizer::MaterializedViewEngine::view_names);
+
+    // Phase 285: Multi-Query Subexpression Merging
+    py::enum_<optimizer::QueryOpType>(m, "QueryOpType")
+        .value("Scan", optimizer::QueryOpType::Scan)
+        .value("Filter", optimizer::QueryOpType::Filter)
+        .value("Project", optimizer::QueryOpType::Project)
+        .value("Aggregate", optimizer::QueryOpType::Aggregate)
+        .value("Join", optimizer::QueryOpType::Join)
+        .export_values();
+
+    py::class_<optimizer::QueryExprNode, std::shared_ptr<optimizer::QueryExprNode>>(m, "QueryExprNode")
+        .def(py::init<>())
+        .def_readwrite("node_id", &optimizer::QueryExprNode::node_id)
+        .def_readwrite("op", &optimizer::QueryExprNode::op)
+        .def_readwrite("table_name", &optimizer::QueryExprNode::table_name)
+        .def_readwrite("expression", &optimizer::QueryExprNode::expression)
+        .def_readwrite("children", &optimizer::QueryExprNode::children)
+        .def("canonical_fingerprint", &optimizer::QueryExprNode::canonical_fingerprint)
+        .def("explain", &optimizer::QueryExprNode::explain, py::arg("depth") = 0);
+
+    py::class_<optimizer::MergedPlanDAG>(m, "MergedPlanDAG")
+        .def_readonly("root_nodes", &optimizer::MergedPlanDAG::root_nodes)
+        .def_readonly("total_original_nodes", &optimizer::MergedPlanDAG::total_original_nodes)
+        .def_readonly("merged_nodes_count", &optimizer::MergedPlanDAG::merged_nodes_count)
+        .def_readonly("shared_subexpressions_found", &optimizer::MergedPlanDAG::shared_subexpressions_found)
+        .def_readonly("estimated_bandwidth_savings_pct", &optimizer::MergedPlanDAG::estimated_bandwidth_savings_pct);
+
+    py::class_<optimizer::MultiQueryOptimizer>(m, "MultiQueryOptimizer")
+        .def(py::init<>())
+        .def("add_query", &optimizer::MultiQueryOptimizer::add_query, py::arg("root"))
+        .def("optimize", &optimizer::MultiQueryOptimizer::optimize)
+        .def("clear", &optimizer::MultiQueryOptimizer::clear)
+        .def_property_readonly("num_queries", &optimizer::MultiQueryOptimizer::num_queries);
+
+    py::class_<optimizer::ConsumerFilter>(m, "ConsumerFilter")
+        .def_readonly("consumer_id", &optimizer::ConsumerFilter::consumer_id)
+        .def_readonly("col_name", &optimizer::ConsumerFilter::col_name)
+        .def_readonly("op", &optimizer::ConsumerFilter::op)
+        .def_readonly("threshold", &optimizer::ConsumerFilter::threshold)
+        .def_readonly("matched_rows", &optimizer::ConsumerFilter::matched_rows);
+
+    py::class_<optimizer::SharedScanPipeline>(m, "SharedScanPipeline")
+        .def(py::init<size_t>(), py::arg("chunk_size") = 1024)
+        .def("add_consumer", &optimizer::SharedScanPipeline::add_consumer,
+             py::arg("col_name"), py::arg("op"), py::arg("threshold"))
+        .def("execute_scan", &optimizer::SharedScanPipeline::execute_scan, py::arg("source_table"))
+        .def_property_readonly("consumers", &optimizer::SharedScanPipeline::consumers)
+        .def_property_readonly("total_chunks_processed", &optimizer::SharedScanPipeline::total_chunks_processed)
+        .def_property_readonly("total_physical_bytes_read", &optimizer::SharedScanPipeline::total_physical_bytes_read)
+        .def_property_readonly("total_logical_bytes_consumed", &optimizer::SharedScanPipeline::total_logical_bytes_consumed)
+        .def_property_readonly("bandwidth_reduction_factor", &optimizer::SharedScanPipeline::bandwidth_reduction_factor);
 }
+
 
 
 
