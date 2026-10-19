@@ -16,6 +16,8 @@ from ..numpy import (
     set_device,
     get_device,
     device,
+    set_global_default_device,
+    get_global_default_device,
     get_device_thresholds,
     set_device_thresholds,
     reset_device_thresholds,

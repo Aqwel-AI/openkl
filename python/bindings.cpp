@@ -31,6 +31,7 @@
 #include "openkl/edge.hpp"
 #include "openkl/device/dispatcher.hpp"
 #include "openkl/device/coexec.hpp"
+#include "openkl/device/context.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -2469,6 +2470,35 @@ PYBIND11_MODULE(_openkl, m) {
         DeviceType d2 = parse_ndarray_device(d2_str);
         return device_type_name(DeviceCoExecutionManager::promote_device(d1, d2));
     }, py::arg("device1"), py::arg("device2"));
+
+    // Phase 293: Thread-Isolated Device Context Manager
+    m.def("set_thread_device", [](const std::string& d) {
+        DeviceContextManager::set_thread_device(DeviceContextManager::parse_device(d));
+    }, py::arg("device"));
+
+    m.def("get_thread_device", []() {
+        return DeviceContextManager::device_to_string(DeviceContextManager::get_thread_device());
+    });
+
+    m.def("push_thread_device", [](const std::string& d) {
+        DeviceContextManager::push_thread_device(DeviceContextManager::parse_device(d));
+    }, py::arg("device"));
+
+    m.def("pop_thread_device", []() {
+        DeviceContextManager::pop_thread_device();
+    });
+
+    m.def("reset_thread_device", []() {
+        DeviceContextManager::reset_thread_device();
+    });
+
+    m.def("set_global_default_device", [](const std::string& d) {
+        DeviceContextManager::set_global_default_device(DeviceContextManager::parse_device(d));
+    }, py::arg("device"));
+
+    m.def("get_global_default_device", []() {
+        return DeviceContextManager::device_to_string(DeviceContextManager::get_global_default_device());
+    });
 
     m.def("ndarray_from_column", [](const Column& col) {
         return NDArray::from_column(col.buffer(), col.size(), col.type(), col.device());

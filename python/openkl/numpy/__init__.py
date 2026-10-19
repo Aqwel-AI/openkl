@@ -28,37 +28,14 @@ uint16 = "uint16"
 uint8 = "uint8"
 bool_ = "bool"
 
-_DEFAULT_DEVICE: str = "cpu"
-
-def set_device(device: str) -> None:
-    """Set global default device for array allocations and operations ('cpu', 'gpu', 'metal', 'cuda', 'auto')."""
-    global _DEFAULT_DEVICE
-    dev = str(device).lower().strip()
-    if dev in ("gpu", "metal", "cuda", "cpu", "auto"):
-        _DEFAULT_DEVICE = dev
-    else:
-        raise ValueError(f"Unknown device: {device}. Supported: 'cpu', 'gpu', 'metal', 'cuda', 'auto'")
-
-def get_device() -> str:
-    """Get the current default execution device."""
-    return _DEFAULT_DEVICE
-
-class _DeviceContext:
-    def __init__(self, device: str):
-        self.device = str(device).lower().strip()
-        self.prev = None
-
-    def __enter__(self):
-        self.prev = get_device()
-        set_device(self.device)
-        return self
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        set_device(self.prev)
-
-def device(dev: str) -> _DeviceContext:
-    """Scoped context manager for device placement: `with okl.device('gpu'):`"""
-    return _DeviceContext(dev)
+from ..device_context import (
+    set_device,
+    get_device,
+    device,
+    DeviceContext,
+    set_global_default_device,
+    get_global_default_device,
+)
 
 def get_device_thresholds() -> dict:
     """Get the current adaptive workload thresholds for 'auto' dispatch."""
