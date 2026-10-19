@@ -21,6 +21,8 @@ from ..numpy import (
     get_device_thresholds,
     set_device_thresholds,
     reset_device_thresholds,
+    profile,
+    autotune,
 )
 
 # Array Creation Routines

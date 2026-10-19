@@ -1139,6 +1139,9 @@ from . import plot
 from . import pyplot
 from .pyplot import figure, subplots
 
+from . import profiler
+from .profiler import profile, autotune
+
 # Unified Ecosystem Aliases
 knp = numpy
 np = numpy
@@ -1160,6 +1163,9 @@ __all__.extend([
     "get_device_thresholds",
     "set_device_thresholds",
     "reset_device_thresholds",
+    "profile",
+    "autotune",
+    "profiler",
     "numpy",
     "knp",
     "np",

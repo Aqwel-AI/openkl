@@ -32,6 +32,7 @@
 #include "openkl/device/dispatcher.hpp"
 #include "openkl/device/coexec.hpp"
 #include "openkl/device/context.hpp"
+#include "openkl/device/profiler.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -2498,6 +2499,67 @@ PYBIND11_MODULE(_openkl, m) {
 
     m.def("get_global_default_device", []() {
         return DeviceContextManager::device_to_string(DeviceContextManager::get_global_default_device());
+    });
+
+    // Phase 294: Hardware Telemetry & Micro-Profiler
+    m.def("profiler_start", []() {
+        DeviceProfiler::instance().start();
+    });
+
+    m.def("profiler_stop", []() {
+        DeviceProfiler::instance().stop();
+    });
+
+    m.def("profiler_is_active", []() {
+        return DeviceProfiler::instance().is_active();
+    });
+
+    m.def("profiler_clear", []() {
+        DeviceProfiler::instance().clear();
+    });
+
+    m.def("profiler_record_event", [parse_ndarray_device, parse_ndarray_dtype](
+        const std::string& op_name,
+        const std::vector<int64_t>& shape,
+        const std::string& dtype_str,
+        const std::string& device_str,
+        uint64_t duration_ns,
+        size_t flops,
+        size_t bytes_transferred
+    ) {
+        DeviceProfiler::instance().record_event(
+            op_name, shape,
+            parse_ndarray_dtype(dtype_str),
+            parse_ndarray_device(device_str),
+            duration_ns, flops, bytes_transferred
+        );
+    }, py::arg("op_name"), py::arg("shape"), py::arg("dtype") = "float32",
+       py::arg("device") = "cpu", py::arg("duration_ns") = 0,
+       py::arg("flops") = 0, py::arg("bytes_transferred") = 0);
+
+    m.def("profiler_summary", []() {
+        return DeviceProfiler::instance().generate_summary_report();
+    });
+
+    m.def("profiler_roofline", []() {
+        return DeviceProfiler::instance().export_ascii_roofline();
+    });
+
+    m.def("profiler_events", []() {
+        py::list list;
+        for (const auto& ev : DeviceProfiler::instance().events()) {
+            py::dict d;
+            d["op_name"] = ev.op_name;
+            d["shape"] = ev.shape;
+            d["duration_ns"] = ev.duration_ns;
+            d["flops"] = ev.flops;
+            d["bytes_transferred"] = ev.bytes_transferred;
+            d["device"] = (ev.device == DeviceType::CPU) ? "CPU" :
+                          (ev.device == DeviceType::Metal) ? "Metal" :
+                          (ev.device == DeviceType::CUDA) ? "CUDA" : "Auto";
+            list.append(d);
+        }
+        return list;
     });
 
     m.def("ndarray_from_column", [](const Column& col) {

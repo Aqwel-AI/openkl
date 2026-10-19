@@ -37,6 +37,11 @@ from ..device_context import (
     get_global_default_device,
 )
 
+from ..profiler import (
+    profile,
+    autotune,
+)
+
 def get_device_thresholds() -> dict:
     """Get the current adaptive workload thresholds for 'auto' dispatch."""
     from .. import _openkl

@@ -177,6 +177,7 @@ set(OPENKL_CORE_SOURCES
     src/core/device_dispatcher.cpp
     src/core/device_coexec.cpp
     src/core/device_context.cpp
+    src/core/device_profiler.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

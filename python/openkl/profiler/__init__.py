@@ -1,0 +1,161 @@
+"""
+OpenKL Phase 294: Hardware Telemetry, Execution Tracer & Auto-Placement Micro-Profiler.
+"""
+
+from __future__ import annotations
+import functools
+import time
+from typing import Callable, Any, Optional, List, Dict
+
+class ProfileSession:
+    """Context manager for hardware execution telemetry and Roofline model profiling."""
+
+    def __init__(self, clear_on_start: bool = True):
+        self.clear_on_start = clear_on_start
+
+    def __enter__(self) -> ProfileSession:
+        from .. import _openkl
+        if self.clear_on_start:
+            _openkl.profiler_clear()
+        _openkl.profiler_start()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        from .. import _openkl
+        _openkl.profiler_stop()
+
+    def summary(self) -> str:
+        """Return formatted ASCII tabular summary of all traced operations."""
+        from .. import _openkl
+        return _openkl.profiler_summary()
+
+    def roofline(self) -> str:
+        """Return ASCII Roofline model graph depicting operational intensity and machine knee."""
+        from .. import _openkl
+        return _openkl.profiler_roofline()
+
+    def events(self) -> List[Dict[str, Any]]:
+        """Return raw list of profile event records."""
+        from .. import _openkl
+        return _openkl.profiler_events()
+
+    def print_summary(self) -> None:
+        """Print execution summary to stdout."""
+        print(self.summary())
+
+    def print_roofline(self) -> None:
+        """Print ASCII Roofline plot to stdout."""
+        print(self.roofline())
+
+def profile(clear_on_start: bool = True) -> ProfileSession:
+    """Context manager for hardware execution telemetry and Roofline profiling.
+    
+    Example:
+        with okl.profile() as p:
+            c = a @ b
+        p.print_summary()
+    """
+    return ProfileSession(clear_on_start=clear_on_start)
+
+def record_profile_event(
+    op_name: str,
+    shape: List[int],
+    dtype: str = "float32",
+    device: str = "cpu",
+    duration_ns: int = 0,
+    flops: int = 0,
+    bytes_transferred: int = 0
+) -> None:
+    """Record an operational telemetry event into the active profiler session."""
+    try:
+        from .. import _openkl
+        if _openkl.profiler_is_active():
+            _openkl.profiler_record_event(
+                op_name, shape, dtype, device, duration_ns, flops, bytes_transferred
+            )
+    except (ImportError, AttributeError):
+        pass
+
+def autotune(fn: Optional[Callable] = None, *, warmup: int = 2, reps: int = 5) -> Callable:
+    """Function decorator that profiles execution on both CPU and GPU accelerators,
+    automatically locking in the fastest device placement for subsequent invocations.
+    
+    Example:
+        @okl.autotune
+        def my_pipeline(x, w):
+            return x @ w + 1.0
+    """
+    def decorator(func: Callable) -> Callable:
+        best_device: Optional[str] = None
+        timings: Dict[str, float] = {}
+
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            nonlocal best_device
+            from ..device_context import device as device_ctx
+
+            def _map_arg(arg, target_dev):
+                if hasattr(arg, "to_device"):
+                    try:
+                        return arg.to_device(target_dev)
+                    except Exception:
+                        return arg
+                return arg
+
+            if best_device is not None:
+                mapped_args = [_map_arg(a, best_device) for a in args]
+                mapped_kwargs = {k: _map_arg(v, best_device) for k, v in kwargs.items()}
+                with device_ctx(best_device):
+                    return func(*mapped_args, **mapped_kwargs)
+
+            # Benchmark candidate devices
+            candidates = ["cpu"]
+            try:
+                from .. import _openkl
+                if _openkl.is_metal_available():
+                    candidates.append("metal")
+                elif _openkl.is_cuda_available():
+                    candidates.append("cuda")
+            except (ImportError, AttributeError):
+                pass
+
+            for dev in candidates:
+                dev_args = [_map_arg(a, dev) for a in args]
+                dev_kwargs = {k: _map_arg(v, dev) for k, v in kwargs.items()}
+
+                # Warmup
+                for _ in range(warmup):
+                    try:
+                        with device_ctx(dev):
+                            func(*dev_args, **dev_kwargs)
+                    except Exception:
+                        pass
+
+                # Timed runs
+                t0 = time.perf_counter()
+                res = None
+                for _ in range(reps):
+                    with device_ctx(dev):
+                        res = func(*dev_args, **dev_kwargs)
+                timings[dev] = (time.perf_counter() - t0) / reps
+
+            # Select lowest average duration
+            best_device = min(timings, key=timings.get)
+            wrapper.best_device = best_device
+            wrapper.timings = timings
+            return res
+
+        wrapper.best_device = None
+        wrapper.timings = timings
+        return wrapper
+
+    if fn is None:
+        return decorator
+    return decorator(fn)
+
+__all__ = [
+    "ProfileSession",
+    "profile",
+    "record_profile_event",
+    "autotune",
+]
