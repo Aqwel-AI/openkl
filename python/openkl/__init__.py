@@ -565,7 +565,7 @@ from .core.decimal import (
 )
 from .core import decimal
 
-__version__ = "2.0.0"
+__version__ = "2.1.0-rc1"
 
 # Domain subpackages
 from . import core

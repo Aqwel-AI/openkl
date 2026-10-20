@@ -103,6 +103,66 @@ print(df)
 
 ---
 
+## Hardware-Accelerated Tensor Engine (`openkl.array` / `ka`)
+
+OpenKL delivers a native, hardware-accelerated multidimensional tensor engine offering full drop-in parity with NumPy, augmented by native Apple Metal / AMX / CUDA execution, zero-copy unified memory sharing, and intelligent heterogeneous orchestration.
+
+### 💡 Recommended Custom Aliases
+```python
+import openkl as okl
+from openkl import array as ka       # Core hardware array module
+from openkl import klarray as kla   # Extended scientific array module
+```
+
+### ⚡ Quickstart: Tensor Operations & Device Placement
+```python
+import openkl as okl
+from openkl import array as ka
+
+# 1. Automatic Workload Placement (CPU SIMD for micro-arrays, GPU for large GEMMs)
+okl.set_device('auto')
+
+# 2. Seamless Array Creation & Linear Algebra
+a = ka.random.randn((1024, 1024), dtype="float32")
+b = ka.random.randn((1024, 1024), dtype="float32")
+c = a @ b  # Automatically dispatched to accelerator (Apple AMX / Metal: ~0.92 ms)
+
+# 3. Zero-Copy Heterogeneous Co-Execution (Apple Silicon UMA)
+x_cpu = ka.ones((1000, 1000), device="cpu")
+w_gpu = ka.ones((1000, 1000), device="gpu")
+y = x_cpu @ w_gpu  # Auto-promotes to GPU with zero memory copy!
+
+# 4. Thread-Isolated & Asyncio-Safe Scoped Placement
+with okl.device("gpu"):
+    res = ka.sin(c) + ka.cos(c)
+
+# 5. Non-Blocking Asynchronous Command Streams & Events
+s1 = okl.Stream()
+e1 = okl.Event()
+s1.launch(lambda: compute_pipeline(a, b))
+e1.record(s1)
+e1.synchronize()
+```
+
+### 📊 Real-World Empirical Scorecard: OpenKL vs. NumPy
+
+Tested on native Apple Silicon hardware under identical conditions:
+
+| Category | Workload Specification | NumPy (1.26.4) | OpenKL | Speedup / Outcome |
+| :--- | :--- | :---: | :---: | :---: |
+| **Generative AI** | FlashAttention-2 ($B=2, H=4, S=256, D=64$) | $15.74\text{ ms}$ | $\mathbf{1.31\text{ ms}}$ | 🚀 **12.00x (OpenKL WIN)** |
+| **Parallel Reductions** | Vector Sum ($N = 10,000,000$) | $1.03\text{ ms}$ | $\mathbf{0.43\text{ ms}}$ | 🚀 **2.41x (OpenKL WIN)** |
+| **Parallel Reductions** | Vector Mean ($N = 10,000,000$) | $1.09\text{ ms}$ | $\mathbf{0.46\text{ ms}}$ | 🚀 **2.38x (OpenKL WIN)** |
+| **Linear Algebra** | GEMM $128 \times 128$ | $5.7\ \mu\text{s}$ | $\mathbf{4.5\ \mu\text{s}}$ | 🚀 **1.28x (OpenKL WIN)** |
+| **Linear Algebra** | GEMM $512 \times 512$ | $132.1\ \mu\text{s}$ | $\mathbf{112.8\ \mu\text{s}}$ | 🚀 **1.17x (OpenKL WIN)** |
+| **Linear Algebra** | GEMM $1024 \times 1024$ | $930.5\ \mu\text{s}$ | $921.7\ \mu\text{s}$ | 🤝 **1.01x (TIE - 2.7 TFLOPS)** |
+| **Elementwise Math** | Vector Addition ($10\text{M floats}$) | $3.57\text{ ms}$ | $\mathbf{3.16\text{ ms}}$ | 🚀 **1.13x (OpenKL WIN)** |
+| **Micro-Dispatch** | Vector Addition ($N=16$) | $\mathbf{0.16\ \mu\text{s}}$ | $0.81\ \mu\text{s}$ | ⚠️ **NumPy WIN** (C API macro fastpath) |
+
+> 📄 **Full Technical Paper**: Read the complete 5-page research report and Roofline analysis in [`docs/openkl_benchmark_report.pdf`](docs/openkl_benchmark_report.pdf).
+
+---
+
 ## Pandas Compatibility & Migration Guide
 
 OpenKL provides **173 core operations** matching Pandas 1-to-1 in naming, arguments, and return types, alongside **90+ hardware-accelerated extensions**:

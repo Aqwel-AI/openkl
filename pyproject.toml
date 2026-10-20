@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openkl"
-version = "1.0.0"
+version = "2.1.0rc1"
 description = "Hardware-accelerated columnar data engine"
 readme = "README.md"
 authors = [{ name = "Aksel Aghajanyan" }]
