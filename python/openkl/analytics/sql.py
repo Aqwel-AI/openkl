@@ -25,11 +25,27 @@ sqlite3.register_adapter(np.uint8, int)
 sqlite3.register_adapter(np.bool_, int)
 
 def _extract_referenced_tables(query: str):
-    """Extract candidate table identifiers following FROM or JOIN in the SQL query."""
-    # Match words after FROM or JOIN (ignoring keywords like LATERAL, UNNEST, etc.)
-    pattern = r'(?:FROM|JOIN)\s+([a-zA-Z_][a-zA-Z0-9_]*)'
-    matches = re.findall(pattern, query, re.IGNORECASE)
-    return set(matches)
+    """Extract candidate table identifiers following FROM (including comma-separated) or JOIN in the SQL query."""
+    tables = set()
+    from_match = re.search(r'\bFROM\s+([^;]+?)(?=\s+\b(?:WHERE|GROUP|ORDER|LIMIT|HAVING|WINDOW|JOIN)\b|$|;)', query, re.IGNORECASE)
+    if from_match:
+        from_clause = from_match.group(1)
+        # Split on commas (e.g. "FROM a, b" or "FROM t[0:10, :], u")
+        # Watch out for commas inside brackets [0:10, :]
+        parts = re.split(r',\s*(?![^\[]*\])', from_clause)
+        for part in parts:
+            part = part.strip()
+            # Extract first identifier
+            m = re.match(r'([a-zA-Z_][a-zA-Z0-9_]*)', part)
+            if m:
+                tables.add(m.group(1))
+
+    # Also match explicit JOINs
+    join_matches = re.findall(r'\bJOIN\s+([a-zA-Z_][a-zA-Z0-9_]*)', query, re.IGNORECASE)
+    for jm in join_matches:
+        tables.add(jm)
+
+    return tables
 
 def _get_sql_type(dtype_val):
     dt_str = str(dtype_val).lower()
@@ -64,10 +80,28 @@ def _register_dataframe(conn, table_name: str, df: DataFrame):
         if "string" in dt_str or "cat" in dt_str:
             col_data.append(col.to_list())
         else:
-            col_data.append(col.to_numpy())
+            col_data.append(col.to_numpy().tolist())
 
     rows = zip(*col_data)
     conn.executemany(insert_stmt, rows)
+
+def _register_tensor(conn, table_name: str, tensor, layout: str = "auto"):
+    """Phase 302: Register an OpenKL NDArray tensor as a virtual SQL table."""
+    try:
+        from .. import _openkl
+    except ImportError:
+        import _openkl
+    layout_enum = _openkl.TensorTableLayout.Auto
+    if layout.lower() == "wide":
+        layout_enum = _openkl.TensorTableLayout.Wide
+    elif layout.lower() in ("coordinate", "coord"):
+        layout_enum = _openkl.TensorTableLayout.Coordinate
+
+    handle = getattr(tensor, "_handle", tensor)
+    vtab = _openkl.TensorVirtualTable(handle, table_name, layout_enum)
+    df_tbl = DataFrame(vtab.to_table())
+    _register_dataframe(conn, table_name, df_tbl)
+    return vtab
 
 def _create_engine_connection():
     """Create an in-memory SQLite connection enriched with mathematical functions."""
@@ -86,66 +120,102 @@ def _create_engine_connection():
 
 def sql(query: str, **tables) -> DataFrame:
     """
-    Execute an ANSI SQL query directly over OpenKL DataFrames.
+    Execute an ANSI SQL query directly over OpenKL DataFrames and NDArray Tensors.
 
-    Tables referenced in the query can be passed explicitly via keyword arguments
+    Tables and tensors referenced in the query can be passed explicitly via keyword arguments
     or are automatically discovered from the caller's local/global scope.
-
-    Parameters
-    ----------
-    query : str
-        The SQL query string (e.g. "SELECT dept, AVG(salary) FROM emp GROUP BY dept").
-    **tables : DataFrame
-        Explicitly named OpenKL DataFrames to expose to the query.
-
-    Returns
-    -------
-    DataFrame
-        An OpenKL DataFrame containing the query result.
-
-    Examples
-    --------
-    >>> import openkl as okl
-    >>> employees = okl.DataFrame({
-    ...     'name': ['Alice', 'Bob', 'Charlie'],
-    ...     'dept': ['Eng', 'Eng', 'Sales'],
-    ...     'salary': [120000.0, 140000.0, 90000.0]
-    ... })
-    >>> # Automatically discovers 'employees' DataFrame from scope!
-    >>> result = okl.sql("SELECT dept, AVG(salary) AS avg_sal FROM employees GROUP BY dept")
     """
+    try:
+        from .. import _openkl
+    except ImportError:
+        import _openkl
+    from ..ndarray import NDArray
+
+    # Caller scope inspect
+    caller_frame = inspect.currentframe().f_back
+    caller_scope = {}
+    if caller_frame:
+        caller_scope.update(caller_frame.f_globals)
+        caller_scope.update(caller_frame.f_locals)
+
+    def resolve_obj(name):
+        if name in tables:
+            return tables[name]
+        if name in caller_scope:
+            return caller_scope[name]
+        return None
+
+    # Phase 302: Check for tensor slicing syntax e.g. T[0:10, :]
+    scanner_plan = _openkl.TensorSqlScanner.analyze_query(query)
+    rewritten_query = scanner_plan["rewritten_sql"]
+    slices = scanner_plan["slices"]
+
+    # Fast-path for dot-product
+    if scanner_plan["is_fast_path"] and scanner_plan["op_type"] == "dot":
+        needed = _extract_referenced_tables(query)
+        if len(needed) == 2:
+            t_names = list(needed)
+            obj_a = resolve_obj(t_names[0])
+            obj_b = resolve_obj(t_names[1])
+            if isinstance(obj_a, NDArray) and isinstance(obj_b, NDArray):
+                dot_val = _openkl.TensorVirtualTable.compute_vectorized_dot(obj_a._handle, obj_b._handle)
+                return DataFrame({"dot_product": [dot_val]})
+
     conn = _create_engine_connection()
     registered_tables = {}
 
-    # 1. Register explicitly passed tables
+    # Handle slices
+    for s in slices:
+        t_name = s["tensor_name"]
+        alias = s["alias"]
+        base_obj = resolve_obj(t_name)
+        if base_obj is not None and isinstance(base_obj, NDArray):
+            expr = s["original_expression"]
+            inside = expr[expr.find("[") + 1 : expr.rfind("]")]
+            dim_parts = [p.strip() for p in inside.split(",")]
+            slice_keys = []
+            for p in dim_parts:
+                if p in (":", "..."):
+                    slice_keys.append(slice(None, None, None))
+                elif ":" in p:
+                    st, sp = p.split(":")
+                    start_val = int(st.strip()) if st.strip() else None
+                    stop_val = int(sp.strip()) if sp.strip() else None
+                    slice_keys.append(slice(start_val, stop_val, None))
+                else:
+                    slice_keys.append(int(p))
+            key = slice_keys[0] if len(slice_keys) == 1 else tuple(slice_keys)
+            sliced_tensor = base_obj[key]
+            _register_tensor(conn, alias, sliced_tensor)
+            registered_tables[alias] = sliced_tensor
+
+    # 1. Register explicitly passed tables / tensors
     for tbl_name, tbl_obj in tables.items():
         if isinstance(tbl_obj, DataFrame):
             _register_dataframe(conn, tbl_name, tbl_obj)
             registered_tables[tbl_name] = tbl_obj
+        elif isinstance(tbl_obj, NDArray):
+            _register_tensor(conn, tbl_name, tbl_obj)
+            registered_tables[tbl_name] = tbl_obj
 
-    # 2. Extract referenced tables and auto-discover from caller scope if not already registered
-    needed_tables = _extract_referenced_tables(query)
+    # 2. Extract referenced tables from rewritten query and auto-discover
+    needed_tables = _extract_referenced_tables(rewritten_query)
     unregistered = [t for t in needed_tables if t not in registered_tables]
 
-    if unregistered:
-        # Inspect caller stack frames
-        caller_frame = inspect.currentframe().f_back
-        caller_scope = {}
-        if caller_frame:
-            caller_scope.update(caller_frame.f_globals)
-            caller_scope.update(caller_frame.f_locals)
-
-        for tbl_name in unregistered:
-            if tbl_name in caller_scope:
-                val = caller_scope[tbl_name]
-                if isinstance(val, DataFrame):
-                    _register_dataframe(conn, tbl_name, val)
-                    registered_tables[tbl_name] = val
+    for tbl_name in unregistered:
+        val = resolve_obj(tbl_name)
+        if val is not None:
+            if isinstance(val, DataFrame):
+                _register_dataframe(conn, tbl_name, val)
+                registered_tables[tbl_name] = val
+            elif isinstance(val, NDArray):
+                _register_tensor(conn, tbl_name, val)
+                registered_tables[tbl_name] = val
 
     # 3. Execute the SQL query
     cur = conn.cursor()
     try:
-        cur.execute(query)
+        cur.execute(rewritten_query)
     except sqlite3.Error as e:
         conn.close()
         raise ValueError(f"OpenKL SQL Syntax or Execution Error: {e}") from e
@@ -299,7 +369,7 @@ def to_sql(df: DataFrame, name: str, con, if_exists="fail", index=False):
         if "string" in dt_str or "cat" in dt_str:
             col_data.append(col.to_list())
         else:
-            col_data.append(col.to_numpy())
+            col_data.append(col.to_numpy().tolist())
 
     rows = zip(*col_data)
     cur.executemany(insert_stmt, rows)

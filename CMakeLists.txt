@@ -180,6 +180,8 @@ set(OPENKL_CORE_SOURCES
     src/core/device_profiler.cpp
     src/core/device_stream.cpp
     src/core/tabular_tensor_bridge.cpp
+    src/sql/tensor_virtual_table.cpp
+    src/sql/tensor_sql_scanner.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

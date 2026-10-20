@@ -224,6 +224,14 @@ class DataFrame:
     def __len__(self):
         return self._tbl.num_rows
 
+    def sql(self, query: str):
+        """Phase 302: Execute an ANSI SQL query directly over this DataFrame.
+
+        The DataFrame is exposed to the query as 'self' or by its variable name.
+        """
+        from ..analytics.sql import sql as _sql
+        return _sql(query, self=self)
+
 
     def __getitem__(self, key):
         # 1. Boolean mask filtering: df[df['col'] > 10]

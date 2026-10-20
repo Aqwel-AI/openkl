@@ -35,6 +35,8 @@
 #include "openkl/device/profiler.hpp"
 #include "openkl/device/stream.hpp"
 #include "openkl/bridge/tabular_tensor_bridge.hpp"
+#include "openkl/sql/tensor_virtual_table.hpp"
+#include "openkl/sql/tensor_sql_scanner.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -296,6 +298,12 @@ PYBIND11_MODULE(_openkl, m) {
         .value("Metal", DeviceType::Metal)
         .value("CUDA", DeviceType::CUDA)
         .value("Auto", DeviceType::Auto)
+        .export_values();
+
+    py::enum_<sql::TensorTableLayout>(m, "TensorTableLayout")
+        .value("Auto", sql::TensorTableLayout::Auto)
+        .value("Wide", sql::TensorTableLayout::Wide)
+        .value("Coordinate", sql::TensorTableLayout::Coordinate)
         .export_values();
 
     // Buffer
@@ -2360,6 +2368,10 @@ PYBIND11_MODULE(_openkl, m) {
         .def("to_table_view", [](std::shared_ptr<NDArray> self, const std::vector<std::string>& col_names, bool copy) {
             return bridge::tensor_to_table_view(self, col_names, copy);
         }, py::arg("column_names") = std::vector<std::string>{}, py::arg("copy") = false)
+        // Phase 302: Embedded Tensor SQL Virtual Table
+        .def("to_virtual_table", [](std::shared_ptr<NDArray> self, const std::string& name, sql::TensorTableLayout layout) {
+            return std::make_shared<sql::TensorVirtualTable>(self, name, layout);
+        }, py::arg("name") = "tensor", py::arg("layout") = sql::TensorTableLayout::Auto)
         .def("__repr__", &NDArray::to_string, py::arg("max_elements") = 20);
 
     m.def("ndarray_create", [parse_ndarray_dtype, parse_ndarray_device](
@@ -4978,6 +4990,41 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("tensor"), py::arg("column_names") = std::vector<std::string>{}, py::arg("copy") = false);
     m.def("create_contiguous_table", &bridge::create_contiguous_table,
           py::arg("num_rows"), py::arg("column_names"), py::arg("dtype") = DataType::Float64, py::arg("device") = DeviceType::CPU);
+
+    // Phase 302: Embedded Tensor SQL Engine
+    py::class_<sql::TensorVirtualTable, std::shared_ptr<sql::TensorVirtualTable>>(m, "TensorVirtualTable")
+        .def(py::init<std::shared_ptr<NDArray>, std::string, sql::TensorTableLayout>(),
+             py::arg("tensor"), py::arg("name") = "tensor", py::arg("layout") = sql::TensorTableLayout::Auto)
+        .def_property_readonly("name", &sql::TensorVirtualTable::name)
+        .def_property_readonly("num_rows", &sql::TensorVirtualTable::num_rows)
+        .def_property_readonly("num_columns", &sql::TensorVirtualTable::num_columns)
+        .def("column_names", &sql::TensorVirtualTable::column_names)
+        .def("to_table", &sql::TensorVirtualTable::to_table)
+        .def("slice_hyperplane", &sql::TensorVirtualTable::slice_hyperplane, py::arg("axis"), py::arg("start"), py::arg("stop"))
+        .def_static("compute_vectorized_dot", &sql::TensorVirtualTable::compute_vectorized_dot, py::arg("a"), py::arg("b"))
+        .def_static("compute_hyperplane_sum", &sql::TensorVirtualTable::compute_hyperplane_sum,
+                    py::arg("tensor"), py::arg("col_idx") = -1, py::arg("row_start") = 0, py::arg("row_stop") = -1);
+
+    py::class_<sql::TensorSqlScanner>(m, "TensorSqlScanner")
+        .def_static("scan_slices", &sql::TensorSqlScanner::scan_slices, py::arg("query"))
+        .def_static("rewrite_query", &sql::TensorSqlScanner::rewrite_query, py::arg("query"), py::arg("slices"))
+        .def_static("analyze_query", [](const std::string& q) {
+            auto plan = sql::TensorSqlScanner::analyze_query(q);
+            py::dict d;
+            d["is_fast_path"] = plan.is_fast_path;
+            d["op_type"] = plan.op_type;
+            d["rewritten_sql"] = plan.rewritten_sql;
+            py::list sls;
+            for (const auto& s : plan.slices) {
+                py::dict sd;
+                sd["tensor_name"] = s.tensor_name;
+                sd["alias"] = s.alias;
+                sd["original_expression"] = s.original_expression;
+                sls.append(sd);
+            }
+            d["slices"] = sls;
+            return d;
+        }, py::arg("query"));
 }
 
 

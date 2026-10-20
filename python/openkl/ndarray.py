@@ -977,4 +977,13 @@ class NDArray:
         """Convert NDArray to DataFrame, copying if non-contiguous."""
         return self.to_dataframe_view(columns=columns, copy=copy)
 
+    # Phase 302: Embedded Tensor SQL Engine
+    def sql(self, query: str):
+        """Phase 302: Execute an ANSI SQL query directly over this tensor.
+
+        The tensor is exposed to the query as 'self' or by its variable name.
+        """
+        from .analytics.sql import sql as _sql
+        return _sql(query, self=self)
+
 from_dlpack = NDArray.from_dlpack

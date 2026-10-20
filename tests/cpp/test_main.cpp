@@ -13,6 +13,8 @@
 #include "openkl/storage/parquet_tensor.hpp"
 #include "openkl/storage/shm_tensor.hpp"
 #include "openkl/bridge/tabular_tensor_bridge.hpp"
+#include "openkl/sql/tensor_virtual_table.hpp"
+#include "openkl/sql/tensor_sql_scanner.hpp"
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -8017,6 +8019,63 @@ int main() {
         }
 
         std::cout << "[PASS] 88. Unified Tabular-Tensor Synthesis Engine (Track S, Phase 301)" << std::endl;
+    }
+
+    // =========================================================================
+    // 89. Embedded ANSI SQL Over N-D Tensor Hyperplanes & Slices (Track S, Phase 302)
+    // =========================================================================
+    {
+        std::cout << "\n--- Running Section 89: Embedded Tensor SQL Engine (Track S, Phase 302) ---" << std::endl;
+
+        // 1. TensorVirtualTable Wide Layout & Projection
+        {
+            size_t rows = 64, cols = 3;
+            auto tensor = openkl::NDArray::zeros({static_cast<int64_t>(rows), static_cast<int64_t>(cols)}, openkl::DataType::Float64, openkl::DeviceType::CPU, true);
+            double* p = tensor->data<double>();
+            p[5 + 1 * rows] = 123.45; // row 5, col 1
+
+            openkl::sql::TensorVirtualTable vtab(tensor, "t_test", openkl::sql::TensorTableLayout::Wide);
+            ASSERT_TRUE(vtab.num_rows() == rows, "Virtual table rows match");
+            ASSERT_TRUE(vtab.num_columns() == cols + 1, "Virtual table cols match (row_idx + cols)");
+
+            auto tbl = vtab.to_table();
+            ASSERT_TRUE(tbl != nullptr, "Table conversion valid");
+            ASSERT_TRUE(tbl->has_column("row_idx"), "Has row_idx");
+            ASSERT_TRUE(tbl->has_column("col_1"), "Has col_1");
+            ASSERT_FLOAT_NEAR(tbl->get_column("col_1")->data<double>()[5], 123.45, 1e-4, "Value match in Table");
+
+            std::cout << "  -> Phase 302.1: TensorVirtualTable Wide Layout: PASS" << std::endl;
+        }
+
+        // 2. Vectorized SIMD Dot Product Fast-Path
+        {
+            size_t n = 256;
+            auto a = openkl::NDArray::ones({static_cast<int64_t>(n)}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+            auto b = openkl::NDArray::ones({static_cast<int64_t>(n)}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+
+            double dot_val = openkl::sql::TensorVirtualTable::compute_vectorized_dot(*a, *b);
+            ASSERT_FLOAT_NEAR(dot_val, static_cast<double>(n), 1e-4, "Vectorized dot product exact match");
+
+            std::cout << "  -> Phase 302.2: Vectorized Dot Product Fast-Path: PASS" << std::endl;
+        }
+
+        // 3. TensorSqlScanner Slicing & Grammar Parsing
+        {
+            std::string q = "SELECT col_0, col_1 FROM my_tensor[10:50, :] WHERE col_0 > 2.5";
+            auto slices = openkl::sql::TensorSqlScanner::scan_slices(q);
+            ASSERT_TRUE(slices.size() == 1, "Detected 1 slice expression");
+            ASSERT_TRUE(slices[0].tensor_name == "my_tensor", "Tensor name is my_tensor");
+            ASSERT_TRUE(slices[0].dims.size() == 2, "2 slice dimensions");
+            ASSERT_TRUE(slices[0].dims[0].start == 10 && slices[0].dims[0].stop == 50, "Slice dim 0 bounds 10:50");
+            ASSERT_TRUE(slices[0].dims[1].is_full, "Slice dim 1 is full ':'");
+
+            auto plan = openkl::sql::TensorSqlScanner::analyze_query(q);
+            ASSERT_TRUE(!plan.rewritten_sql.empty(), "Query rewritten");
+
+            std::cout << "  -> Phase 302.3: TensorSqlScanner Slice Analysis & Rewrite: PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 89. Embedded ANSI SQL Over N-D Tensor Hyperplanes (Track S, Phase 302)" << std::endl;
     }
 
     std::cout << "\n======================================================" << std::endl;

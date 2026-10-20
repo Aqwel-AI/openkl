@@ -159,11 +159,11 @@ flowchart TD
   - Query compilation time: $< 80 \mu\text{s}$.
   - Execution speed: $> 4\times$ faster than extracting to SQLite/DuckDB via array copies.
 * **Execution Checklist**:
-  - [ ] Implement tensor grammar tokens in SQL scanner
-  - [ ] Build `TensorVirtualTable` provider mapping N-D strided memory to SQL columns
-  - [ ] Wire planner to emit vectorized tensor kernels for aggregations
-  - [ ] Write and execute test suite `tests/test_phase302_tensor_sql.py`
-  - [ ] Verify query execution telemetry and latency
+  - [x] Implement tensor grammar tokens in SQL scanner (`TensorSqlScanner`)
+  - [x] Build `TensorVirtualTable` provider mapping N-D strided memory to SQL columns
+  - [x] Wire planner to emit vectorized tensor kernels for aggregations and dot products
+  - [x] Write and execute test suite `tests/python/test_phase302_tensor_sql.py` and C++ Section 89
+  - [x] Verify query execution telemetry and latency in `benchmarks/bench_phase302_tensor_sql.py`
 
 ---
 
