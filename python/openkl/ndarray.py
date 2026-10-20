@@ -73,23 +73,29 @@ class NDArray:
     @classmethod
     def zeros(cls, shape: Union[int, Tuple[int, ...], List[int]], 
               dtype: str = "float64", 
-              device: str = "cpu") -> 'NDArray':
+              device: str = "cpu",
+              order: str = "C",
+              fortran_order: bool = False) -> 'NDArray':
         if isinstance(shape, int):
             shape = [shape]
         else:
             shape = list(shape)
-        handle = _openkl.ndarray_zeros(shape, str(dtype).lower(), str(device).lower())
+        is_f = fortran_order or (str(order).upper() == "F")
+        handle = _openkl.ndarray_zeros(shape, str(dtype).lower(), str(device).lower(), is_f)
         return cls(handle)
 
     @classmethod
     def ones(cls, shape: Union[int, Tuple[int, ...], List[int]], 
              dtype: str = "float64", 
-             device: str = "cpu") -> 'NDArray':
+             device: str = "cpu",
+             order: str = "C",
+             fortran_order: bool = False) -> 'NDArray':
         if isinstance(shape, int):
             shape = [shape]
         else:
             shape = list(shape)
-        handle = _openkl.ndarray_ones(shape, str(dtype).lower(), str(device).lower())
+        is_f = fortran_order or (str(order).upper() == "F")
+        handle = _openkl.ndarray_ones(shape, str(dtype).lower(), str(device).lower(), is_f)
         return cls(handle)
 
     @classmethod
@@ -319,11 +325,13 @@ class NDArray:
             self._handle.put(idx_arr._handle, val_arr._handle, -1)
             return
         if isinstance(key, tuple) and all(isinstance(k, int) for k in key):
-            flat_idx = 0
+            resolved_indices = []
             for idx, dim in zip(key, self.shape):
                 if idx < 0:
                     idx += dim
-                flat_idx = flat_idx * dim + idx
+                resolved_indices.append(idx)
+            offset_bytes = sum(idx * stride for idx, stride in zip(resolved_indices, self.strides))
+            flat_idx = offset_bytes // self.itemsize
             from .numpy import array as _knp_array
             idx_arr = _knp_array([flat_idx], dtype="int64")
             val_arr = _knp_array([val], dtype=self.dtype)
@@ -952,5 +960,21 @@ class NDArray:
         if return_inverse: res.append(NDArray(inv))
         if return_counts: res.append(NDArray(cnt))
         return tuple(res) if len(res) > 1 else res[0]
+
+    # Phase 301: Tabular-Tensor Bridge
+    def to_dataframe_view(self, columns: Optional[List[str]] = None, copy: bool = False):
+        """Phase 301: Convert 1D or 2D NDArray to an OpenKL DataFrame view with zero copy.
+
+        For 2D Fortran-contiguous tensors, each column in the returned DataFrame
+        directly references the underlying buffer with 0 bytes allocated.
+        """
+        from .core.dataframe import DataFrame
+        col_names = [str(c) for c in columns] if columns else []
+        tbl = self._handle.to_table_view(col_names, copy)
+        return DataFrame(tbl)
+
+    def to_dataframe(self, columns: Optional[List[str]] = None, copy: bool = True):
+        """Convert NDArray to DataFrame, copying if non-contiguous."""
+        return self.to_dataframe_view(columns=columns, copy=copy)
 
 from_dlpack = NDArray.from_dlpack

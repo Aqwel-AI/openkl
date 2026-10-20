@@ -179,6 +179,7 @@ set(OPENKL_CORE_SOURCES
     src/core/device_context.cpp
     src/core/device_profiler.cpp
     src/core/device_stream.cpp
+    src/core/tabular_tensor_bridge.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

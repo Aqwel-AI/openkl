@@ -991,6 +991,19 @@ class Series:
     # Conversion & Representation
     # =========================================================================
 
+    @property
+    def data_ptr(self) -> int:
+        """Phase 301: Raw memory address of the backing column buffer."""
+        return self._col.data_ptr()
+
+    def to_tensor_view(self):
+        """Phase 301: Convert Series to 1D NDArray tensor view with zero copy."""
+        from ..ndarray import NDArray
+        handle = self._col.to_tensor_view()
+        return NDArray(handle)
+
+    to_tensor = to_tensor_view
+
     def to_numpy(self):
         """Return as a NumPy array."""
         if hasattr(self, "_list_col") and self._list_col is not None:

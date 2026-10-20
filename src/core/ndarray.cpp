@@ -95,8 +95,9 @@ std::shared_ptr<NDArray> NDArray::create(const std::vector<int64_t>& shape,
 
 std::shared_ptr<NDArray> NDArray::zeros(const std::vector<int64_t>& shape,
                                         DataType dtype,
-                                        DeviceType device) {
-    auto arr = create(shape, dtype, device, false);
+                                        DeviceType device,
+                                        bool fortran_order) {
+    auto arr = create(shape, dtype, device, fortran_order);
     if (arr->raw_data() && arr->nbytes() > 0) {
         std::memset(arr->raw_data(), 0, arr->nbytes());
     }
@@ -105,8 +106,9 @@ std::shared_ptr<NDArray> NDArray::zeros(const std::vector<int64_t>& shape,
 
 std::shared_ptr<NDArray> NDArray::ones(const std::vector<int64_t>& shape,
                                        DataType dtype,
-                                       DeviceType device) {
-    auto arr = create(shape, dtype, device, false);
+                                       DeviceType device,
+                                       bool fortran_order) {
+    auto arr = create(shape, dtype, device, fortran_order);
     size_t n = arr->size();
     void* ptr = arr->raw_data();
     if (!ptr || n == 0) return arr;

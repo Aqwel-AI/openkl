@@ -253,18 +253,22 @@ def array(object: Any,
 def zeros(shape: Union[int, Tuple[int, ...], List[int]], 
           dtype: str = "float64", 
           device: Optional[str] = None,
-          requires_grad: bool = False) -> NDArray:
+          requires_grad: bool = False,
+          order: str = "C",
+          fortran_order: bool = False) -> NDArray:
     dev = device if device is not None else get_device()
-    arr = NDArray.zeros(shape, dtype=dtype, device=dev)
+    arr = NDArray.zeros(shape, dtype=dtype, device=dev, order=order, fortran_order=fortran_order)
     arr.requires_grad = requires_grad
     return arr
 
 def ones(shape: Union[int, Tuple[int, ...], List[int]], 
          dtype: str = "float64", 
          device: Optional[str] = None,
-         requires_grad: bool = False) -> NDArray:
+         requires_grad: bool = False,
+         order: str = "C",
+         fortran_order: bool = False) -> NDArray:
     dev = device if device is not None else get_device()
-    arr = NDArray.ones(shape, dtype=dtype, device=dev)
+    arr = NDArray.ones(shape, dtype=dtype, device=dev, order=order, fortran_order=fortran_order)
     arr.requires_grad = requires_grad
     return arr
 

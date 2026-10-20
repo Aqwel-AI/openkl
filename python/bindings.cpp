@@ -34,6 +34,7 @@
 #include "openkl/device/context.hpp"
 #include "openkl/device/profiler.hpp"
 #include "openkl/device/stream.hpp"
+#include "openkl/bridge/tabular_tensor_bridge.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -347,6 +348,9 @@ PYBIND11_MODULE(_openkl, m) {
         .def("data_ptr", [](const Column& col) -> uintptr_t {
             return col.buffer() ? reinterpret_cast<uintptr_t>(col.buffer()->data()) : 0;
         })
+        .def("to_tensor_view", [](std::shared_ptr<Column> col) {
+            return bridge::column_to_tensor_view(col);
+        })
         .def("to_string", &Column::to_string, py::arg("max_rows") = 10)
         .def("__len__", &Column::size)
         .def("__repr__", [](const Column& col) { return col.to_string(10); });
@@ -367,6 +371,17 @@ PYBIND11_MODULE(_openkl, m) {
         .def("select", &Table::select, py::arg("col_names"))
         .def("filter", &Table::filter, py::arg("mask"))
         .def("to_string", &Table::to_string, py::arg("max_rows") = 10)
+        .def("to_tensor_view", [](std::shared_ptr<Table> self, const std::vector<std::string>& col_names, bool copy, DeviceType dev) {
+            return bridge::table_to_tensor_view(self, col_names, copy, dev);
+        }, py::arg("column_names") = std::vector<std::string>{}, py::arg("copy") = false, py::arg("device") = DeviceType::Auto)
+        .def("can_zero_copy_tensor_view", [](std::shared_ptr<Table> self, const std::vector<std::string>& col_names) {
+            return bridge::can_zero_copy_tensor_view(self, col_names);
+        }, py::arg("column_names") = std::vector<std::string>{})
+        .def_static("from_tensor_view", [](std::shared_ptr<NDArray> tensor, const std::vector<std::string>& col_names, bool copy) {
+            return bridge::tensor_to_table_view(tensor, col_names, copy);
+        }, py::arg("tensor"), py::arg("column_names") = std::vector<std::string>{}, py::arg("copy") = false)
+        .def_static("create_contiguous", &bridge::create_contiguous_table,
+                    py::arg("num_rows"), py::arg("column_names"), py::arg("dtype") = DataType::Float64, py::arg("device") = DeviceType::CPU)
         .def("__len__", &Table::num_rows)
         .def("__repr__", [](const Table& tbl) { return tbl.to_string(10); });
 
@@ -2341,6 +2356,10 @@ PYBIND11_MODULE(_openkl, m) {
             auto [u, idx, inv, cnt] = self.unique(return_index, return_inverse, return_counts);
             return py::make_tuple(u, idx, inv, cnt);
         }, py::arg("return_index") = false, py::arg("return_inverse") = false, py::arg("return_counts") = false)
+        // Phase 301: Tabular-Tensor Bridge
+        .def("to_table_view", [](std::shared_ptr<NDArray> self, const std::vector<std::string>& col_names, bool copy) {
+            return bridge::tensor_to_table_view(self, col_names, copy);
+        }, py::arg("column_names") = std::vector<std::string>{}, py::arg("copy") = false)
         .def("__repr__", &NDArray::to_string, py::arg("max_elements") = 20);
 
     m.def("ndarray_create", [parse_ndarray_dtype, parse_ndarray_device](
@@ -2356,20 +2375,22 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("ndarray_zeros", [parse_ndarray_dtype, parse_ndarray_device](
             const std::vector<int64_t>& shape,
             const std::string& dtype_str,
-            const std::string& device_str) {
+            const std::string& device_str,
+            bool fortran_order) {
         DataType dt = parse_ndarray_dtype(dtype_str);
         DeviceType dev = parse_ndarray_device(device_str);
-        return NDArray::zeros(shape, dt, dev);
-    }, py::arg("shape"), py::arg("dtype") = "float64", py::arg("device") = "cpu");
+        return NDArray::zeros(shape, dt, dev, fortran_order);
+    }, py::arg("shape"), py::arg("dtype") = "float64", py::arg("device") = "cpu", py::arg("fortran_order") = false);
 
     m.def("ndarray_ones", [parse_ndarray_dtype, parse_ndarray_device](
             const std::vector<int64_t>& shape,
             const std::string& dtype_str,
-            const std::string& device_str) {
+            const std::string& device_str,
+            bool fortran_order) {
         DataType dt = parse_ndarray_dtype(dtype_str);
         DeviceType dev = parse_ndarray_device(device_str);
-        return NDArray::ones(shape, dt, dev);
-    }, py::arg("shape"), py::arg("dtype") = "float64", py::arg("device") = "cpu");
+        return NDArray::ones(shape, dt, dev, fortran_order);
+    }, py::arg("shape"), py::arg("dtype") = "float64", py::arg("device") = "cpu", py::arg("fortran_order") = false);
 
     m.def("ndarray_from_buffer", [parse_ndarray_dtype, parse_ndarray_device](
             py::buffer b,
@@ -4935,6 +4956,28 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("cold_start_time_ms", &edge::EdgeInferenceEngine::cold_start_time_ms)
         .def_property_readonly("last_inference_time_us", &edge::EdgeInferenceEngine::last_inference_time_us)
         .def_property_readonly("memory_footprint_bytes", &edge::EdgeInferenceEngine::memory_footprint_bytes);
+
+    // Phase 301: Tabular-Tensor Bridge
+    py::class_<bridge::TensorViewResult>(m, "TensorViewResult")
+        .def_property_readonly("tensor", [](const bridge::TensorViewResult& r) { return r.tensor; })
+        .def_property_readonly("is_zero_copy", [](const bridge::TensorViewResult& r) { return r.is_zero_copy; })
+        .def_property_readonly("layout", [](const bridge::TensorViewResult& r) { return r.layout; })
+        .def_property_readonly("rows", [](const bridge::TensorViewResult& r) { return r.rows; })
+        .def_property_readonly("cols", [](const bridge::TensorViewResult& r) { return r.cols; })
+        .def("__repr__", [](const bridge::TensorViewResult& r) {
+            return "<TensorViewResult shape=(" + std::to_string(r.rows) + ", " + std::to_string(r.cols) +
+                   ") is_zero_copy=" + (r.is_zero_copy ? "True" : "False") + " layout='" + r.layout + "'>";
+        });
+
+    m.def("table_to_tensor_view", &bridge::table_to_tensor_view,
+          py::arg("table"), py::arg("column_names") = std::vector<std::string>{}, py::arg("copy") = false, py::arg("device") = DeviceType::Auto);
+    m.def("can_zero_copy_tensor_view", &bridge::can_zero_copy_tensor_view,
+          py::arg("table"), py::arg("column_names") = std::vector<std::string>{});
+    m.def("column_to_tensor_view", &bridge::column_to_tensor_view, py::arg("column"));
+    m.def("tensor_to_table_view", &bridge::tensor_to_table_view,
+          py::arg("tensor"), py::arg("column_names") = std::vector<std::string>{}, py::arg("copy") = false);
+    m.def("create_contiguous_table", &bridge::create_contiguous_table,
+          py::arg("num_rows"), py::arg("column_names"), py::arg("dtype") = DataType::Float64, py::arg("device") = DeviceType::CPU);
 }
 
 

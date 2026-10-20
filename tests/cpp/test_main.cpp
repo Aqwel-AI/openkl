@@ -12,6 +12,7 @@
 #include "openkl/storage/arrow_tensor.hpp"
 #include "openkl/storage/parquet_tensor.hpp"
 #include "openkl/storage/shm_tensor.hpp"
+#include "openkl/bridge/tabular_tensor_bridge.hpp"
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -7978,6 +7979,44 @@ int main() {
         }
 
         std::cout << "[PASS] 87. Edge AI, Mobile Acceleration & Apple Neural Engine (ANE) Compilation (Track Q, Phases 286–290)" << std::endl;
+    }
+
+    // =========================================================================
+    // 88. Unified Tabular-Tensor Synthesis Engine (Track S, Phase 301)
+    // =========================================================================
+    {
+        std::cout << "\n--- Running Section 88: Unified Tabular-Tensor Bridge (Track S, Phase 301) ---" << std::endl;
+        
+        // Phase 301: Zero-Copy Tabular <-> Tensor Bridge
+        {
+            size_t rows = 128, cols = 4;
+            auto tensor = openkl::NDArray::zeros({static_cast<int64_t>(rows), static_cast<int64_t>(cols)}, openkl::DataType::Float64, openkl::DeviceType::CPU, true);
+            ASSERT_TRUE(tensor->is_f_contiguous(), "Tensor must be Fortran-contiguous");
+
+            // Convert to Table view
+            auto table = openkl::bridge::tensor_to_table_view(tensor, {"a", "b", "c", "d"});
+            ASSERT_TRUE(table->num_rows() == rows, "Table rows match");
+            ASSERT_TRUE(table->num_columns() == cols, "Table cols match");
+
+            // Pointer identity
+            ASSERT_TRUE(table->get_column(0)->data<void>() == tensor->raw_data(), "Table root pointer matches tensor");
+            ASSERT_TRUE(openkl::bridge::can_zero_copy_tensor_view(table), "Table can zero-copy view back to tensor");
+
+            // Bidirectional mutation
+            double* t_ptr = tensor->data<double>();
+            t_ptr[1 + 2 * rows] = 314.159; // row 1, col 2
+            double col2_val = table->get_column(2)->data<double>()[1];
+            ASSERT_FLOAT_NEAR(col2_val, 314.159, 1e-4, "Table reflects tensor mutation");
+
+            // Roundtrip view
+            auto res = openkl::bridge::table_to_tensor_view(table);
+            ASSERT_TRUE(res.is_zero_copy, "Roundtrip view is zero copy");
+            ASSERT_TRUE(res.tensor->raw_data() == tensor->raw_data(), "Roundtrip pointers match");
+
+            std::cout << "  -> Phase 301: Zero-Copy Tabular <-> Tensor Bridge: PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 88. Unified Tabular-Tensor Synthesis Engine (Track S, Phase 301)" << std::endl;
     }
 
     std::cout << "\n======================================================" << std::endl;

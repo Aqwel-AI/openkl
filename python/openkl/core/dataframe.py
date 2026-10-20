@@ -142,6 +142,85 @@ class DataFrame:
         """Indicator whether DataFrame is empty."""
         return self._tbl.num_rows == 0 or self._tbl.num_columns == 0
 
+    @property
+    def data_ptr(self) -> int:
+        """Phase 301: Raw memory address of the first column buffer."""
+        if self._tbl.num_columns == 0:
+            return 0
+        return self._tbl.get_column(0).data_ptr()
+
+    def to_tensor_view(self, columns=None, copy=False, device="auto"):
+        """Phase 301: Expose 2D strided NDArray tensor view with zero copy.
+
+        If columns satisfy zero-copy requirements (identical numeric dtype,
+        no nulls, and contiguous column-major memory layout), returns an NDArray view
+        sharing the exact underlying buffer (0 bytes allocated).
+        If copy=True, will fall back to copying data if zero-copy is impossible.
+        """
+        from ..ndarray import NDArray
+        dev_code = _parse_device(device)
+        col_names = [str(c) for c in columns] if columns else []
+        res = self._tbl.to_tensor_view(col_names, copy, dev_code)
+        return NDArray(res.tensor)
+
+    def can_zero_copy_tensor_view(self, columns=None) -> bool:
+        """Phase 301: Return True if the specified columns can form a zero-copy tensor view."""
+        col_names = [str(c) for c in columns] if columns else []
+        return self._tbl.can_zero_copy_tensor_view(col_names)
+
+    def to_tensor(self, columns=None, copy=True, device="auto"):
+        """Phase 301: Convert DataFrame to an NDArray tensor, copying if necessary."""
+        return self.to_tensor_view(columns=columns, copy=copy, device=device)
+
+    @classmethod
+    def from_tensor_view(cls, tensor, columns=None, copy=False):
+        """Phase 301: Construct a DataFrame viewing the memory of an NDArray.
+
+        For Fortran-contiguous (column-major) 2D tensors, each column in the
+        resulting DataFrame points directly to the tensor's memory with zero copies.
+        """
+        handle = getattr(tensor, "_handle", tensor)
+        col_names = [str(c) for c in columns] if columns else []
+        tbl = _openkl.Table.from_tensor_view(handle, col_names, copy)
+        return cls(tbl)
+
+    @classmethod
+    def create_contiguous(cls, num_rows: int, columns: list, dtype="float64", device="cpu"):
+        """Phase 301: Create an empty DataFrame backed by a single contiguous 2D buffer."""
+        col_names = [str(c) for c in columns]
+        s = str(dtype).lower()
+        if "float64" in s or s == "f8" or s == "double":
+            dt = _openkl.DataType.Float64
+        elif "float32" in s or s == "f4" or s == "float":
+            dt = _openkl.DataType.Float32
+        elif "float16" in s or s == "f2":
+            dt = _openkl.DataType.Float16
+        elif "bfloat16" in s or "bf16" in s:
+            dt = _openkl.DataType.BFloat16
+        elif "int64" in s or s == "i8":
+            dt = _openkl.DataType.Int64
+        elif "int32" in s or s == "i4" or s == "int":
+            dt = _openkl.DataType.Int32
+        elif "int16" in s or s == "i2":
+            dt = _openkl.DataType.Int16
+        elif "int8" in s or s == "i1":
+            dt = _openkl.DataType.Int8
+        elif "uint64" in s or s == "u8":
+            dt = _openkl.DataType.UInt64
+        elif "uint32" in s or s == "u4":
+            dt = _openkl.DataType.UInt32
+        elif "uint16" in s or s == "u2":
+            dt = _openkl.DataType.UInt16
+        elif "uint8" in s or s == "u1":
+            dt = _openkl.DataType.UInt8
+        elif "bool" in s:
+            dt = _openkl.DataType.Bool
+        else:
+            dt = _openkl.DataType.Float64
+        dev = _parse_device(device)
+        tbl = _openkl.Table.create_contiguous(num_rows, col_names, dt, dev)
+        return cls(tbl)
+
     def __len__(self):
         return self._tbl.num_rows
 

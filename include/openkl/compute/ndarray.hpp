@@ -42,11 +42,13 @@ public:
 
     static std::shared_ptr<NDArray> zeros(const std::vector<int64_t>& shape,
                                           DataType dtype = DataType::Float64,
-                                          DeviceType device = DeviceType::CPU);
+                                          DeviceType device = DeviceType::CPU,
+                                          bool fortran_order = false);
 
     static std::shared_ptr<NDArray> ones(const std::vector<int64_t>& shape,
                                          DataType dtype = DataType::Float64,
-                                         DeviceType device = DeviceType::CPU);
+                                         DeviceType device = DeviceType::CPU,
+                                         bool fortran_order = false);
 
     static std::shared_ptr<NDArray> from_raw_data(const void* src,
                                                   const std::vector<int64_t>& shape,
