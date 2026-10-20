@@ -68,6 +68,10 @@ Welcome to the documentation for **OpenKL** — a modern, hardware-accelerated c
 16. **[Beta Testing Runbook](BETA_TESTING.md)**
     - Beta testing methodology, test scenarios, and feedback collection.
 
+17. **[Top 20 Differentiating Capabilities & v3.0 Master Roadmap](TOP_20_UNIQUE_FEATURES_ROADMAP.md)**
+    - Detailed phased engineering blueprint (Phases 301–325) for 20 unique killer features absent in NumPy, PyTorch, JAX, Polars, and DuckDB.
+    - Zero-copy tabular-tensor bridge, embedded tensor SQL, 1.58-bit BitNet GEMM, self-healing memory, and sub-2MB standalone binary packager.
+
 ---
 
 ## 🎯 What Problems OpenKL Solves

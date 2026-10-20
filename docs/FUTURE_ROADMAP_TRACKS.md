@@ -355,9 +355,12 @@ quadrantChart
 
 ---
 
-## 🚀 Execution Recommendation
+## 🚀 Execution Recommendation & v3.0 Master Roadmap
 
-For immediate continuation, the two highest-yield choices are:
-
-1. **Track K (Phases 256–260: Multi-Modal Vision & Audio)** — High impact, low barrier to entry, immediately unlocks complete speech (Whisper) and vision (CLIP, ViT) pipelines.
-2. **Track L (Phases 261–265: State-Space Models / Mamba)** — Strategic high-performance architecture, enables infinite-context sequence modeling with sub-quadratic compute.
+For the next generation beyond v2.1.0-rc1, consult the master roadmap:
+👉 **[Top 20 Differentiating Capabilities Master Plan (Phases 301–325)](TOP_20_UNIQUE_FEATURES_ROADMAP.md)**:
+- **Track S (Phases 301–305)**: Unified Tabular-Tensor Synthesis Engine (Zero-Copy Bridge, Embedded SQL, Vector Columns, Relational Autograd).
+- **Track T (Phases 306–310)**: Heterogeneous Memory Resilience & Co-Execution (Transparent OOM Paging, CPU+GPU Split Grid, SHM Ring IPC, Direct NVMe I/O).
+- **Track U (Phases 311–315)**: Native GenAI & Micro-Bit Tensor Kernels (1.58-bit BitNet GEMM, Radix KV-Cache, C++ GGUF/Safetensors loader, Tokenizer, Direct Media Decoders).
+- **Track V (Phases 316–320)**: Micro-Latency Serving & Deployment (Sub-2MB Standalone Binary Packager, In-Engine Async HTTP Server, CoW Checkpointing, Polyhedral Fusion).
+- **Track W (Phases 321–325)**: Mathematical Determinism, Hardware Traps & Native Telemetry (Bit-Exact Reproducibility, NaN/Inf Traps, ANSI/WebGPU Visualizer).
