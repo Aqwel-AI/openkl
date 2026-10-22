@@ -49,7 +49,9 @@ def _extract_referenced_tables(query: str):
 
 def _get_sql_type(dtype_val):
     dt_str = str(dtype_val).lower()
-    if "float" in dt_str:
+    if "vector" in dt_str:
+        return "TEXT"
+    elif "float" in dt_str:
         return "REAL"
     elif any(k in dt_str for k in ("int", "bool", "uint")):
         return "INTEGER"
@@ -77,7 +79,10 @@ def _register_dataframe(conn, table_name: str, df: DataFrame):
     for col_name in df.columns:
         col = df[col_name]
         dt_str = str(col.dtype).lower()
-        if "string" in dt_str or "cat" in dt_str:
+        if "vector" in dt_str:
+            vec_arr = col.to_numpy()
+            col_data.append([str(v.tolist()) for v in vec_arr])
+        elif "string" in dt_str or "cat" in dt_str:
             col_data.append(col.to_list())
         else:
             col_data.append(col.to_numpy().tolist())

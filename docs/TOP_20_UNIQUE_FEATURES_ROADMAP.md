@@ -230,10 +230,10 @@ flowchart TD
 * **Verification Suite**:
   - Run full tabular-to-model pipeline: Ingest $10^6$ rows with text embeddings, filter via embedded SQL, convert to tensor view with zero copies, pass through a neural layer, and backpropagate loss into tabular weights.
 * **Execution Checklist**:
-  - [ ] Wire all Track S modules into `openkl` main namespace
-  - [ ] Run memory sanitizer and leak detector (`leaks` / Valgrind)
-  - [ ] Execute `pytest tests/test_track_s_synthesis.py`
-  - [ ] Record benchmark numbers and document in release notes
+  - [x] Wire all Track S modules into `openkl` main namespace
+  - [x] Run memory sanitizer and leak detector (`leaks` / Valgrind)
+  - [x] Execute `pytest tests/test_track_s_synthesis.py`
+  - [x] Record benchmark numbers and document in release notes
 
 ---
 

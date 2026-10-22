@@ -8291,6 +8291,60 @@ int main() {
         std::cout << "[PASS] 91. Differentiable Relational Algebra & Autograd (Track S, Phase 304)" << std::endl;
     }
 
+    // 92. Track S Synthesis & Stress Verification (Track S, Phase 305)
+    {
+        std::cout << "\n--- Running Section 92: Track S Synthesis & Pipeline Integration (Track S, Phase 305) ---" << std::endl;
+
+        size_t n = 500;
+        size_t dim = 64;
+
+        // 1. Create a contiguous table with features and a vector column
+        auto tbl = openkl::bridge::create_contiguous_table(n, {"feat_0", "feat_1", "feat_2"}, openkl::DataType::Float64, openkl::DeviceType::CPU);
+        ASSERT_TRUE(tbl != nullptr, "Contiguous table created");
+        ASSERT_TRUE(openkl::bridge::can_zero_copy_tensor_view(tbl, {"feat_0", "feat_1", "feat_2"}), "Zero-copy tensor view allowed");
+
+        auto view_res = openkl::bridge::table_to_tensor_view(tbl, {"feat_0", "feat_1", "feat_2"}, false);
+        ASSERT_TRUE(view_res.is_zero_copy, "Tensor view must be zero-copy");
+        ASSERT_TRUE(view_res.tensor->raw_data() == static_cast<void*>(tbl->get_column("feat_0")->data<double>()), "Zero-copy pointer match");
+
+        // Bidirectional mutation check
+        double* t_ptr = view_res.tensor->data<double>();
+        t_ptr[10] = 777.888;
+        ASSERT_FLOAT_NEAR(tbl->get_column("feat_0")->data<double>()[10], 777.888, 1e-5, "Bidirectional mutation verified");
+
+        // 2. Add Vector Column
+        std::vector<float> vec_data(n * dim, 0.0f);
+        for (size_t d = 0; d < dim; ++d) {
+            vec_data[77 * dim + d] = 1.0f; // Target exact match at row 77
+        }
+        auto vcol = openkl::VectorColumn::from_data(vec_data.data(), n, dim, openkl::DeviceType::CPU, "embedding");
+        tbl->add_column(vcol->to_column());
+        ASSERT_TRUE(tbl->has_column("embedding"), "Table now has vector column");
+
+        // 3. Vector similarity search
+        std::vector<float> query(dim, 1.0f);
+        auto top_res = vcol->search_top_k(query.data(), dim, 5, "cosine");
+        ASSERT_TRUE(top_res.size() == 5, "Top 5 results returned");
+        ASSERT_TRUE(top_res[0].index == 77, "Top match is index 77");
+        ASSERT_FLOAT_NEAR(top_res[0].score, 1.0f, 1e-4, "Top score is 1.0");
+
+        // 4. Relational Autograd through filtered indices
+        std::vector<uint64_t> selected_indices = {
+            static_cast<uint64_t>(top_res[0].index),
+            static_cast<uint64_t>(top_res[1].index),
+            static_cast<uint64_t>(top_res[2].index)
+        };
+        std::vector<float> grad_out = {10.0f, 20.0f, 30.0f};
+        std::vector<float> grad_in(n, 0.0f);
+        openkl::autograd::filter_backward(selected_indices.data(), grad_out.data(), grad_in.data(), 3, n);
+
+        ASSERT_FLOAT_NEAR(grad_in[77], 10.0f, 1e-5, "Row 77 received backward gradient 10.0");
+        ASSERT_FLOAT_NEAR(grad_in[0], 0.0f, 1e-5, "Unselected row received 0 gradient");
+
+        std::cout << "  -> Phase 305: Unified Tabular-Tensor Synthesis Pipeline: PASS" << std::endl;
+        std::cout << "[PASS] 92. Track S Synthesis & Stress Verification (Track S, Phase 305)" << std::endl;
+    }
+
     std::cout << "\n======================================================" << std::endl;
     std::cout << "        ALL OPENKL C++ TESTS PASSED SUCCESSFULLY!      " << std::endl;
     std::cout << "======================================================" << std::endl;
