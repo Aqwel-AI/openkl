@@ -185,6 +185,8 @@ set(OPENKL_CORE_SOURCES
     src/column/vector_column.cpp
     src/kernels/vector_distance.cpp
     src/autograd/relational_nodes.cpp
+    src/memory/virtual_page_table.cpp
+    src/memory/tier_manager.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

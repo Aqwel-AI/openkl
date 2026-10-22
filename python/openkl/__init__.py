@@ -1302,4 +1302,21 @@ __all__.append("optimizer")
 from . import edge
 __all__.append("edge")
 
+from . import memory
+from .memory import (
+    set_memory_limit,
+    get_memory_stats,
+    reset_memory_tier,
+    tiered_array,
+    TieredArray,
+)
+__all__.extend([
+    "memory",
+    "set_memory_limit",
+    "get_memory_stats",
+    "reset_memory_tier",
+    "tiered_array",
+    "TieredArray",
+])
+
 

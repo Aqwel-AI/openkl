@@ -18,6 +18,8 @@
 #include "openkl/column/vector_column.hpp"
 #include "openkl/kernels/vector_distance.hpp"
 #include "openkl/autograd/relational_nodes.hpp"
+#include "openkl/memory/virtual_page_table.hpp"
+#include "openkl/memory/tier_manager.hpp"
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -8343,6 +8345,95 @@ int main() {
 
         std::cout << "  -> Phase 305: Unified Tabular-Tensor Synthesis Pipeline: PASS" << std::endl;
         std::cout << "[PASS] 92. Track S Synthesis & Stress Verification (Track S, Phase 305)" << std::endl;
+    }
+
+    // 93. Transparent Memory Tiering & Auto NVMe OOM Paging (Track T, Phase 306)
+    {
+        std::cout << "\n--- Running Section 93: Transparent Memory Tiering & Auto-OOM Paging (Track T, Phase 306) ---" << std::endl;
+
+        auto& tm = openkl::memory::SelfHealingTierManager::instance();
+        tm.reset();
+
+        // 1. String parser test
+        ASSERT_TRUE(openkl::memory::SelfHealingTierManager::parse_memory_string("16GB") == 16ULL * 1024ULL * 1024ULL * 1024ULL, "16GB parsed");
+        ASSERT_TRUE(openkl::memory::SelfHealingTierManager::parse_memory_string("512MB") == 512ULL * 1024ULL * 1024ULL, "512MB parsed");
+        ASSERT_TRUE(openkl::memory::SelfHealingTierManager::parse_memory_string("2MB") == 2ULL * 1024ULL * 1024ULL, "2MB parsed");
+
+        // 2. Configure tight RAM budget: 4MB limit, 80% watermark (3.2MB threshold)
+        // With page size 1MB, at most 3-4 pages can be resident in RAM simultaneously.
+        tm.configure(4 * 1024 * 1024, true, "/tmp/openkl_tier_test", 0.80f);
+
+        // Allocate a 16MB tiered buffer (16 pages of 1MB) -> 4x larger than physical RAM limit!
+        size_t total_bytes = 16 * 1024 * 1024;
+        size_t page_size = 1 * 1024 * 1024;
+        auto tiered_buf = tm.allocate_tiered(total_bytes, page_size, "test_16mb");
+
+        ASSERT_TRUE(tiered_buf->size() == total_bytes, "Tiered buffer total virtual size matches 16MB");
+        ASSERT_TRUE(tiered_buf->num_pages() == 16, "Tiered buffer has 16 pages");
+
+        // Write unique pattern to each page
+        for (size_t p = 0; p < 16; ++p) {
+            float val = static_cast<float>(p + 1) * 10.0f;
+            size_t offset = p * page_size;
+            std::vector<float> data(page_size / sizeof(float), val);
+            tiered_buf->write(offset, data.data(), page_size);
+        }
+
+        auto stats_after_write = tm.get_stats();
+        // Since 16MB was written under a 4MB budget, evictions MUST have occurred!
+        ASSERT_TRUE(stats_after_write.evictions > 0, "Evictions triggered automatically during write");
+        ASSERT_TRUE(stats_after_write.current_ram_bytes <= 4 * 1024 * 1024, "RAM usage stayed within limit");
+
+        // Read back data from all pages and verify data integrity
+        for (size_t p = 0; p < 16; ++p) {
+            float expected_val = static_cast<float>(p + 1) * 10.0f;
+            size_t offset = p * page_size;
+            std::vector<float> read_buf(10, 0.0f);
+            tiered_buf->read(offset, read_buf.data(), 10 * sizeof(float));
+            for (size_t i = 0; i < 10; ++i) {
+                ASSERT_FLOAT_NEAR(read_buf[i], expected_val, 1e-5, "Data integrity verified across evicted & fault-loaded pages");
+            }
+        }
+
+        auto stats_after_read = tm.get_stats();
+        ASSERT_TRUE(stats_after_read.page_faults > 0, "Page faults occurred during read-back");
+
+        // 3. Streaming reduction on out-of-core tiered buffer
+        double red_sum = openkl::memory::tiered_reduce_sum(*tiered_buf, openkl::DataType::Float32, total_bytes / sizeof(float));
+        // Each page p has (page_size / 4) elements with value (p+1)*10
+        double expected_total = 0.0;
+        size_t elems_per_page = page_size / sizeof(float);
+        for (size_t p = 0; p < 16; ++p) {
+            expected_total += elems_per_page * ((p + 1) * 10.0);
+        }
+        ASSERT_FLOAT_NEAR(red_sum, expected_total, 1.0, "Tiered reduction sum exact match");
+
+        // 4. Out-of-core tiled matrix multiplication: C = A * B (64 x 64)
+        size_t mat_dim = 64;
+        size_t mat_bytes = mat_dim * mat_dim * sizeof(float);
+        auto mat_a = tm.allocate_tiered(mat_bytes, 16 * 1024, "mat_a");
+        auto mat_b = tm.allocate_tiered(mat_bytes, 16 * 1024, "mat_b");
+        auto mat_c = tm.allocate_tiered(mat_bytes, 16 * 1024, "mat_c");
+
+        // Initialize A = 2.0, B = 3.0, C = 0.0
+        for (size_t i = 0; i < mat_dim * mat_dim; ++i) {
+            mat_a->set<float>(i, 2.0f);
+            mat_b->set<float>(i, 3.0f);
+            mat_c->set<float>(i, 0.0f);
+        }
+
+        openkl::memory::tiered_tiled_matmul(*mat_a, *mat_b, *mat_c, mat_dim, mat_dim, mat_dim);
+
+        // Result: C[i, j] = sum_k(2 * 3) = 64 * 6 = 384
+        for (size_t i = 0; i < 10; ++i) {
+            float c_val = mat_c->get<float>(i);
+            ASSERT_FLOAT_NEAR(c_val, 384.0f, 1e-4, "Tiled out-of-core matrix multiplication correct");
+        }
+
+        std::cout << "  -> Phase 306.1: VirtualPageTable & LRU Eviction: PASS" << std::endl;
+        std::cout << "  -> Phase 306.2: Auto-OOM NVMe Paging & Fault Loading: PASS" << std::endl;
+        std::cout << "  -> Phase 306.3: Out-of-Core Reduction & Matmul: PASS" << std::endl;
+        std::cout << "[PASS] 93. Transparent Memory Tiering & Auto-OOM Paging (Track T, Phase 306)" << std::endl;
     }
 
     std::cout << "\n======================================================" << std::endl;

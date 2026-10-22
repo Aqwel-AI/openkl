@@ -40,6 +40,8 @@
 #include "openkl/column/vector_column.hpp"
 #include "openkl/kernels/vector_distance.hpp"
 #include "openkl/autograd/relational_nodes.hpp"
+#include "openkl/memory/virtual_page_table.hpp"
+#include "openkl/memory/tier_manager.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -5198,6 +5200,73 @@ PYBIND11_MODULE(_openkl, m) {
             d["slices"] = sls;
             return d;
         }, py::arg("query"));
+
+    // Phase 306: Transparent Memory Tiering & Automatic NVMe OOM Paging (Track T)
+    py::class_<memory::TierStats>(m, "TierStats")
+        .def_readonly("ram_limit_bytes", &memory::TierStats::ram_limit_bytes)
+        .def_readonly("current_ram_bytes", &memory::TierStats::current_ram_bytes)
+        .def_readonly("current_nvme_bytes", &memory::TierStats::current_nvme_bytes)
+        .def_readonly("total_virtual_bytes", &memory::TierStats::total_virtual_bytes)
+        .def_readonly("page_faults", &memory::TierStats::page_faults)
+        .def_readonly("evictions", &memory::TierStats::evictions)
+        .def_readonly("watermark_ratio", &memory::TierStats::watermark_ratio)
+        .def_readonly("auto_spill", &memory::TierStats::auto_spill)
+        .def_readonly("spill_path", &memory::TierStats::spill_path);
+
+    py::class_<memory::SelfHealingTierManager, std::unique_ptr<memory::SelfHealingTierManager, py::nodelete>>(m, "SelfHealingTierManager")
+        .def_static("instance", &memory::SelfHealingTierManager::instance, py::return_value_policy::reference)
+        .def("configure", &memory::SelfHealingTierManager::configure,
+             py::arg("ram_limit_bytes"), py::arg("auto_spill") = true,
+             py::arg("spill_path") = "/tmp/openkl_tier", py::arg("watermark_ratio") = 0.90f)
+        .def("reset", &memory::SelfHealingTierManager::reset)
+        .def("allocate_tiered", &memory::SelfHealingTierManager::allocate_tiered,
+             py::arg("size_bytes"), py::arg("page_size") = 2 * 1024 * 1024, py::arg("name_hint") = "")
+        .def("get_stats", &memory::SelfHealingTierManager::get_stats)
+        .def_static("parse_memory_string", &memory::SelfHealingTierManager::parse_memory_string, py::arg("mem_str"))
+        .def("check_watermark_and_evict", &memory::SelfHealingTierManager::check_watermark_and_evict)
+        .def("evict_lru_page", &memory::SelfHealingTierManager::evict_lru_page);
+
+    py::class_<memory::TieredBuffer, std::shared_ptr<memory::TieredBuffer>>(m, "TieredBuffer")
+        .def_property_readonly("size", &memory::TieredBuffer::size)
+        .def_property_readonly("page_size", &memory::TieredBuffer::page_size)
+        .def_property_readonly("num_pages", &memory::TieredBuffer::num_pages)
+        .def("write", [](memory::TieredBuffer& buf, size_t offset, py::buffer b) {
+            py::buffer_info info = b.request();
+            buf.write(offset, info.ptr, info.size * info.itemsize);
+        }, py::arg("offset"), py::arg("buffer"))
+        .def("read", [](memory::TieredBuffer& buf, size_t offset, size_t num_bytes) {
+            std::string out(num_bytes, '\0');
+            buf.read(offset, &out[0], num_bytes);
+            return py::bytes(out);
+        }, py::arg("offset"), py::arg("num_bytes"))
+        .def("get_float32", &memory::TieredBuffer::get<float>, py::arg("element_idx"))
+        .def("set_float32", &memory::TieredBuffer::set<float>, py::arg("element_idx"), py::arg("val"))
+        .def("get_float64", &memory::TieredBuffer::get<double>, py::arg("element_idx"))
+        .def("set_float64", &memory::TieredBuffer::set<double>, py::arg("element_idx"), py::arg("val"))
+        .def("fill_float32", [](memory::TieredBuffer& buf, float val, size_t count) {
+            for (size_t p = 0; p < buf.num_pages(); ++p) {
+                size_t psize = buf.page_size();
+                size_t p_start = p * psize / sizeof(float);
+                if (p_start >= count) break;
+                size_t p_elems = std::min(psize / sizeof(float), count - p_start);
+                float* ptr = static_cast<float*>(buf.access_page(p));
+                std::fill(ptr, ptr + p_elems, val);
+                buf.page_table()->mark_dirty(p);
+            }
+        }, py::arg("val"), py::arg("count"))
+        .def("to_numpy_float32", [](memory::TieredBuffer& buf, size_t count) {
+            py::array_t<float> arr(count);
+            py::buffer_info info = arr.request();
+            buf.read(0, info.ptr, count * sizeof(float));
+            return arr;
+        }, py::arg("count"));
+
+    m.def("tiered_reduce_sum", &memory::tiered_reduce_sum,
+          py::arg("buf"), py::arg("dtype"), py::arg("num_elements"));
+    m.def("tiered_elementwise_add", &memory::tiered_elementwise_add,
+          py::arg("a"), py::arg("b"), py::arg("out"), py::arg("dtype"), py::arg("num_elements"));
+    m.def("tiered_tiled_matmul", &memory::tiered_tiled_matmul,
+          py::arg("a"), py::arg("b"), py::arg("c"), py::arg("m"), py::arg("k"), py::arg("n"));
 }
 
 

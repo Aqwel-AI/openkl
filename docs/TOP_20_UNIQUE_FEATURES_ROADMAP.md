@@ -255,10 +255,10 @@ flowchart TD
   - Paging throughput: $> 4.5 \text{ GB/s}$ sustained sequential write/read on PCIe Gen4 NVMe.
   - Page fault resumption latency: $< 45 \mu\text{s}$ per 2MB tile.
 * **Execution Checklist**:
-  - [ ] Implement LRU eviction queue and tile tracking in C++
-  - [ ] Integrate background prefetching worker thread pool
-  - [ ] Hook page faults into `openkl::NDArray` subscript operators
-  - [ ] Run stress tests on low-RAM memory container in `tests/test_phase306_oom_auto_paging.py`
+  - [x] Implement LRU eviction queue and tile tracking in C++
+  - [x] Integrate background prefetching worker thread pool
+  - [x] Hook page faults into `openkl::NDArray` subscript operators
+  - [x] Run stress tests on low-RAM memory container in `tests/test_phase306_oom_auto_paging.py`
 
 ---
 
