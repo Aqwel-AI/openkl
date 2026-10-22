@@ -51,6 +51,21 @@ class Series:
             self._size_override = len(data)
             if name:
                 self._struct_col.name = str(name)
+        elif hasattr(dtype, "dimension") or (isinstance(dtype, str) and dtype.lower().startswith("vector")) or (dtype is not None and getattr(_openkl, "DataType", None) is not None and dtype == getattr(_openkl.DataType, "Vector", None)):
+            dim = getattr(dtype, "dimension", None)
+            if isinstance(dtype, str) and "(" in dtype:
+                try:
+                    dim = int(dtype[dtype.find("(")+1:dtype.find(")")].strip())
+                except Exception:
+                    dim = None
+            arr = np.asarray(data, dtype=np.float32)
+            if arr.ndim != 2:
+                raise ValueError(f"Vector data must be 2D array of shape (N, dim), got ndim={arr.ndim}")
+            if dim is not None and arr.shape[1] != dim:
+                raise ValueError(f"Vector dimension mismatch: expected {dim}, got {arr.shape[1]}")
+            if not arr.flags['C_CONTIGUOUS']:
+                arr = np.ascontiguousarray(arr)
+            self._col = _openkl.Column.from_flat_vectors(arr, arr.shape[0], arr.shape[1], dev, str(self._name))
         elif dtype in ("category", "categorical") or hasattr(dtype, "categories"):
             str_list = [str(x) for x in data]
             fixed_cats = dtype.categories if hasattr(dtype, "categories") and dtype.categories is not None else []

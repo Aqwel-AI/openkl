@@ -37,6 +37,8 @@
 #include "openkl/bridge/tabular_tensor_bridge.hpp"
 #include "openkl/sql/tensor_virtual_table.hpp"
 #include "openkl/sql/tensor_sql_scanner.hpp"
+#include "openkl/column/vector_column.hpp"
+#include "openkl/kernels/vector_distance.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -360,8 +362,77 @@ PYBIND11_MODULE(_openkl, m) {
             return bridge::column_to_tensor_view(col);
         })
         .def("to_string", &Column::to_string, py::arg("max_rows") = 10)
+        .def("search_top_k", [](const Column& col, py::buffer q, size_t k, const std::string& metric) {
+            if (col.type() != DataType::Vector) {
+                throw std::runtime_error("search_top_k only supported on DataType::Vector columns");
+            }
+            py::buffer_info info = q.request();
+            if (info.ndim != 1) throw std::runtime_error("Query must be 1D array");
+            size_t q_dim = static_cast<size_t>(info.shape[0]);
+            if (q_dim != col.dimension()) {
+                throw std::runtime_error("Query dimension (" + std::to_string(q_dim) + ") != column dimension (" + std::to_string(col.dimension()) + ")");
+            }
+            const float* q_ptr = reinterpret_cast<const float*>(info.ptr);
+            const float* v_ptr = col.data<float>();
+            auto m = kernels::parse_metric(metric);
+            return kernels::select_top_k(q_ptr, v_ptr, col.size(), col.dimension(), k, m, nullptr);
+        }, py::arg("query"), py::arg("k") = 10, py::arg("metric") = "cosine")
+        .def("compute_similarity", [](const Column& col, py::buffer q, const std::string& metric) {
+            if (col.type() != DataType::Vector) {
+                throw std::runtime_error("compute_similarity only supported on DataType::Vector columns");
+            }
+            py::buffer_info info = q.request();
+            if (info.ndim != 1) throw std::runtime_error("Query must be 1D array");
+            size_t q_dim = static_cast<size_t>(info.shape[0]);
+            if (q_dim != col.dimension()) {
+                throw std::runtime_error("Query dimension (" + std::to_string(q_dim) + ") != column dimension (" + std::to_string(col.dimension()) + ")");
+            }
+            const float* q_ptr = reinterpret_cast<const float*>(info.ptr);
+            const float* v_ptr = col.data<float>();
+            auto m = kernels::parse_metric(metric);
+            std::vector<float> scores(col.size());
+            kernels::compute_batch_distances(q_ptr, v_ptr, col.size(), col.dimension(), m, scores.data(), nullptr);
+            return scores;
+        }, py::arg("query"), py::arg("metric") = "cosine")
         .def("__len__", &Column::size)
         .def("__repr__", [](const Column& col) { return col.to_string(10); });
+
+    // TopKEntry (Phase 303)
+    py::class_<kernels::TopKEntry>(m, "TopKEntry")
+        .def_readonly("index", &kernels::TopKEntry::index)
+        .def_readonly("score", &kernels::TopKEntry::score)
+        .def("__repr__", [](const kernels::TopKEntry& e) {
+            return "<TopKEntry index=" + std::to_string(e.index) + " score=" + std::to_string(e.score) + ">";
+        });
+
+    // VectorColumn (Phase 303)
+    py::class_<VectorColumn, std::shared_ptr<VectorColumn>>(m, "VectorColumn")
+        .def(py::init<std::shared_ptr<Column>>(), py::arg("column"))
+        .def(py::init<size_t, size_t, DeviceType, const std::string&>(),
+             py::arg("num_vectors"), py::arg("dim"), py::arg("device") = DeviceType::CPU, py::arg("name") = "")
+        .def_static("from_column", &VectorColumn::from_column, py::arg("column"))
+        .def_static("from_data", [](py::buffer b, size_t num_vectors, size_t dim, DeviceType device, const std::string& name) {
+            py::buffer_info info = b.request();
+            return VectorColumn::from_data(reinterpret_cast<const float*>(info.ptr), num_vectors, dim, device, name);
+        }, py::arg("data"), py::arg("num_vectors"), py::arg("dim"), py::arg("device") = DeviceType::CPU, py::arg("name") = "")
+        .def("size", &VectorColumn::size)
+        .def("dimension", &VectorColumn::dimension)
+        .def("num_vectors", &VectorColumn::num_vectors)
+        .def("to_column", &VectorColumn::to_column)
+        .def("column", &VectorColumn::column)
+        .def("name", &VectorColumn::name)
+        .def("set_name", &VectorColumn::set_name)
+        .def("compute_similarity", [](const VectorColumn& self, py::buffer q, const std::string& metric) {
+            py::buffer_info info = q.request();
+            if (info.ndim != 1) throw std::runtime_error("Query must be 1D buffer");
+            return self.compute_similarity(reinterpret_cast<const float*>(info.ptr), static_cast<size_t>(info.shape[0]), metric);
+        }, py::arg("query"), py::arg("metric") = "cosine")
+        .def("search_top_k", [](const VectorColumn& self, py::buffer q, size_t k, const std::string& metric) {
+            py::buffer_info info = q.request();
+            if (info.ndim != 1) throw std::runtime_error("Query must be 1D buffer");
+            return self.search_top_k(reinterpret_cast<const float*>(info.ptr), static_cast<size_t>(info.shape[0]), k, metric, nullptr);
+        }, py::arg("query"), py::arg("k"), py::arg("metric") = "cosine")
+        .def("__len__", &VectorColumn::size);
 
     // Table
     py::class_<Table, std::shared_ptr<Table>>(m, "Table")

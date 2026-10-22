@@ -15,6 +15,8 @@
 #include "openkl/bridge/tabular_tensor_bridge.hpp"
 #include "openkl/sql/tensor_virtual_table.hpp"
 #include "openkl/sql/tensor_sql_scanner.hpp"
+#include "openkl/column/vector_column.hpp"
+#include "openkl/kernels/vector_distance.hpp"
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -8076,6 +8078,126 @@ int main() {
         }
 
         std::cout << "[PASS] 89. Embedded ANSI SQL Over N-D Tensor Hyperplanes (Track S, Phase 302)" << std::endl;
+    }
+
+    // 90. First-Class Vector Columns with Fused SIMD/Metal Distance Kernels (Track S, Phase 303)
+    {
+        std::cout << "\n--- Running Section 90: First-Class Vector Columns with Fused SIMD Kernels (Track S, Phase 303) ---" << std::endl;
+
+        // 1. VectorColumn Creation and Memory Layout
+        {
+            size_t n = 100;
+            size_t dim = 128;
+            std::vector<float> data(n * dim);
+            for (size_t i = 0; i < n * dim; ++i) {
+                data[i] = static_cast<float>(i % 17) * 0.1f;
+            }
+
+            auto vc = openkl::VectorColumn::from_data(data.data(), n, dim, openkl::DeviceType::CPU, "embedding");
+            ASSERT_TRUE(vc != nullptr, "VectorColumn pointer valid");
+            ASSERT_TRUE(vc->num_vectors() == n, "VectorColumn num_vectors match");
+            ASSERT_TRUE(vc->dimension() == dim, "VectorColumn dimension match");
+            ASSERT_TRUE(vc->raw_data() != nullptr, "Raw data valid");
+            ASSERT_TRUE(vc->to_column() != nullptr, "Underlying Column valid");
+            ASSERT_TRUE(vc->to_column()->is_vector(), "Column DataType is Vector");
+            ASSERT_TRUE(vc->to_column()->dimension() == dim, "Column dimension match");
+
+            const float* v0 = vc->vector_at(0);
+            ASSERT_FLOAT_NEAR(v0[1], 0.1f, 1e-5, "Vector element at 0, 1");
+
+            std::cout << "  -> Phase 303.1: VectorColumn Memory Layout & Access: PASS" << std::endl;
+        }
+
+        // 2. Fused SIMD Distance Kernels Equivalence (Cosine, L2, Dot, L1)
+        {
+            size_t dim = 768;
+            std::vector<float> u(dim), v(dim);
+            for (size_t i = 0; i < dim; ++i) {
+                u[i] = std::sin(static_cast<float>(i) * 0.05f);
+                v[i] = std::cos(static_cast<float>(i) * 0.05f);
+            }
+
+            // SIMD Dot product
+            float dot_simd = openkl::kernels::dot_product_simd(u.data(), v.data(), dim);
+            float dot_ref = 0.0f;
+            for (size_t i = 0; i < dim; ++i) dot_ref += u[i] * v[i];
+            ASSERT_FLOAT_NEAR(dot_simd, dot_ref, 1e-4, "SIMD Dot Product exactness");
+
+            // SIMD L2 squared
+            float l2_sq_simd = openkl::kernels::l2_sq_simd(u.data(), v.data(), dim);
+            float l2_sq_ref = 0.0f;
+            for (size_t i = 0; i < dim; ++i) {
+                float d = u[i] - v[i];
+                l2_sq_ref += d * d;
+            }
+            ASSERT_FLOAT_NEAR(l2_sq_simd, l2_sq_ref, 1e-3, "SIMD L2 squared exactness");
+
+            // SIMD L1 Manhattan
+            float l1_simd = openkl::kernels::l1_dist_simd(u.data(), v.data(), dim);
+            float l1_ref = 0.0f;
+            for (size_t i = 0; i < dim; ++i) l1_ref += std::abs(u[i] - v[i]);
+            ASSERT_FLOAT_NEAR(l1_simd, l1_ref, 1e-3, "SIMD L1 Manhattan exactness");
+
+            // Fused Cosine Similarity
+            float u_norm = openkl::kernels::norm_l2_simd(u.data(), dim);
+            float v_norm = openkl::kernels::norm_l2_simd(v.data(), dim);
+            float cos_fused = openkl::kernels::cosine_similarity_fused(u.data(), v.data(), dim, u_norm);
+            float cos_ref = dot_ref / (u_norm * v_norm);
+            ASSERT_FLOAT_NEAR(cos_fused, cos_ref, 1e-4, "Fused Cosine Similarity exactness");
+
+            std::cout << "  -> Phase 303.2: Fused SIMD Distance Kernels: PASS" << std::endl;
+        }
+
+        // 3. High-Throughput Top-K Selection Heap
+        {
+            size_t n = 1000;
+            size_t dim = 128;
+            std::vector<float> data(n * dim, 0.0f);
+
+            // Row 42 is an exact match to query
+            std::vector<float> query(dim);
+            for (size_t d = 0; d < dim; ++d) {
+                query[d] = 1.0f;
+                data[42 * dim + d] = 1.0f; // Exact match: cosine sim = 1.0
+                data[10 * dim + d] = (d < dim / 2) ? 1.0f : 0.0f; // Cosine ~ 0.707
+                data[99 * dim + d] = (d < dim / 4) ? 1.0f : 0.0f; // Cosine = 0.5
+            }
+
+            auto top_results = openkl::kernels::select_top_k(
+                query.data(),
+                data.data(),
+                n,
+                dim,
+                5,
+                openkl::kernels::DistanceMetric::Cosine
+            );
+
+            ASSERT_TRUE(top_results.size() == 5, "Top-5 returned exactly 5 results");
+            ASSERT_TRUE(top_results[0].index == 42, "Top-1 index must be 42");
+            ASSERT_FLOAT_NEAR(top_results[0].score, 1.0f, 1e-4, "Top-1 score must be 1.0");
+
+            // Filter mask: mask out index 42
+            std::vector<uint8_t> mask(n, 1);
+            mask[42] = 0; // Exclude index 42
+
+            auto top_filtered = openkl::kernels::select_top_k(
+                query.data(),
+                data.data(),
+                n,
+                dim,
+                5,
+                openkl::kernels::DistanceMetric::Cosine,
+                mask.data()
+            );
+
+            ASSERT_TRUE(top_filtered.size() == 5, "Filtered Top-5 size");
+            ASSERT_TRUE(top_filtered[0].index != 42, "Filtered top result cannot be index 42");
+            ASSERT_TRUE(top_filtered[0].index == 10, "Filtered top result must be index 10");
+
+            std::cout << "  -> Phase 303.3: Top-K Selection Heap & Mask Filtering: PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 90. First-Class Vector Columns with Fused SIMD Kernels (Track S, Phase 303)" << std::endl;
     }
 
     std::cout << "\n======================================================" << std::endl;

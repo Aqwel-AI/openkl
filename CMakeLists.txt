@@ -182,6 +182,8 @@ set(OPENKL_CORE_SOURCES
     src/core/tabular_tensor_bridge.cpp
     src/sql/tensor_virtual_table.cpp
     src/sql/tensor_sql_scanner.cpp
+    src/column/vector_column.cpp
+    src/kernels/vector_distance.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

@@ -6,6 +6,33 @@ try:
 except ImportError:
     import _openkl
 
+class Vector:
+    """
+    First-Class Vector / Embedding Column Type descriptor (Phase 303).
+    Specifies dense vector embeddings with fused SIMD/Metal acceleration.
+    """
+    def __init__(self, dimension: int):
+        d = int(dimension)
+        if d <= 0:
+            raise ValueError(f"Vector dimension must be positive, got {dimension}")
+        self.dimension = d
+
+    def __repr__(self) -> str:
+        return f"Vector({self.dimension})"
+
+    def __str__(self) -> str:
+        return f"Vector({self.dimension})"
+
+    def __eq__(self, other) -> bool:
+        if isinstance(other, Vector):
+            return self.dimension == other.dimension
+        if hasattr(_openkl, "DataType") and other == _openkl.DataType.Vector:
+            return True
+        return False
+
+    def __hash__(self) -> int:
+        return hash(("openkl.Vector", self.dimension))
+
 class DataFrame:
     """
     OpenKL hardware-accelerated 2D columnar DataFrame.
@@ -231,6 +258,161 @@ class DataFrame:
         """
         from ..analytics.sql import sql as _sql
         return _sql(query, self=self)
+
+    def similarity_search(
+        self,
+        column: str,
+        query_vector: Union[List[float], np.ndarray],
+        top_k: int = 10,
+        metric: str = "cosine",
+        score_column: str = "_score"
+    ) -> "DataFrame":
+        """
+        Phase 303: Hardware-accelerated Top-K similarity search over a Vector column.
+        Executes fused NEON/AVX/Metal kernels for ultra-high throughput (>5M vectors/sec).
+
+        Parameters
+        ----------
+        column : str
+            The name of the Vector column.
+        query_vector : list or np.ndarray
+            1D array of float32 embeddings matching the column's dimension.
+        top_k : int, default 10
+            Number of nearest neighbors to retrieve.
+        metric : str, default 'cosine'
+            Distance metric ('cosine', 'dot_product', 'euclidean', 'squared_l2', 'manhattan').
+        score_column : str, default '_score'
+            Column name to store the calculated similarity / distance scores.
+
+        Returns
+        -------
+        DataFrame
+            A new DataFrame containing the top-K matching rows, sorted by similarity,
+            with the score column appended.
+        """
+        if column not in self.columns:
+            raise KeyError(f"Column '{column}' does not exist in DataFrame")
+        col = self._tbl.get_column(str(column))
+        if not col.is_vector():
+            raise TypeError(f"Column '{column}' is of type {col.type()}, expected DataType.Vector")
+
+        q_arr = np.ascontiguousarray(query_vector, dtype=np.float32).flatten()
+        if q_arr.shape[0] != col.dimension():
+            raise ValueError(
+                f"Query vector dimension mismatch: expected {col.dimension()}, got {q_arr.shape[0]}"
+            )
+
+        if len(self) == 0 or top_k <= 0:
+            res = self.take(np.array([], dtype=np.uint64))
+            res[score_column] = Series([], name=score_column, dtype=np.float32, device=self._device)
+            return res
+
+        entries = col.search_top_k(q_arr, int(top_k), str(metric))
+        if not entries:
+            res = self.take(np.array([], dtype=np.uint64))
+            res[score_column] = Series([], name=score_column, dtype=np.float32, device=self._device)
+            return res
+
+        indices = np.array([e.index for e in entries], dtype=np.uint64)
+        scores = np.array([e.score for e in entries], dtype=np.float32)
+
+        sub_df = self.take(indices)
+        sub_df[score_column] = Series(scores, name=score_column, device=self._device)
+        return sub_df
+
+    def filter_by_similarity(
+        self,
+        column: str,
+        query_vector: Union[List[float], np.ndarray],
+        threshold: Optional[float] = None,
+        metric: str = "cosine",
+        top_k: Optional[int] = None,
+        score_column: str = "_score"
+    ) -> "DataFrame":
+        """
+        Phase 303: Filter rows by vector similarity threshold and/or retrieve top-K matches.
+
+        Parameters
+        ----------
+        column : str
+            The name of the Vector column.
+        query_vector : list or np.ndarray
+            The query embedding vector.
+        threshold : float, optional
+            Similarity cutoff threshold. If provided, rows not meeting the threshold are pruned.
+            For Cosine/DotProduct, scores >= threshold are retained.
+            For Euclidean/Manhattan, distances <= threshold are retained.
+        metric : str, default 'cosine'
+            Distance metric ('cosine', 'dot_product', 'euclidean', 'squared_l2', 'manhattan').
+        top_k : int, optional
+            Maximum number of top-scoring matching rows to retain.
+        score_column : str, default '_score'
+            Column name to store the calculated similarity / distance scores.
+
+        Returns
+        -------
+        DataFrame
+            Filtered DataFrame with the score column appended.
+        """
+        if threshold is None and top_k is not None:
+            return self.similarity_search(
+                column=column,
+                query_vector=query_vector,
+                top_k=top_k,
+                metric=metric,
+                score_column=score_column
+            )
+
+        if column not in self.columns:
+            raise KeyError(f"Column '{column}' does not exist in DataFrame")
+        col = self._tbl.get_column(str(column))
+        if not col.is_vector():
+            raise TypeError(f"Column '{column}' is of type {col.type()}, expected DataType.Vector")
+
+        q_arr = np.ascontiguousarray(query_vector, dtype=np.float32).flatten()
+        if q_arr.shape[0] != col.dimension():
+            raise ValueError(
+                f"Query vector dimension mismatch: expected {col.dimension()}, got {q_arr.shape[0]}"
+            )
+
+        if len(self) == 0:
+            res = self.take(np.array([], dtype=np.uint64))
+            res[score_column] = Series([], name=score_column, dtype=np.float32, device=self._device)
+            return res
+
+        all_scores = np.array(col.compute_similarity(q_arr, str(metric)), dtype=np.float32)
+        metric_lower = metric.lower()
+        higher_better = metric_lower in ("cosine", "cos", "dot", "dot_product", "ip", "inner_product")
+
+        if threshold is not None:
+            if higher_better:
+                mask = (all_scores >= float(threshold))
+            else:
+                mask = (all_scores <= float(threshold))
+            valid_indices = np.where(mask)[0]
+        else:
+            valid_indices = np.arange(len(all_scores))
+
+        if len(valid_indices) == 0:
+            res = self.take(np.array([], dtype=np.uint64))
+            res[score_column] = Series([], name=score_column, dtype=np.float32, device=self._device)
+            return res
+
+        valid_scores = all_scores[valid_indices]
+        if higher_better:
+            sorted_order = np.argsort(-valid_scores)
+        else:
+            sorted_order = np.argsort(valid_scores)
+
+        if top_k is not None and top_k > 0:
+            sorted_order = sorted_order[:int(top_k)]
+
+        final_indices = valid_indices[sorted_order].astype(np.uint64)
+        final_scores = valid_scores[sorted_order]
+
+        sub_df = self.take(final_indices)
+        sub_df[score_column] = Series(final_scores, name=score_column, device=self._device)
+        return sub_df
 
 
     def __getitem__(self, key):

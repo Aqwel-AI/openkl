@@ -64,7 +64,8 @@ from ._openkl import (
 
 # 2. Load Python Series and DataFrame wrappers
 from .core.series import Series, Categorical, StringAccessor
-from .core.dataframe import DataFrame, DataFrameGroupBy, SeriesGroupBy
+from .core.dataframe import DataFrame, DataFrameGroupBy, SeriesGroupBy, Vector
+VectorColumn = getattr(_openkl, "VectorColumn", None)
 
 def merge(left, right, on=None, left_on=None, right_on=None, how="inner", suffixes=("_x", "_y")):
     """Merge DataFrame or Table objects with database-style join."""

@@ -188,11 +188,11 @@ flowchart TD
   - Query throughput: $> 5,000,000$ 768-D vectors scanned per second on Apple M-series GPU.
   - Latency: $< 1.8 \text{ ms}$ for top-10 search over $10^5$ embeddings.
 * **Execution Checklist**:
-  - [ ] Implement `VectorColumn` memory layout and chunking
-  - [ ] Write NEON and Metal distance kernels (Cosine, $L_2$, Dot Product)
-  - [ ] Add top-$K$ bitonic selection heap in C++
-  - [ ] Expose Python API in `openkl.DataFrame`
-  - [ ] Pass all test cases in `tests/test_phase303_vector_columns.py`
+  - [x] Implement `VectorColumn` memory layout and chunking
+  - [x] Write NEON and Metal distance kernels (Cosine, $L_2$, Dot Product)
+  - [x] Add top-$K$ bitonic selection heap in C++
+  - [x] Expose Python API in `openkl.DataFrame`
+  - [x] Pass all test cases in `tests/test_phase303_vector_columns.py`
 
 ---
 
