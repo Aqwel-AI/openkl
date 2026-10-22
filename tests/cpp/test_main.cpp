@@ -17,6 +17,7 @@
 #include "openkl/sql/tensor_sql_scanner.hpp"
 #include "openkl/column/vector_column.hpp"
 #include "openkl/kernels/vector_distance.hpp"
+#include "openkl/autograd/relational_nodes.hpp"
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -8198,6 +8199,96 @@ int main() {
         }
 
         std::cout << "[PASS] 90. First-Class Vector Columns with Fused SIMD Kernels (Track S, Phase 303)" << std::endl;
+    }
+
+    // 91. Differentiable Relational Algebra & End-to-End SQL Autograd (Track S, Phase 304)
+    {
+        std::cout << "\n--- Running Section 91: Differentiable Relational Algebra & Autograd (Track S, Phase 304) ---" << std::endl;
+
+        // 1. GroupBy-Sum & GroupBy-Mean Subgradients
+        {
+            size_t n = 6;
+            std::vector<uint64_t> group_ids = {0, 1, 0, 1, 1, 0};
+            std::vector<int64_t> group_counts = {3, 3}; // 3 in group 0, 3 in group 1
+            std::vector<float> grad_out = {2.5f, 4.0f};
+
+            std::vector<float> grad_in_sum(n);
+            openkl::autograd::groupby_sum_backward(group_ids.data(), grad_out.data(), grad_in_sum.data(), n);
+
+            ASSERT_FLOAT_NEAR(grad_in_sum[0], 2.5f, 1e-5, "Sum backward row 0 (group 0)");
+            ASSERT_FLOAT_NEAR(grad_in_sum[1], 4.0f, 1e-5, "Sum backward row 1 (group 1)");
+            ASSERT_FLOAT_NEAR(grad_in_sum[2], 2.5f, 1e-5, "Sum backward row 2 (group 0)");
+            ASSERT_FLOAT_NEAR(grad_in_sum[3], 4.0f, 1e-5, "Sum backward row 3 (group 1)");
+
+            std::vector<float> grad_in_mean(n);
+            openkl::autograd::groupby_mean_backward(group_ids.data(), grad_out.data(), group_counts.data(), grad_in_mean.data(), n);
+
+            ASSERT_FLOAT_NEAR(grad_in_mean[0], 2.5f / 3.0f, 1e-5, "Mean backward row 0 (group 0)");
+            ASSERT_FLOAT_NEAR(grad_in_mean[1], 4.0f / 3.0f, 1e-5, "Mean backward row 1 (group 1)");
+
+            std::cout << "  -> Phase 304.1: GroupBy Sum & Mean Subgradients: PASS" << std::endl;
+        }
+
+        // 2. Relational Join Scatter-Add Backward
+        {
+            size_t left_rows = 3;
+            size_t right_rows = 4;
+            // Join matched (0, 0), (0, 1), (2, 3)
+            std::vector<uint64_t> l_idx = {0, 0, 2};
+            std::vector<uint64_t> r_idx = {0, 1, 3};
+            std::vector<float> grad_out = {1.5f, 2.5f, 3.0f};
+
+            std::vector<float> grad_left(left_rows);
+            std::vector<float> grad_right(right_rows);
+
+            openkl::autograd::join_inner_backward(
+                l_idx.data(), r_idx.data(), grad_out.data(), 3,
+                grad_left.data(), left_rows, grad_right.data(), right_rows
+            );
+
+            // Left row 0 matched twice: 1.5 + 2.5 = 4.0
+            ASSERT_FLOAT_NEAR(grad_left[0], 4.0f, 1e-5, "Left row 0 accumulated join grad");
+            ASSERT_FLOAT_NEAR(grad_left[1], 0.0f, 1e-5, "Left row 1 unjoined grad 0");
+            ASSERT_FLOAT_NEAR(grad_left[2], 3.0f, 1e-5, "Left row 2 join grad 3.0");
+
+            ASSERT_FLOAT_NEAR(grad_right[0], 1.5f, 1e-5, "Right row 0 join grad 1.5");
+            ASSERT_FLOAT_NEAR(grad_right[1], 2.5f, 1e-5, "Right row 1 join grad 2.5");
+            ASSERT_FLOAT_NEAR(grad_right[2], 0.0f, 1e-5, "Right row 2 unjoined grad 0");
+            ASSERT_FLOAT_NEAR(grad_right[3], 3.0f, 1e-5, "Right row 3 join grad 3.0");
+
+            std::cout << "  -> Phase 304.2: Relational Join Scatter-Add Subgradients: PASS" << std::endl;
+        }
+
+        // 3. Soft Filter Continuous Subgradients (Finite Difference Verification)
+        {
+            size_t n = 4;
+            std::vector<float> x = {2.0f, 5.0f, -1.0f, 3.0f};
+            std::vector<float> cond = {0.5f, -0.2f, 1.2f, 0.0f};
+            float beta = 2.0f;
+            float threshold = 0.0f;
+
+            std::vector<float> y(n), weights(n);
+            openkl::autograd::soft_filter_forward(x.data(), cond.data(), y.data(), weights.data(), n, beta, threshold);
+
+            std::vector<float> grad_out = {1.0f, 1.0f, 1.0f, 1.0f};
+            std::vector<float> grad_x(n), grad_cond(n);
+            openkl::autograd::soft_filter_backward(grad_out.data(), x.data(), weights.data(), grad_x.data(), grad_cond.data(), n, beta);
+
+            // Finite difference verification on condition subgradient: dL/d(cond_0)
+            float eps = 1e-4f;
+            float cond_plus = cond[0] + eps;
+            float cond_minus = cond[0] - eps;
+            float y_plus, y_minus, w_dummy;
+            openkl::autograd::soft_filter_forward(&x[0], &cond_plus, &y_plus, &w_dummy, 1, beta, threshold);
+            openkl::autograd::soft_filter_forward(&x[0], &cond_minus, &y_minus, &w_dummy, 1, beta, threshold);
+
+            float fd_grad_cond0 = (y_plus - y_minus) / (2.0f * eps);
+            ASSERT_FLOAT_NEAR(grad_cond[0], fd_grad_cond0, 1e-3, "Soft Filter Finite Difference Match on Cond");
+
+            std::cout << "  -> Phase 304.3: Soft Filter Continuous Subgradients & Finite Differences: PASS" << std::endl;
+        }
+
+        std::cout << "[PASS] 91. Differentiable Relational Algebra & Autograd (Track S, Phase 304)" << std::endl;
     }
 
     std::cout << "\n======================================================" << std::endl;

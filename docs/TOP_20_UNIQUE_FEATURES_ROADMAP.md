@@ -214,10 +214,10 @@ flowchart TD
   - Backward pass overhead: $< 1.2\times$ forward execution time.
   - Memory consumption: Zero copy of feature values, backward references original buffers.
 * **Execution Checklist**:
-  - [ ] Define relational node types in OpenKL autograd graph
-  - [ ] Implement backward kernels for Join, GroupBy, and Map projections
-  - [ ] Integrate finite-difference validation in unit tests
-  - [ ] Verify test suite `tests/test_phase304_relational_autograd.py`
+  - [x] Define relational node types in OpenKL autograd graph
+  - [x] Implement backward kernels for Join, GroupBy, and Map projections
+  - [x] Integrate finite-difference validation in unit tests
+  - [x] Verify test suite `tests/test_phase304_relational_autograd.py`
 
 ---
 

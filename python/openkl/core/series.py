@@ -23,11 +23,14 @@ class Series:
     OpenKL hardware-accelerated 1D columnar Series.
     Designed for high-throughput analytics on Apple Silicon (Metal) and multi-core CPUs.
     """
-    def __init__(self, data, name=None, dtype=None, device="auto", index=None):
+    def __init__(self, data, name=None, dtype=None, device="auto", index=None, requires_grad=False):
         self._name = name or ""
         self._index = [str(x) for x in index] if index is not None else None
         self._list_col = None
         self._struct_col = None
+        self.requires_grad = bool(requires_grad)
+        self.grad = None
+        self._grad_fn = None
         dev = _parse_device(device)
 
         if isinstance(data, dict):
@@ -154,6 +157,34 @@ class Series:
         """Vectorized AI embedding accessor for OpenKL Series."""
         from ..ai.vector import VectorAccessor
         return VectorAccessor(self)
+
+    @property
+    def shape(self):
+        return (len(self),)
+
+    @property
+    def ndim(self):
+        return 1
+
+    @property
+    def size(self):
+        return len(self)
+
+    def backward(self, gradient=None):
+        """Phase 304: Reverse-mode automatic differentiation over tabular Series."""
+        from ..autograd import backward as _backward
+        _backward(self, gradient)
+
+    def multiply_scalar(self, val):
+        return self * float(val)
+
+    def add_scalar(self, val):
+        return self + float(val)
+
+    def __float__(self):
+        if len(self) == 1:
+            return float(self.to_numpy()[0])
+        raise TypeError(f"Only length-1 Series can be converted to float, got len {len(self)}")
 
     def cosine_similarity(self, query, device="auto"):
         """Compute Cosine Similarity against a query vector."""
@@ -301,14 +332,26 @@ class Series:
         if self._col.is_decimal():
             return self.decimal.sum()
         dev = _parse_device(device)
-        return _openkl.sum(self._col, dev)
+        s_val = _openkl.sum(self._col, dev)
+        from ..autograd import is_grad_enabled, SumBackward
+        if is_grad_enabled() and self.requires_grad:
+            res = Series([s_val], dtype=np.float32, name=self.name, requires_grad=True)
+            res._grad_fn = SumBackward(self, axes=None, keepdims=False)
+            return res
+        return s_val
 
     def mean(self, device="auto"):
         """Calculate the mean of elements."""
         if self._col.is_decimal():
             return self.decimal.mean()
         dev = _parse_device(device)
-        return _openkl.mean(self._col, dev)
+        m_val = _openkl.mean(self._col, dev)
+        from ..autograd import is_grad_enabled, MeanBackward
+        if is_grad_enabled() and self.requires_grad:
+            res = Series([m_val], dtype=np.float32, name=self.name, requires_grad=True)
+            res._grad_fn = MeanBackward(self, axes=None, keepdims=False)
+            return res
+        return m_val
 
     def min(self, device="auto"):
         """Calculate the minimum element, accelerated via Metal or CPU SIMD."""
@@ -439,15 +482,23 @@ class Series:
     # =========================================================================
 
     def __add__(self, other):
+        from ..autograd import is_grad_enabled, AddBackward
+        is_grad = is_grad_enabled() and (self.requires_grad or getattr(other, "requires_grad", False))
+
         if isinstance(other, Series):
             if self._col.is_decimal() or other._col.is_decimal():
                 from .decimal import to_decimal
                 s1 = to_decimal(self)
                 s2 = to_decimal(other)
                 res_col = _openkl.decimal_add(s1._col, s2._col)
-                return Series(res_col, name=self.name)
-            res_col = _openkl.add(self._col, other._col, _openkl.DeviceType.Auto)
-            return Series(res_col, name=self.name)
+                res = Series(res_col, name=self.name)
+            else:
+                res_col = _openkl.add(self._col, other._col, _openkl.DeviceType.Auto)
+                res = Series(res_col, name=self.name)
+            if is_grad:
+                res.requires_grad = True
+                res._grad_fn = AddBackward(self, other)
+            return res
         elif self._col.is_decimal():
             from .decimal import Decimal
             d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision)
@@ -455,22 +506,35 @@ class Series:
             return Series(res_col, name=self.name)
         elif isinstance(other, (int, float, np.number)):
             res_col = _openkl.add_scalar(self._col, float(other), _openkl.DeviceType.Auto)
-            return Series(res_col, name=self.name)
+            res = Series(res_col, name=self.name)
+            if is_grad:
+                other_s = Series(np.full(len(self), float(other), dtype=np.float32), device=self.device)
+                res.requires_grad = True
+                res._grad_fn = AddBackward(self, other_s)
+            return res
         return NotImplemented
 
     def __radd__(self, other):
         return self.__add__(other)
 
     def __sub__(self, other):
+        from ..autograd import is_grad_enabled, SubBackward
+        is_grad = is_grad_enabled() and (self.requires_grad or getattr(other, "requires_grad", False))
+
         if isinstance(other, Series):
             if self._col.is_decimal() or other._col.is_decimal():
                 from .decimal import to_decimal
                 s1 = to_decimal(self)
                 s2 = to_decimal(other)
                 res_col = _openkl.decimal_subtract(s1._col, s2._col)
-                return Series(res_col, name=self.name)
-            res_col = _openkl.subtract(self._col, other._col, _openkl.DeviceType.Auto)
-            return Series(res_col, name=self.name)
+                res = Series(res_col, name=self.name)
+            else:
+                res_col = _openkl.subtract(self._col, other._col, _openkl.DeviceType.Auto)
+                res = Series(res_col, name=self.name)
+            if is_grad:
+                res.requires_grad = True
+                res._grad_fn = SubBackward(self, other)
+            return res
         elif self._col.is_decimal():
             from .decimal import Decimal
             d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision)
@@ -478,10 +542,18 @@ class Series:
             return Series(res_col, name=self.name)
         elif isinstance(other, (int, float, np.number)):
             res_col = _openkl.subtract_scalar(self._col, float(other), _openkl.DeviceType.Auto)
-            return Series(res_col, name=self.name)
+            res = Series(res_col, name=self.name)
+            if is_grad:
+                other_s = Series(np.full(len(self), float(other), dtype=np.float32), device=self.device)
+                res.requires_grad = True
+                res._grad_fn = SubBackward(self, other_s)
+            return res
         return NotImplemented
 
     def __rsub__(self, other):
+        if isinstance(other, (int, float, np.number)):
+            other_s = Series(np.full(len(self), float(other), dtype=np.float32), device=self.device)
+            return other_s.__sub__(self)
         if self._col.is_decimal():
             from .decimal import Decimal
             d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision)
@@ -497,15 +569,23 @@ class Series:
         return NotImplemented
 
     def __mul__(self, other):
+        from ..autograd import is_grad_enabled, MulBackward
+        is_grad = is_grad_enabled() and (self.requires_grad or getattr(other, "requires_grad", False))
+
         if isinstance(other, Series):
             if self._col.is_decimal() or other._col.is_decimal():
                 from .decimal import to_decimal
                 s1 = to_decimal(self)
                 s2 = to_decimal(other)
                 res_col = _openkl.decimal_multiply(s1._col, s2._col, -1, _openkl.RoundingMode.HalfEven)
-                return Series(res_col, name=self.name)
-            res_col = _openkl.multiply(self._col, other._col, _openkl.DeviceType.Auto)
-            return Series(res_col, name=self.name)
+                res = Series(res_col, name=self.name)
+            else:
+                res_col = _openkl.multiply(self._col, other._col, _openkl.DeviceType.Auto)
+                res = Series(res_col, name=self.name)
+            if is_grad:
+                res.requires_grad = True
+                res._grad_fn = MulBackward(self, other)
+            return res
         elif self._col.is_decimal():
             from .decimal import Decimal
             d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision)
@@ -513,22 +593,35 @@ class Series:
             return Series(res_col, name=self.name)
         elif isinstance(other, (int, float, np.number)):
             res_col = _openkl.multiply_scalar(self._col, float(other), _openkl.DeviceType.Auto)
-            return Series(res_col, name=self.name)
+            res = Series(res_col, name=self.name)
+            if is_grad:
+                other_s = Series(np.full(len(self), float(other), dtype=np.float32), device=self.device)
+                res.requires_grad = True
+                res._grad_fn = MulBackward(self, other_s)
+            return res
         return NotImplemented
 
     def __rmul__(self, other):
         return self.__mul__(other)
 
     def __truediv__(self, other):
+        from ..autograd import is_grad_enabled, DivBackward
+        is_grad = is_grad_enabled() and (self.requires_grad or getattr(other, "requires_grad", False))
+
         if isinstance(other, Series):
             if self._col.is_decimal() or other._col.is_decimal():
                 from .decimal import to_decimal
                 s1 = to_decimal(self)
                 s2 = to_decimal(other)
                 res_col = _openkl.decimal_divide(s1._col, s2._col, -1, _openkl.RoundingMode.HalfEven)
-                return Series(res_col, name=self.name)
-            res_col = _openkl.divide(self._col, other._col, _openkl.DeviceType.Auto)
-            return Series(res_col, name=self.name)
+                res = Series(res_col, name=self.name)
+            else:
+                res_col = _openkl.divide(self._col, other._col, _openkl.DeviceType.Auto)
+                res = Series(res_col, name=self.name)
+            if is_grad:
+                res.requires_grad = True
+                res._grad_fn = DivBackward(self, other)
+            return res
         elif self._col.is_decimal():
             from .decimal import Decimal
             d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision)
@@ -536,7 +629,12 @@ class Series:
             return Series(res_col, name=self.name)
         elif isinstance(other, (int, float, np.number)):
             res_col = _openkl.divide_scalar(self._col, float(other), _openkl.DeviceType.Auto)
-            return Series(res_col, name=self.name)
+            res = Series(res_col, name=self.name)
+            if is_grad:
+                other_s = Series(np.full(len(self), float(other), dtype=np.float32), device=self.device)
+                res.requires_grad = True
+                res._grad_fn = DivBackward(self, other_s)
+            return res
         return NotImplemented
 
     def __rtruediv__(self, other):
@@ -570,8 +668,24 @@ class Series:
             res_col = _openkl.power(self._col, other._col, _openkl.DeviceType.Auto)
             return Series(res_col, name=self.name)
         elif isinstance(other, (int, float, np.number)):
-            res_col = _openkl.power_scalar(self._col, float(other), _openkl.DeviceType.Auto)
-            return Series(res_col, name=self.name)
+            exp_val = float(other)
+            res_col = _openkl.power_scalar(self._col, exp_val, _openkl.DeviceType.Auto)
+            res = Series(res_col, name=self.name)
+            from ..autograd import is_grad_enabled
+            if is_grad_enabled() and self.requires_grad:
+                res.requires_grad = True
+                class PowBackward:
+                    def __init__(self, x_in, p):
+                        self.inputs = [x_in]
+                        self.p = p
+                    def backward(self, grad):
+                        x = self.inputs[0]
+                        if not getattr(x, "requires_grad", False):
+                            return None
+                        deriv = (x ** (self.p - 1.0)) * self.p
+                        return grad * deriv
+                res._grad_fn = PowBackward(self, exp_val)
+            return res
         return NotImplemented
 
     def __rpow__(self, other):

@@ -274,22 +274,236 @@ class SqrtBackward(Node):
         two_sqrt = self.output.multiply_scalar(2.0)
         return grad / two_sqrt
 
+# =========================================================================
+# Phase 304: Relational Algebra & SQL Autograd Nodes
+# =========================================================================
+
+class GroupBySumBackward(Node):
+    """
+    Phase 304: Reverse-mode gradient for GroupBy-Sum.
+    d(GroupBySum(X)) / d(X_i) = 1 for the corresponding group.
+    """
+    def __init__(self, x_input: Any, group_ids: np.ndarray, num_groups: int):
+        super().__init__(x_input)
+        self.group_ids = np.ascontiguousarray(group_ids, dtype=np.uint64)
+        self.num_groups = num_groups
+
+    def backward(self, grad_output: Any):
+        x = self.inputs[0]
+        if not getattr(x, "requires_grad", False):
+            return None
+
+        if hasattr(grad_output, "to_numpy"):
+            go_np = np.ascontiguousarray(grad_output.to_numpy(), dtype=np.float32).flatten()
+        elif hasattr(grad_output, "numpy"):
+            go_np = np.ascontiguousarray(grad_output.numpy(), dtype=np.float32).flatten()
+        else:
+            go_np = np.ascontiguousarray(grad_output, dtype=np.float32).flatten()
+
+        try:
+            from . import _openkl
+            grad_in = _openkl.autograd_groupby_sum_backward(self.group_ids, go_np, len(self.group_ids))
+        except Exception:
+            grad_in = go_np[self.group_ids]
+
+        from .core.series import Series
+        if isinstance(x, Series):
+            return Series(grad_in, name=x.name)
+        from .ndarray import NDArray
+        if isinstance(x, NDArray):
+            return NDArray(grad_in)
+        return grad_in
+
+class GroupByMeanBackward(Node):
+    """
+    Phase 304: Reverse-mode gradient for GroupBy-Mean.
+    d(GroupByMean(X)) / d(X_i) = 1 / group_count[group_id[i]].
+    """
+    def __init__(self, x_input: Any, group_ids: np.ndarray, group_counts: np.ndarray):
+        super().__init__(x_input)
+        self.group_ids = np.ascontiguousarray(group_ids, dtype=np.uint64)
+        self.group_counts = np.ascontiguousarray(group_counts, dtype=np.int64)
+
+    def backward(self, grad_output: Any):
+        x = self.inputs[0]
+        if not getattr(x, "requires_grad", False):
+            return None
+
+        if hasattr(grad_output, "to_numpy"):
+            go_np = np.ascontiguousarray(grad_output.to_numpy(), dtype=np.float32).flatten()
+        elif hasattr(grad_output, "numpy"):
+            go_np = np.ascontiguousarray(grad_output.numpy(), dtype=np.float32).flatten()
+        else:
+            go_np = np.ascontiguousarray(grad_output, dtype=np.float32).flatten()
+
+        try:
+            from . import _openkl
+            grad_in = _openkl.autograd_groupby_mean_backward(self.group_ids, go_np, self.group_counts, len(self.group_ids))
+        except Exception:
+            denom = np.maximum(self.group_counts[self.group_ids], 1)
+            grad_in = go_np[self.group_ids] / denom.astype(np.float32)
+
+        from .core.series import Series
+        if isinstance(x, Series):
+            return Series(grad_in, name=x.name)
+        from .ndarray import NDArray
+        if isinstance(x, NDArray):
+            return NDArray(grad_in)
+        return grad_in
+
+class JoinBackward(Node):
+    """
+    Phase 304: Reverse-mode gradient for Relational Joins.
+    Scatter-adds output gradients back to matching left and right table row positions.
+    """
+    def __init__(self, left_input: Any, right_input: Any, left_indices: np.ndarray, right_indices: np.ndarray):
+        super().__init__(left_input, right_input)
+        self.left_indices = np.ascontiguousarray(left_indices, dtype=np.uint64)
+        self.right_indices = np.ascontiguousarray(right_indices, dtype=np.uint64)
+
+    def backward(self, grad_output: Any):
+        left, right = self.inputs
+        if hasattr(grad_output, "to_numpy"):
+            go_np = np.ascontiguousarray(grad_output.to_numpy(), dtype=np.float32).flatten()
+        elif hasattr(grad_output, "numpy"):
+            go_np = np.ascontiguousarray(grad_output.numpy(), dtype=np.float32).flatten()
+        else:
+            go_np = np.ascontiguousarray(grad_output, dtype=np.float32).flatten()
+
+        left_len = len(left)
+        right_len = len(right)
+
+        try:
+            from . import _openkl
+            grad_l, grad_r = _openkl.autograd_join_inner_backward(
+                self.left_indices, self.right_indices, go_np, left_len, right_len
+            )
+        except Exception:
+            grad_l = np.zeros(left_len, dtype=np.float32)
+            grad_r = np.zeros(right_len, dtype=np.float32)
+            for m in range(len(go_np)):
+                g = go_np[m]
+                if self.left_indices[m] < left_len:
+                    grad_l[self.left_indices[m]] += g
+                if self.right_indices[m] < right_len:
+                    grad_r[self.right_indices[m]] += g
+
+        from .core.series import Series
+        from .ndarray import NDArray
+        res_l = None
+        if getattr(left, "requires_grad", False):
+            res_l = Series(grad_l, name=getattr(left, "name", "left")) if isinstance(left, Series) else (NDArray(grad_l) if isinstance(left, NDArray) else grad_l)
+        res_r = None
+        if getattr(right, "requires_grad", False):
+            res_r = Series(grad_r, name=getattr(right, "name", "right")) if isinstance(right, Series) else (NDArray(grad_r) if isinstance(right, NDArray) else grad_r)
+        return res_l, res_r
+
+class FilterBackward(Node):
+    """
+    Phase 304: Reverse-mode gradient for Hard Filtering.
+    Scatter gradients back into the original table rows; unselected rows get gradient 0.
+    """
+    def __init__(self, x_input: Any, selected_indices: np.ndarray, total_rows: int):
+        super().__init__(x_input)
+        self.selected_indices = np.ascontiguousarray(selected_indices, dtype=np.uint64)
+        self.total_rows = total_rows
+
+    def backward(self, grad_output: Any):
+        x = self.inputs[0]
+        if not getattr(x, "requires_grad", False):
+            return None
+
+        if hasattr(grad_output, "to_numpy"):
+            go_np = np.ascontiguousarray(grad_output.to_numpy(), dtype=np.float32).flatten()
+        elif hasattr(grad_output, "numpy"):
+            go_np = np.ascontiguousarray(grad_output.numpy(), dtype=np.float32).flatten()
+        else:
+            go_np = np.ascontiguousarray(grad_output, dtype=np.float32).flatten()
+
+        try:
+            from . import _openkl
+            grad_in = _openkl.autograd_filter_backward(self.selected_indices, go_np, self.total_rows)
+        except Exception:
+            grad_in = np.zeros(self.total_rows, dtype=np.float32)
+            grad_in[self.selected_indices] = go_np
+
+        from .core.series import Series
+        if isinstance(x, Series):
+            return Series(grad_in, name=x.name)
+        from .ndarray import NDArray
+        if isinstance(x, NDArray):
+            return NDArray(grad_in)
+        return grad_in
+
+class SoftFilterBackward(Node):
+    """
+    Phase 304: Reverse-mode subgradient for Soft Differentiable Filtering.
+    y = x * sigmoid(beta * (cond - threshold))
+    """
+    def __init__(self, x_input: Any, cond_input: Any, weights: np.ndarray, beta: float):
+        super().__init__(x_input, cond_input)
+        self.weights = np.ascontiguousarray(weights, dtype=np.float32)
+        self.beta = float(beta)
+
+    def backward(self, grad_output: Any):
+        x, cond = self.inputs
+        if hasattr(grad_output, "to_numpy"):
+            go_np = np.ascontiguousarray(grad_output.to_numpy(), dtype=np.float32).flatten()
+        elif hasattr(grad_output, "numpy"):
+            go_np = np.ascontiguousarray(grad_output.numpy(), dtype=np.float32).flatten()
+        else:
+            go_np = np.ascontiguousarray(grad_output, dtype=np.float32).flatten()
+
+        if hasattr(x, "to_numpy"):
+            x_np = np.ascontiguousarray(x.to_numpy(), dtype=np.float32).flatten()
+        elif hasattr(x, "numpy"):
+            x_np = np.ascontiguousarray(x.numpy(), dtype=np.float32).flatten()
+        else:
+            x_np = np.ascontiguousarray(x, dtype=np.float32).flatten()
+
+        try:
+            from . import _openkl
+            gx, gc = _openkl.autograd_soft_filter_backward(go_np, x_np, self.weights, self.beta)
+        except Exception:
+            w = self.weights
+            gx = go_np * w
+            gc = go_np * x_np * self.beta * w * (1.0 - w)
+
+        from .core.series import Series
+        from .ndarray import NDArray
+        res_x = None
+        if getattr(x, "requires_grad", False):
+            res_x = Series(gx, name=getattr(x, "name", "")) if isinstance(x, Series) else (NDArray(gx) if isinstance(x, NDArray) else gx)
+        res_c = None
+        if getattr(cond, "requires_grad", False):
+            res_c = Series(gc, name=getattr(cond, "name", "")) if isinstance(cond, Series) else (NDArray(gc) if isinstance(cond, NDArray) else gc)
+        return res_x, res_c
+
 def backward(root: Any, gradient: Optional[Any] = None) -> None:
     """
     Executes backpropagation starting from root node down the DAG.
-    Accumulates vector-Jacobian products into tensor.grad attributes.
+    Accumulates vector-Jacobian products into tensor.grad / series.grad attributes.
+    Supports both N-D tensors and tabular DataFrame/Series expressions (Phase 304).
     """
     if not getattr(root, "requires_grad", False):
-        raise RuntimeError("backward() called on a tensor that does not require grad.")
+        raise RuntimeError("backward() called on a tensor or series that does not require grad.")
 
     import openkl.numpy as knp
+    from .core.series import Series
 
     if gradient is None:
-        if root.size != 1:
+        root_size = getattr(root, "size", len(root) if hasattr(root, "__len__") else 1)
+        if root_size != 1:
             raise RuntimeError("grad can only be implicitly created for scalar outputs (size 1).")
-        gradient = knp.ones(root.shape, dtype=root.dtype)
+        if isinstance(root, Series):
+            gradient = Series([1.0], dtype=np.float32, name="grad")
+        else:
+            gradient = knp.ones(root.shape, dtype=root.dtype)
     else:
-        gradient = knp.asarray(gradient, dtype=root.dtype)
+        if isinstance(root, Series) and not isinstance(gradient, Series):
+            gradient = Series(gradient, dtype=np.float32, name="grad")
+        elif not isinstance(root, Series):
+            gradient = knp.asarray(gradient, dtype=root.dtype)
 
     # Initialize root grad
     if root.grad is None:

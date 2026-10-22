@@ -184,6 +184,7 @@ set(OPENKL_CORE_SOURCES
     src/sql/tensor_sql_scanner.cpp
     src/column/vector_column.cpp
     src/kernels/vector_distance.cpp
+    src/autograd/relational_nodes.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS

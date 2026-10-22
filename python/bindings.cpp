@@ -39,6 +39,7 @@
 #include "openkl/sql/tensor_sql_scanner.hpp"
 #include "openkl/column/vector_column.hpp"
 #include "openkl/kernels/vector_distance.hpp"
+#include "openkl/autograd/relational_nodes.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -433,6 +434,107 @@ PYBIND11_MODULE(_openkl, m) {
             return self.search_top_k(reinterpret_cast<const float*>(info.ptr), static_cast<size_t>(info.shape[0]), k, metric, nullptr);
         }, py::arg("query"), py::arg("k"), py::arg("metric") = "cosine")
         .def("__len__", &VectorColumn::size);
+
+    // Phase 304: Relational Autograd Kernels
+    m.def("autograd_groupby_sum_backward", [](py::buffer group_ids, py::buffer grad_out, size_t num_rows) {
+        py::buffer_info g_info = group_ids.request();
+        py::buffer_info go_info = grad_out.request();
+        py::array_t<float> grad_in(num_rows);
+        py::buffer_info gi_info = grad_in.request();
+        autograd::groupby_sum_backward(
+            reinterpret_cast<const uint64_t*>(g_info.ptr),
+            reinterpret_cast<const float*>(go_info.ptr),
+            reinterpret_cast<float*>(gi_info.ptr),
+            num_rows
+        );
+        return grad_in;
+    }, py::arg("group_ids"), py::arg("grad_out"), py::arg("num_rows"));
+
+    m.def("autograd_groupby_mean_backward", [](py::buffer group_ids, py::buffer grad_out, py::buffer group_counts, size_t num_rows) {
+        py::buffer_info g_info = group_ids.request();
+        py::buffer_info go_info = grad_out.request();
+        py::buffer_info gc_info = group_counts.request();
+        py::array_t<float> grad_in(num_rows);
+        py::buffer_info gi_info = grad_in.request();
+        autograd::groupby_mean_backward(
+            reinterpret_cast<const uint64_t*>(g_info.ptr),
+            reinterpret_cast<const float*>(go_info.ptr),
+            reinterpret_cast<const int64_t*>(gc_info.ptr),
+            reinterpret_cast<float*>(gi_info.ptr),
+            num_rows
+        );
+        return grad_in;
+    }, py::arg("group_ids"), py::arg("grad_out"), py::arg("group_counts"), py::arg("num_rows"));
+
+    m.def("autograd_join_inner_backward", [](py::buffer left_indices, py::buffer right_indices, py::buffer grad_out, size_t left_rows, size_t right_rows) {
+        py::buffer_info li_info = left_indices.request();
+        py::buffer_info ri_info = right_indices.request();
+        py::buffer_info go_info = grad_out.request();
+        size_t join_rows = static_cast<size_t>(go_info.shape[0]);
+
+        py::array_t<float> grad_left(left_rows);
+        py::array_t<float> grad_right(right_rows);
+        autograd::join_inner_backward(
+            reinterpret_cast<const uint64_t*>(li_info.ptr),
+            reinterpret_cast<const uint64_t*>(ri_info.ptr),
+            reinterpret_cast<const float*>(go_info.ptr),
+            join_rows,
+            reinterpret_cast<float*>(grad_left.request().ptr),
+            left_rows,
+            reinterpret_cast<float*>(grad_right.request().ptr),
+            right_rows
+        );
+        return py::make_tuple(grad_left, grad_right);
+    }, py::arg("left_indices"), py::arg("right_indices"), py::arg("grad_out"), py::arg("left_rows"), py::arg("right_rows"));
+
+    m.def("autograd_filter_backward", [](py::buffer selected_indices, py::buffer grad_out, size_t total_rows) {
+        py::buffer_info si_info = selected_indices.request();
+        py::buffer_info go_info = grad_out.request();
+        size_t num_selected = static_cast<size_t>(go_info.shape[0]);
+        py::array_t<float> grad_in(total_rows);
+        autograd::filter_backward(
+            reinterpret_cast<const uint64_t*>(si_info.ptr),
+            reinterpret_cast<const float*>(go_info.ptr),
+            reinterpret_cast<float*>(grad_in.request().ptr),
+            num_selected,
+            total_rows
+        );
+        return grad_in;
+    }, py::arg("selected_indices"), py::arg("grad_out"), py::arg("total_rows"));
+
+    m.def("autograd_soft_filter_forward", [](py::buffer x, py::buffer cond, float beta, float threshold) {
+        py::buffer_info x_info = x.request();
+        py::buffer_info c_info = cond.request();
+        size_t n = static_cast<size_t>(x_info.shape[0]);
+        py::array_t<float> y(n);
+        py::array_t<float> weights(n);
+        autograd::soft_filter_forward(
+            reinterpret_cast<const float*>(x_info.ptr),
+            reinterpret_cast<const float*>(c_info.ptr),
+            reinterpret_cast<float*>(y.request().ptr),
+            reinterpret_cast<float*>(weights.request().ptr),
+            n, beta, threshold
+        );
+        return py::make_tuple(y, weights);
+    }, py::arg("x"), py::arg("cond"), py::arg("beta"), py::arg("threshold"));
+
+    m.def("autograd_soft_filter_backward", [](py::buffer grad_out, py::buffer x, py::buffer weights, float beta) {
+        py::buffer_info go_info = grad_out.request();
+        py::buffer_info x_info = x.request();
+        py::buffer_info w_info = weights.request();
+        size_t n = static_cast<size_t>(go_info.shape[0]);
+        py::array_t<float> grad_x(n);
+        py::array_t<float> grad_cond(n);
+        autograd::soft_filter_backward(
+            reinterpret_cast<const float*>(go_info.ptr),
+            reinterpret_cast<const float*>(x_info.ptr),
+            reinterpret_cast<const float*>(w_info.ptr),
+            reinterpret_cast<float*>(grad_x.request().ptr),
+            reinterpret_cast<float*>(grad_cond.request().ptr),
+            n, beta
+        );
+        return py::make_tuple(grad_x, grad_cond);
+    }, py::arg("grad_out"), py::arg("x"), py::arg("weights"), py::arg("beta"));
 
     // Table
     py::class_<Table, std::shared_ptr<Table>>(m, "Table")

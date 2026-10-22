@@ -44,6 +44,7 @@ class DataFrame:
         self._list_cols = {}
         self._multiindex = None
         self._index = None
+        self._cols = {}
 
         if isinstance(data, _openkl.Table):
             self._tbl = data
@@ -79,6 +80,8 @@ class DataFrame:
                         self._list_cols[str(col_name)] = s._list_col
                 else:
                     s = Series(col_data, name=str(col_name), device=self._device)
+
+                self._cols[str(col_name)] = s
 
                 if expected_len is None:
                     expected_len = len(s)
@@ -415,6 +418,32 @@ class DataFrame:
         return sub_df
 
 
+    def soft_filter(self, condition_column: str, value_column: str, beta: float = 1.0, threshold: float = 0.0) -> Series:
+        """
+        Phase 304: Differentiable Soft Filter operator with continuous subgradients.
+        y_i = x_i * sigmoid(beta * (cond_i - threshold))
+        Allows loss gradients to flow back through filter boundaries into condition parameters.
+        """
+        x_s = self[value_column]
+        cond_s = self[condition_column]
+        x_np = np.ascontiguousarray(x_s.to_numpy(), dtype=np.float32).flatten()
+        cond_np = np.ascontiguousarray(cond_s.to_numpy(), dtype=np.float32).flatten()
+
+        try:
+            from .. import _openkl
+            y_np, weights_np = _openkl.autograd_soft_filter_forward(x_np, cond_np, float(beta), float(threshold))
+        except Exception:
+            z = float(beta) * (cond_np - float(threshold))
+            weights_np = 1.0 / (1.0 + np.exp(-np.clip(z, -16.0, 16.0)))
+            y_np = x_np * weights_np
+
+        res = Series(y_np, name=f"soft_filtered_{value_column}", device=self.device)
+        from ..autograd import is_grad_enabled, SoftFilterBackward
+        if is_grad_enabled() and (getattr(x_s, "requires_grad", False) or getattr(cond_s, "requires_grad", False)):
+            res.requires_grad = True
+            res._grad_fn = SoftFilterBackward(x_s, cond_s, weights_np, float(beta))
+        return res
+
     def __getitem__(self, key):
         # 1. Boolean mask filtering: df[df['col'] > 10]
         if isinstance(key, Series):
@@ -423,8 +452,13 @@ class DataFrame:
 
         # 2. Single column access: df['a']
         if isinstance(key, str):
+            cols_map = getattr(self, "_cols", None)
+            if isinstance(cols_map, dict) and key in cols_map:
+                return cols_map[key]
             col = self._tbl.get_column(key)
             s = Series(col, name=key)
+            if isinstance(cols_map, dict):
+                cols_map[key] = s
             struct_cols = getattr(self, "_struct_cols", None)
             if isinstance(struct_cols, dict) and key in struct_cols:
                 s._struct_col = struct_cols[key]
@@ -449,11 +483,15 @@ class DataFrame:
         col_name = str(key)
         n_rows = self._tbl.num_rows
 
+        if not hasattr(self, "_cols") or not isinstance(self._cols, dict):
+            self._cols = {}
+
         if isinstance(value, Series):
             if n_rows > 0 and len(value) != n_rows:
                 raise ValueError(f"Length mismatch: DataFrame has {n_rows} rows, new column has {len(value)} rows")
             value.name = col_name
             self._tbl.set_column(col_name, value._col)
+            self._cols[col_name] = value
 
         elif isinstance(value, (int, float, np.number)):
             if n_rows == 0:
@@ -461,12 +499,14 @@ class DataFrame:
             arr = np.full(n_rows, value, dtype=np.float32)
             s = Series(arr, name=col_name, device=self._device)
             self._tbl.set_column(col_name, s._col)
+            self._cols[col_name] = s
 
         elif isinstance(value, (list, tuple, np.ndarray)):
             s = Series(value, name=col_name, device=self._device)
             if n_rows > 0 and len(s) != n_rows:
                 raise ValueError(f"Length mismatch: DataFrame has {n_rows} rows, new column has {len(s)} rows")
             self._tbl.set_column(col_name, s._col)
+            self._cols[col_name] = s
 
         else:
             raise TypeError(f"Cannot assign value of type {type(value)} to DataFrame column")
@@ -1181,7 +1221,39 @@ class DataFrame:
             tbl = _openkl.external_merge(self._tbl, right._tbl, str(left_on), str(right_on), join_type, suffixes[0], suffixes[1], int(max_partitions), str(temp_dir))
         else:
             tbl = _openkl.merge(self._tbl, right._tbl, str(left_on), str(right_on), join_type, suffixes[0], suffixes[1])
-        return DataFrame(tbl, device=self.device)
+        res = DataFrame(tbl, device=self.device)
+
+        from ..autograd import is_grad_enabled, FilterBackward
+        if is_grad_enabled():
+            grad_self_cols = [c for c in self.columns if getattr(self[c], "requires_grad", False)]
+            grad_right_cols = [c for c in right.columns if getattr(right[c], "requires_grad", False)]
+            if grad_self_cols or grad_right_cols:
+                left_keys = self[str(left_on)].to_list() if hasattr(self[str(left_on)], "to_list") else list(self[str(left_on)])
+                right_keys = right[str(right_on)].to_list() if hasattr(right[str(right_on)], "to_list") else list(right[str(right_on)])
+                left_map = {}
+                for idx, k in enumerate(left_keys):
+                    left_map.setdefault(k, []).append(idx)
+                left_indices = []
+                right_indices = []
+                for r_idx, k in enumerate(right_keys):
+                    if k in left_map:
+                        for l_idx in left_map[k]:
+                            left_indices.append(l_idx)
+                            right_indices.append(r_idx)
+                left_idx_arr = np.array(left_indices, dtype=np.uint64)
+                right_idx_arr = np.array(right_indices, dtype=np.uint64)
+
+                for c in grad_self_cols:
+                    out_c = c if c in res.columns else (c + suffixes[0])
+                    if out_c in res.columns:
+                        res[out_c].requires_grad = True
+                        res[out_c]._grad_fn = FilterBackward(self[c], left_idx_arr, len(self))
+                for c in grad_right_cols:
+                    out_c = c if c in res.columns else (c + suffixes[1])
+                    if out_c in res.columns:
+                        res[out_c].requires_grad = True
+                        res[out_c]._grad_fn = FilterBackward(right[c], right_idx_arr, len(right))
+        return res
 
     def join(self, other, on=None, how="left", lsuffix="", rsuffix="", strategy=None):
         """Join columns with other DataFrame."""
@@ -1774,10 +1846,35 @@ class DataFrameGroupBy:
         return DataFrame(tbl, device=self.df.device)
 
     def sum(self):
-        return DataFrame(self._gb.sum(), device=self.df.device)
+        res = DataFrame(self._gb.sum(), device=self.df.device)
+        from ..autograd import is_grad_enabled, GroupBySumBackward
+        if is_grad_enabled():
+            grad_cols = [c for c in self.df.columns if c not in self.by and getattr(self.df[c], "requires_grad", False)]
+            if grad_cols:
+                by_cols = self.by
+                by_vals = self.df[by_cols[0]].to_list() if hasattr(self.df[by_cols[0]], "to_list") else list(self.df[by_cols[0]])
+                unique_keys, group_ids = np.unique(by_vals, return_inverse=True)
+                for c in grad_cols:
+                    if c in res.columns:
+                        res[c].requires_grad = True
+                        res[c]._grad_fn = GroupBySumBackward(self.df[c], group_ids, len(unique_keys))
+        return res
 
     def mean(self):
-        return DataFrame(self._gb.mean(), device=self.df.device)
+        res = DataFrame(self._gb.mean(), device=self.df.device)
+        from ..autograd import is_grad_enabled, GroupByMeanBackward
+        if is_grad_enabled():
+            grad_cols = [c for c in self.df.columns if c not in self.by and getattr(self.df[c], "requires_grad", False)]
+            if grad_cols:
+                by_cols = self.by
+                by_vals = self.df[by_cols[0]].to_list() if hasattr(self.df[by_cols[0]], "to_list") else list(self.df[by_cols[0]])
+                unique_keys, group_ids = np.unique(by_vals, return_inverse=True)
+                group_counts = np.bincount(group_ids)
+                for c in grad_cols:
+                    if c in res.columns:
+                        res[c].requires_grad = True
+                        res[c]._grad_fn = GroupByMeanBackward(self.df[c], group_ids, group_counts)
+        return res
 
     def min(self):
         return DataFrame(self._gb.min(), device=self.df.device)
@@ -1890,10 +1987,33 @@ class SeriesGroupBy:
         return DataFrame(tbl, device=self.df.device)
 
     def sum(self):
-        return self.agg("sum")
+        res = self.agg("sum")
+        target_name = f"{self.target_col}_sum" if f"{self.target_col}_sum" in res.columns else (self.target_col if self.target_col in res.columns else res.columns[-1])
+        out_s = res[target_name]
+        from ..autograd import is_grad_enabled, GroupBySumBackward
+        target_s = self.df[self.target_col]
+        if is_grad_enabled() and getattr(target_s, "requires_grad", False):
+            by_cols = self.by if isinstance(self.by, (list, tuple)) else [self.by]
+            by_vals = self.df[by_cols[0]].to_list() if hasattr(self.df[by_cols[0]], "to_list") else list(self.df[by_cols[0]])
+            unique_keys, group_ids = np.unique(by_vals, return_inverse=True)
+            out_s.requires_grad = True
+            out_s._grad_fn = GroupBySumBackward(target_s, group_ids, len(unique_keys))
+        return out_s
 
     def mean(self):
-        return self.agg("mean")
+        res = self.agg("mean")
+        target_name = f"{self.target_col}_mean" if f"{self.target_col}_mean" in res.columns else (self.target_col if self.target_col in res.columns else res.columns[-1])
+        out_s = res[target_name]
+        from ..autograd import is_grad_enabled, GroupByMeanBackward
+        target_s = self.df[self.target_col]
+        if is_grad_enabled() and getattr(target_s, "requires_grad", False):
+            by_cols = self.by if isinstance(self.by, (list, tuple)) else [self.by]
+            by_vals = self.df[by_cols[0]].to_list() if hasattr(self.df[by_cols[0]], "to_list") else list(self.df[by_cols[0]])
+            unique_keys, group_ids = np.unique(by_vals, return_inverse=True)
+            group_counts = np.bincount(group_ids)
+            out_s.requires_grad = True
+            out_s._grad_fn = GroupByMeanBackward(target_s, group_ids, group_counts)
+        return out_s
 
     def min(self):
         return self.agg("min")
