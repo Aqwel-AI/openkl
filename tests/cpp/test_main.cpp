@@ -20,6 +20,7 @@
 #include "openkl/autograd/relational_nodes.hpp"
 #include "openkl/memory/virtual_page_table.hpp"
 #include "openkl/memory/tier_manager.hpp"
+#include "openkl/engine/heterogeneous_splitter.hpp"
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -8434,6 +8435,94 @@ int main() {
         std::cout << "  -> Phase 306.2: Auto-OOM NVMe Paging & Fault Loading: PASS" << std::endl;
         std::cout << "  -> Phase 306.3: Out-of-Core Reduction & Matmul: PASS" << std::endl;
         std::cout << "[PASS] 93. Transparent Memory Tiering & Auto-OOM Paging (Track T, Phase 306)" << std::endl;
+    }
+
+    // =========================================================================
+    // SECTION 94: Simultaneous Heterogeneous CPU + GPU Split-Execution Grid (Phase 307)
+    // =========================================================================
+    {
+        using namespace openkl;
+        using namespace openkl::engine;
+
+        auto& splitter = HeterogeneousSplitter::instance();
+        splitter.reset();
+        splitter.set_split_ratio(0.70);
+        ASSERT_FLOAT_NEAR(splitter.get_split_ratio(), 0.70, 1e-5, "Split ratio initialized to 0.70");
+
+        // 1. Partitioning Verification (1D, 2D, 3D)
+        auto s1d = splitter.split_1d(100000, 0.70);
+        ASSERT_TRUE(s1d.total == 100000, "1D total elements match");
+        ASSERT_TRUE(s1d.gpu_count == 70000, "1D GPU portion matches 70%");
+        ASSERT_TRUE(s1d.cpu_count == 30000, "1D CPU portion matches 30%");
+        ASSERT_TRUE(s1d.gpu_count + s1d.cpu_count == s1d.total, "1D split conservation");
+
+        auto s2d = splitter.split_2d(256, 128, 0.60);
+        ASSERT_TRUE(s2d.total_rows == 256, "2D total rows match");
+        ASSERT_TRUE(s2d.gpu_row_count == 154, "2D GPU rows match 60%");
+        ASSERT_TRUE(s2d.cpu_row_count == 102, "2D CPU rows match 40%");
+        ASSERT_TRUE(s2d.gpu_row_count + s2d.cpu_row_count == s2d.total_rows, "2D split conservation");
+
+        auto s3d = splitter.split_3d(32, 64, 64, 0.50);
+        ASSERT_TRUE(s3d.total_batches == 32, "3D total batches match");
+        ASSERT_TRUE(s3d.gpu_batch_count == 16, "3D GPU batches match 50%");
+        ASSERT_TRUE(s3d.cpu_batch_count == 16, "3D CPU batches match 50%");
+
+        // 2. CoExecutionFence Barrier
+        {
+            CoExecutionFence fence;
+            std::atomic<int> counter{0};
+            auto fut1 = std::async(std::launch::async, [&]() {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                counter.fetch_add(10);
+            });
+            auto fut2 = std::async(std::launch::async, [&]() {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                counter.fetch_add(20);
+            });
+            fence.add_future(std::move(fut1));
+            fence.add_future(std::move(fut2));
+            fence.wait_all();
+            ASSERT_TRUE(counter.load() == 30, "CoExecutionFence synchronized all tasks");
+        }
+
+        // 3. Simultaneous Matrix Multiplication Co-Execution
+        int64_t M = 128, K = 128, N = 128;
+        auto a = NDArray::create({M, K}, DataType::Float32, DeviceType::CPU);
+        auto b = NDArray::create({K, N}, DataType::Float32, DeviceType::CPU);
+
+        float* a_ptr = a->data<float>();
+        float* b_ptr = b->data<float>();
+        for (int64_t i = 0; i < M * K; ++i) a_ptr[i] = 0.01f * (i % 23);
+        for (int64_t i = 0; i < K * N; ++i) b_ptr[i] = 0.02f * (i % 17);
+
+        // Compute single-device reference on CPU
+        auto ref = linalg::matmul(*a, *b);
+
+        // Compute via Heterogeneous Splitter (70% GPU, 30% CPU)
+        auto split_out = splitter.matmul_split(*a, *b, 0.70);
+
+        const float* ref_ptr = ref->data<float>();
+        const float* split_ptr = split_out->data<float>();
+        for (int64_t i = 0; i < M * N; ++i) {
+            ASSERT_FLOAT_NEAR(split_ptr[i], ref_ptr[i], 1e-3, "Heterogeneous split matmul precision check");
+        }
+
+        // 4. Dynamic Alpha Calibration
+        double calibrated_alpha = splitter.calibrate(128, 128, 128);
+        ASSERT_TRUE(calibrated_alpha >= 0.10 && calibrated_alpha <= 0.90, "Calibrated alpha within valid range");
+
+        // 5. Telemetry Stats
+        auto stats = splitter.get_stats();
+        ASSERT_TRUE(stats.total_split_ops > 0, "Split operations recorded in telemetry");
+        ASSERT_TRUE(stats.gemm_split_ops > 0, "GEMM operations recorded in telemetry");
+        ASSERT_TRUE(stats.total_elements_gpu > 0, "GPU elements accounted for");
+        ASSERT_TRUE(stats.total_elements_cpu > 0, "CPU elements accounted for");
+
+        std::cout << "  -> Phase 307.1: 1D/2D/3D Workload Grid Partitioning: PASS" << std::endl;
+        std::cout << "  -> Phase 307.2: CoExecutionFence Barrier Synchronization: PASS" << std::endl;
+        std::cout << "  -> Phase 307.3: Simultaneous CPU + GPU GEMM Co-Execution: PASS" << std::endl;
+        std::cout << "  -> Phase 307.4: Dynamic Alpha Load-Balancing Calibration: PASS" << std::endl;
+        std::cout << "[PASS] 94. Simultaneous Heterogeneous CPU + GPU Split-Execution Grid (Track T, Phase 307)" << std::endl;
     }
 
     std::cout << "\n======================================================" << std::endl;

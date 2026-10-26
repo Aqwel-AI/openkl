@@ -1,5 +1,7 @@
 #include "openkl/linalg.hpp"
 #include "openkl/device/coexec.hpp"
+#include "openkl/device/context.hpp"
+#include "openkl/engine/heterogeneous_splitter.hpp"
 #include <stdexcept>
 #include <cmath>
 #include <cstring>
@@ -109,6 +111,11 @@ std::shared_ptr<NDArray> matmul(const NDArray& a, const NDArray& b) {
     }
 
     int64_t K = K_a;
+
+    DeviceType current_thread_dev = DeviceContextManager::get_thread_device();
+    if (current_thread_dev == DeviceType::HeterogeneousSplit || a.device() == DeviceType::HeterogeneousSplit || b.device() == DeviceType::HeterogeneousSplit) {
+        return openkl::engine::HeterogeneousSplitter::instance().matmul_split(a, b);
+    }
     DataType target_dt = (a.dtype() == DataType::Float32 && b.dtype() == DataType::Float32) ? 
                          DataType::Float32 : DataType::Float64;
 

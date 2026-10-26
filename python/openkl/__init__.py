@@ -1319,4 +1319,60 @@ __all__.extend([
     "TieredArray",
 ])
 
+# Phase 307: Simultaneous Heterogeneous CPU + GPU Split-Execution Grid
+set_split_ratio = getattr(_openkl, "set_split_ratio", None)
+get_split_ratio = getattr(_openkl, "get_split_ratio", None)
+set_auto_calibrate = getattr(_openkl, "set_auto_calibrate", None)
+is_auto_calibrate = getattr(_openkl, "is_auto_calibrate", None)
+get_split_stats = getattr(_openkl, "get_split_stats", None)
+reset_split_stats = getattr(_openkl, "reset_split_stats", None)
+heterogeneous_split_1d = getattr(_openkl, "heterogeneous_split_1d", None)
+heterogeneous_split_2d = getattr(_openkl, "heterogeneous_split_2d", None)
+heterogeneous_split_3d = getattr(_openkl, "heterogeneous_split_3d", None)
+
+def calibrate_split_ratio(warmup_m=1024, warmup_k=1024, warmup_n=1024):
+    return _openkl.calibrate_split_ratio(warmup_m, warmup_k, warmup_n)
+
+def heterogeneous_split_matmul(a, b, custom_alpha=None):
+    from .ndarray import NDArray
+    h_a = getattr(a, "_handle", a)
+    h_b = getattr(b, "_handle", b)
+    res = _openkl.heterogeneous_split_matmul(h_a, h_b, custom_alpha)
+    return NDArray(res)
+
+def heterogeneous_split_binary(a, b, op="add", custom_alpha=None):
+    from .ndarray import NDArray
+    h_a = getattr(a, "_handle", a)
+    h_b = getattr(b, "_handle", b)
+    res = _openkl.heterogeneous_split_binary(h_a, h_b, op, custom_alpha)
+    return NDArray(res)
+
+def heterogeneous_split_unary(a, op="abs", custom_alpha=None):
+    from .ndarray import NDArray
+    h_a = getattr(a, "_handle", a)
+    res = _openkl.heterogeneous_split_unary(h_a, op, custom_alpha)
+    return NDArray(res)
+
+def heterogeneous_split_reduction(a, op="sum", custom_alpha=None):
+    h_a = getattr(a, "_handle", a)
+    return _openkl.heterogeneous_split_reduction(h_a, op, custom_alpha)
+
+__all__.extend([
+    "set_split_ratio",
+    "get_split_ratio",
+    "set_auto_calibrate",
+    "is_auto_calibrate",
+    "calibrate_split_ratio",
+    "get_split_stats",
+    "reset_split_stats",
+    "heterogeneous_split_1d",
+    "heterogeneous_split_2d",
+    "heterogeneous_split_3d",
+    "heterogeneous_split_matmul",
+    "heterogeneous_split_binary",
+    "heterogeneous_split_unary",
+    "heterogeneous_split_reduction",
+])
+
+
 

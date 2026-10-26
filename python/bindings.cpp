@@ -22,6 +22,7 @@
 #include "openkl/storage/arrow_tensor.hpp"
 #include "openkl/storage/parquet_tensor.hpp"
 #include "openkl/storage/shm_tensor.hpp"
+#include "openkl/engine/heterogeneous_splitter.hpp"
 #include "openkl/transformer.hpp"
 #include "openkl/vector.hpp"
 #include "openkl/jit.hpp"
@@ -303,6 +304,7 @@ PYBIND11_MODULE(_openkl, m) {
         .value("Metal", DeviceType::Metal)
         .value("CUDA", DeviceType::CUDA)
         .value("Auto", DeviceType::Auto)
+        .value("HeterogeneousSplit", DeviceType::HeterogeneousSplit)
         .export_values();
 
     py::enum_<sql::TensorTableLayout>(m, "TensorTableLayout")
@@ -5267,6 +5269,112 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("a"), py::arg("b"), py::arg("out"), py::arg("dtype"), py::arg("num_elements"));
     m.def("tiered_tiled_matmul", &memory::tiered_tiled_matmul,
           py::arg("a"), py::arg("b"), py::arg("c"), py::arg("m"), py::arg("k"), py::arg("n"));
+
+    // ==============================================================================
+    // Phase 307: Simultaneous Heterogeneous CPU + GPU Split-Execution Grid
+    // ==============================================================================
+    m.def("set_split_ratio", [](double alpha) {
+        engine::HeterogeneousSplitter::instance().set_split_ratio(alpha);
+    }, py::arg("alpha"));
+
+    m.def("get_split_ratio", []() {
+        return engine::HeterogeneousSplitter::instance().get_split_ratio();
+    });
+
+    m.def("set_auto_calibrate", [](bool enable) {
+        engine::HeterogeneousSplitter::instance().set_auto_calibrate(enable);
+    }, py::arg("enable"));
+
+    m.def("is_auto_calibrate", []() {
+        return engine::HeterogeneousSplitter::instance().is_auto_calibrate();
+    });
+
+    m.def("calibrate_split_ratio", [](size_t m, size_t k, size_t n) {
+        return engine::HeterogeneousSplitter::instance().calibrate(m, k, n);
+    }, py::arg("m") = 1024, py::arg("k") = 1024, py::arg("n") = 1024);
+
+    m.def("get_split_stats", []() {
+        auto s = engine::HeterogeneousSplitter::instance().get_stats();
+        py::dict d;
+        d["total_split_ops"] = s.total_split_ops;
+        d["gemm_split_ops"] = s.gemm_split_ops;
+        d["binary_split_ops"] = s.binary_split_ops;
+        d["reduction_split_ops"] = s.reduction_split_ops;
+        d["total_elements_gpu"] = s.total_elements_gpu;
+        d["total_elements_cpu"] = s.total_elements_cpu;
+        d["last_alpha"] = s.last_alpha;
+        d["last_cpu_duration_ms"] = s.last_cpu_duration_ms;
+        d["last_gpu_duration_ms"] = s.last_gpu_duration_ms;
+        d["speedup_ratio"] = s.speedup_ratio;
+        return d;
+    });
+
+    m.def("reset_split_stats", []() {
+        engine::HeterogeneousSplitter::instance().reset_stats();
+    });
+
+    m.def("heterogeneous_split_1d", [](int64_t total, std::optional<double> custom_alpha) {
+        double a = custom_alpha.value_or(-1.0);
+        auto split = engine::HeterogeneousSplitter::instance().split_1d(total, a);
+        py::dict d;
+        d["total"] = split.total;
+        d["gpu_start"] = split.gpu_start;
+        d["gpu_count"] = split.gpu_count;
+        d["cpu_start"] = split.cpu_start;
+        d["cpu_count"] = split.cpu_count;
+        d["effective_alpha"] = split.effective_alpha;
+        return d;
+    }, py::arg("total"), py::arg("custom_alpha") = py::none());
+
+    m.def("heterogeneous_split_2d", [](int64_t rows, int64_t cols, std::optional<double> custom_alpha) {
+        double a = custom_alpha.value_or(-1.0);
+        auto split = engine::HeterogeneousSplitter::instance().split_2d(rows, cols, a);
+        py::dict d;
+        d["total_rows"] = split.total_rows;
+        d["cols"] = split.cols;
+        d["gpu_row_start"] = split.gpu_row_start;
+        d["gpu_row_count"] = split.gpu_row_count;
+        d["cpu_row_start"] = split.cpu_row_start;
+        d["cpu_row_count"] = split.cpu_row_count;
+        d["effective_alpha"] = split.effective_alpha;
+        return d;
+    }, py::arg("rows"), py::arg("cols"), py::arg("custom_alpha") = py::none());
+
+    m.def("heterogeneous_split_3d", [](int64_t batches, int64_t rows, int64_t cols, std::optional<double> custom_alpha) {
+        double a = custom_alpha.value_or(-1.0);
+        auto split = engine::HeterogeneousSplitter::instance().split_3d(batches, rows, cols, a);
+        py::dict d;
+        d["total_batches"] = split.total_batches;
+        d["rows"] = split.rows;
+        d["cols"] = split.cols;
+        d["gpu_batch_start"] = split.gpu_batch_start;
+        d["gpu_batch_count"] = split.gpu_batch_count;
+        d["cpu_batch_start"] = split.cpu_batch_start;
+        d["cpu_batch_count"] = split.cpu_batch_count;
+        d["effective_alpha"] = split.effective_alpha;
+        return d;
+    }, py::arg("batches"), py::arg("rows"), py::arg("cols"), py::arg("custom_alpha") = py::none());
+
+    m.def("heterogeneous_split_matmul", [](const NDArray& a, const NDArray& b, std::optional<double> custom_alpha) {
+        double alpha = custom_alpha.value_or(-1.0);
+        return engine::HeterogeneousSplitter::instance().matmul_split(a, b, alpha);
+    }, py::arg("a"), py::arg("b"), py::arg("custom_alpha") = py::none());
+
+    m.def("heterogeneous_split_binary", [](const NDArray& a, const NDArray& b, const std::string& op, std::optional<double> custom_alpha) {
+        double alpha = custom_alpha.value_or(-1.0);
+        return engine::HeterogeneousSplitter::instance().elementwise_binary_split(a, b, op, alpha);
+    }, py::arg("a"), py::arg("b"), py::arg("op") = "add", py::arg("custom_alpha") = py::none());
+
+    m.def("heterogeneous_split_unary", [](const NDArray& a, const std::string& op, std::optional<double> custom_alpha) {
+        double alpha = custom_alpha.value_or(-1.0);
+        return engine::HeterogeneousSplitter::instance().elementwise_unary_split(a, op, alpha);
+    }, py::arg("a"), py::arg("op") = "abs", py::arg("custom_alpha") = py::none());
+
+    m.def("heterogeneous_split_reduction", [](const NDArray& a, const std::string& op, std::optional<double> custom_alpha) {
+        double alpha = custom_alpha.value_or(-1.0);
+        (void)op;
+        return engine::HeterogeneousSplitter::instance().reduction_sum_split(a, alpha);
+    }, py::arg("a"), py::arg("op") = "sum", py::arg("custom_alpha") = py::none());
 }
 
 

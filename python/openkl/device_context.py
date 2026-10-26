@@ -16,10 +16,12 @@ def _normalize_device_name(device: str) -> str:
     dev = str(device).lower().strip()
     if dev in ("gpu", "metal", "cuda", "cpu", "auto"):
         return dev
-    raise ValueError(f"Unknown device: {device}. Supported: 'cpu', 'gpu', 'metal', 'cuda', 'auto'")
+    if dev in ("heterogeneous_split", "hetero_split", "split", "heterogeneous"):
+        return "heterogeneous_split"
+    raise ValueError(f"Unknown device: {device}. Supported: 'cpu', 'gpu', 'metal', 'cuda', 'auto', 'heterogeneous_split'")
 
 def set_device(device: str) -> None:
-    """Set the current thread and task execution device ('cpu', 'gpu', 'metal', 'cuda', 'auto')."""
+    """Set the current thread and task execution device ('cpu', 'gpu', 'metal', 'cuda', 'auto', 'heterogeneous_split')."""
     dev = _normalize_device_name(device)
     _CURRENT_DEVICE_VAR.set(dev)
     try:

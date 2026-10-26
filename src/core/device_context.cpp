@@ -69,6 +69,9 @@ DeviceType DeviceContextManager::parse_device(const std::string& dev_str) {
     }
     if (s == "cuda") return DeviceType::CUDA;
     if (s == "auto") return DeviceType::Auto;
+    if (s == "heterogeneous_split" || s == "hetero_split" || s == "split" || s == "heterogeneous") {
+        return DeviceType::HeterogeneousSplit;
+    }
     throw std::invalid_argument("Unknown device string: " + dev_str);
 }
 
@@ -78,6 +81,7 @@ std::string DeviceContextManager::device_to_string(DeviceType dev) {
         case DeviceType::Metal: return "metal";
         case DeviceType::CUDA: return "cuda";
         case DeviceType::Auto: return "auto";
+        case DeviceType::HeterogeneousSplit: return "heterogeneous_split";
         default: return "unknown";
     }
 }

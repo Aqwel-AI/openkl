@@ -1,6 +1,9 @@
 #import "metal_engine.h"
 #import <Metal/Metal.h>
 #import <Foundation/Foundation.h>
+#if defined(OPENKL_ENABLE_MPS)
+#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
+#endif
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -471,6 +474,24 @@ kernel void vector_l2_distance(device const float* vectors [[buffer(0)]],
         dist_sq += diff * diff;
     }
     out_scores[gid] = sqrt(dist_sq);
+}
+
+kernel void gemm_tiled_float(device const float* a [[buffer(0)]],
+                             device const float* b [[buffer(1)]],
+                             device float* out [[buffer(2)]],
+                             constant uint& M [[buffer(3)]],
+                             constant uint& K [[buffer(4)]],
+                             constant uint& N [[buffer(5)]],
+                             uint2 gid [[thread_position_in_grid]]) {
+    uint col = gid.x;
+    uint row = gid.y;
+    if (row < M && col < N) {
+        float sum = 0.0f;
+        for (uint k = 0; k < K; ++k) {
+            sum += a[row * K + k] * b[k * N + col];
+        }
+        out[row * N + col] = sum;
+    }
 }
 )MSL";
 
@@ -1823,6 +1844,98 @@ void vector_l2_distance(const void* vectors, const float* query,
 
         if (!handle_out) {
             std::memcpy(out_scores, [buf_out contents], num_vectors * sizeof(float));
+        }
+    }
+}
+
+void matmul_float(const void* a, const void* b, void* out,
+                  size_t M, size_t K, size_t N,
+                  void* handle_a, void* handle_b, void* handle_out) {
+    if (M == 0 || K == 0 || N == 0 || !is_available()) return;
+
+    @autoreleasepool {
+        auto& ctx = MetalContext::instance();
+        id<MTLDevice> dev = ctx.device();
+        id<MTLCommandQueue> queue = ctx.queue();
+
+#if defined(OPENKL_ENABLE_MPS)
+        if (@available(macOS 10.13, *)) {
+            id<MTLBuffer> buf_a = get_or_create_buffer(dev, a, M * K * sizeof(float), handle_a);
+            id<MTLBuffer> buf_b = get_or_create_buffer(dev, b, K * N * sizeof(float), handle_b);
+            id<MTLBuffer> buf_out = get_or_create_buffer(dev, out, M * N * sizeof(float), handle_out);
+
+            MPSMatrixDescriptor* desc_a = [MPSMatrixDescriptor matrixDescriptorWithRows:M
+                                                                                columns:K
+                                                                               rowBytes:K * sizeof(float)
+                                                                               dataType:MPSDataTypeFloat32];
+            MPSMatrixDescriptor* desc_b = [MPSMatrixDescriptor matrixDescriptorWithRows:K
+                                                                                columns:N
+                                                                               rowBytes:N * sizeof(float)
+                                                                               dataType:MPSDataTypeFloat32];
+            MPSMatrixDescriptor* desc_out = [MPSMatrixDescriptor matrixDescriptorWithRows:M
+                                                                                  columns:N
+                                                                                 rowBytes:N * sizeof(float)
+                                                                                 dataType:MPSDataTypeFloat32];
+
+            MPSMatrix* mat_a = [[MPSMatrix alloc] initWithBuffer:buf_a descriptor:desc_a];
+            MPSMatrix* mat_b = [[MPSMatrix alloc] initWithBuffer:buf_b descriptor:desc_b];
+            MPSMatrix* mat_out = [[MPSMatrix alloc] initWithBuffer:buf_out descriptor:desc_out];
+
+            MPSMatrixMultiplication* mps_gemm = [[MPSMatrixMultiplication alloc] initWithDevice:dev
+                                                                                  transposeLeft:NO
+                                                                                 transposeRight:NO
+                                                                                     resultRows:M
+                                                                                  resultColumns:N
+                                                                                interiorColumns:K
+                                                                                          alpha:1.0
+                                                                                           beta:0.0];
+
+            id<MTLCommandBuffer> cmd = [queue commandBuffer];
+            [mps_gemm encodeToCommandBuffer:cmd leftMatrix:mat_a rightMatrix:mat_b resultMatrix:mat_out];
+            [cmd commit];
+            [cmd waitUntilCompleted];
+
+            if (!handle_out && out != [buf_out contents]) {
+                std::memcpy(out, [buf_out contents], M * N * sizeof(float));
+            }
+            return;
+        }
+#endif
+
+        // Tiled Metal compute shader fallback
+        id<MTLComputePipelineState> pipeline = ctx.get_pipeline("gemm_tiled_float");
+        if (!pipeline) return;
+
+        id<MTLBuffer> buf_a = get_or_create_buffer(dev, a, M * K * sizeof(float), handle_a);
+        id<MTLBuffer> buf_b = get_or_create_buffer(dev, b, K * N * sizeof(float), handle_b);
+        id<MTLBuffer> buf_out = get_or_create_buffer(dev, out, M * N * sizeof(float), handle_out);
+
+        uint32_t m_u32 = static_cast<uint32_t>(M);
+        uint32_t k_u32 = static_cast<uint32_t>(K);
+        uint32_t n_u32 = static_cast<uint32_t>(N);
+
+        id<MTLCommandBuffer> cmd = [queue commandBuffer];
+        id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
+
+        [enc setComputePipelineState:pipeline];
+        [enc setBuffer:buf_a offset:0 atIndex:0];
+        [enc setBuffer:buf_b offset:0 atIndex:1];
+        [enc setBuffer:buf_out offset:0 atIndex:2];
+        [enc setBytes:&m_u32 length:sizeof(uint32_t) atIndex:3];
+        [enc setBytes:&k_u32 length:sizeof(uint32_t) atIndex:4];
+        [enc setBytes:&n_u32 length:sizeof(uint32_t) atIndex:5];
+
+        MTLSize groupSize = MTLSizeMake(16, 16, 1);
+        MTLSize gridSize = MTLSizeMake((N + 15) / 16 * 16, (M + 15) / 16 * 16, 1);
+
+        [enc dispatchThreads:gridSize threadsPerThreadgroup:groupSize];
+        [enc endEncoding];
+
+        [cmd commit];
+        [cmd waitUntilCompleted];
+
+        if (!handle_out && out != [buf_out contents]) {
+            std::memcpy(out, [buf_out contents], M * N * sizeof(float));
         }
     }
 }

@@ -278,10 +278,10 @@ flowchart TD
 * **Target Benchmark**:
   - Compute speedup: $1.20\times$ to $1.40\times$ faster than GPU-alone on Apple Silicon (M1/M2/M3/M4 Max).
 * **Execution Checklist**:
-  - [ ] Write tile splitter dividing 2D/3D index spaces across devices
-  - [ ] Implement asynchronous fence synchronization for co-execution completion
-  - [ ] Calibrate load-balancing ratio $\alpha$ dynamically
-  - [ ] Validate accuracy and performance in `tests/test_phase307_heterogeneous_split.py`
+  - [x] Write tile splitter dividing 2D/3D index spaces across devices
+  - [x] Implement asynchronous fence synchronization for co-execution completion
+  - [x] Calibrate load-balancing ratio $\alpha$ dynamically
+  - [x] Validate accuracy and performance in `tests/test_phase307_heterogeneous_split.py`
 
 ---
 

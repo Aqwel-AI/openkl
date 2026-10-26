@@ -1,6 +1,8 @@
 #include "openkl/ndarray.hpp"
 #include "openkl/device/dispatcher.hpp"
 #include "openkl/device/coexec.hpp"
+#include "openkl/device/context.hpp"
+#include "openkl/engine/heterogeneous_splitter.hpp"
 #include <algorithm>
 #include <numeric>
 #include <cstring>
@@ -1168,6 +1170,14 @@ static std::shared_ptr<NDArray> apply_binary_op(const NDArray& a_in, const NDArr
     auto a_cast = (a_aligned->dtype() == target_dtype) ? a_aligned : a_aligned->astype(target_dtype, false);
     auto b_cast = (b_aligned->dtype() == target_dtype) ? b_aligned : b_aligned->astype(target_dtype, false);
 
+    if (DeviceContextManager::get_thread_device() == DeviceType::HeterogeneousSplit || a_in.device() == DeviceType::HeterogeneousSplit || b_in.device() == DeviceType::HeterogeneousSplit) {
+        std::string op_str = "add";
+        if constexpr (std::is_same_v<Op, OpSub>) op_str = "sub";
+        else if constexpr (std::is_same_v<Op, OpMul>) op_str = "mul";
+        else if constexpr (std::is_same_v<Op, OpDiv>) op_str = "div";
+        return openkl::engine::HeterogeneousSplitter::instance().elementwise_binary_split(*a_cast, *b_cast, op_str);
+    }
+
     auto out = NDArray::create(a_cast->shape(), target_dtype, dev, false);
 
 #ifdef OPENKL_ENABLE_METAL
@@ -1858,6 +1868,12 @@ void NDArray::divide_inplace(const NDArray& other) {
 std::shared_ptr<NDArray> NDArray::sum(const std::vector<int64_t>& axes, bool keepdims) const {
     size_t n = ndim();
     if (axes.empty() || axes.size() == n) {
+        if (DeviceContextManager::get_thread_device() == DeviceType::HeterogeneousSplit || device() == DeviceType::HeterogeneousSplit) {
+            double total = openkl::engine::HeterogeneousSplitter::instance().reduction_sum_split(*this);
+            auto out = create(keepdims ? std::vector<int64_t>(n, 1) : std::vector<int64_t>{1}, DataType::Float64, DeviceType::CPU, false);
+            out->data<double>()[0] = total;
+            return out;
+        }
         auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
         double total = 0.0;
         size_t count = size();

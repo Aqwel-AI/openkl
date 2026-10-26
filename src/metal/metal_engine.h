@@ -29,6 +29,11 @@ double sum_int64(const void* data, size_t count, void* mtl_buf_handle = nullptr)
 double min_float(const void* data, size_t count, void* mtl_buf_handle = nullptr);
 double max_float(const void* data, size_t count, void* mtl_buf_handle = nullptr);
 
+// Matrix Operations (GEMM)
+void matmul_float(const void* a, const void* b, void* out,
+                  size_t M, size_t K, size_t N,
+                  void* handle_a = nullptr, void* handle_b = nullptr, void* handle_out = nullptr);
+
 // Binary arithmetic
 void add_float(const void* a, const void* b, void* out, size_t count,
                void* handle_a = nullptr, void* handle_b = nullptr, void* handle_out = nullptr);

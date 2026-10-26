@@ -187,6 +187,7 @@ set(OPENKL_CORE_SOURCES
     src/autograd/relational_nodes.cpp
     src/memory/virtual_page_table.cpp
     src/memory/tier_manager.cpp
+    src/engine/heterogeneous_splitter.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS
