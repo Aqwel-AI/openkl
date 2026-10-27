@@ -110,7 +110,10 @@ def to_pandas(obj: Any) -> Any:
         idx = getattr(obj, "_index", None)
         if callable(idx) or not isinstance(idx, (list, tuple, np.ndarray)):
             idx = None
-        return pd.DataFrame(cols_dict, index=idx)
+        try:
+            return pd.DataFrame(cols_dict, index=idx, copy=False)
+        except TypeError:
+            return pd.DataFrame(cols_dict, index=idx)
     elif isinstance(obj, Series):
         idx = getattr(obj, "_index", None)
         if callable(idx) or not isinstance(idx, (list, tuple, np.ndarray)):
@@ -120,7 +123,10 @@ def to_pandas(obj: Any) -> Any:
             codes = obj.cat.codes.to_numpy()
             cat_data = pd.Categorical.from_codes(codes, categories=cats, ordered=obj.cat.ordered)
             return pd.Series(cat_data, index=idx, name=obj.name)
-        return pd.Series(obj.to_numpy(), index=idx, name=obj.name)
+        try:
+            return pd.Series(obj.to_numpy(), index=idx, name=obj.name, copy=False)
+        except TypeError:
+            return pd.Series(obj.to_numpy(), index=idx, name=obj.name)
     raise TypeError(f"Expected OpenKL DataFrame or Series, got {type(obj)}")
 
 

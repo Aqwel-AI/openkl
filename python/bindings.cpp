@@ -61,7 +61,7 @@
 namespace py = pybind11;
 using namespace openkl;
 
-static std::shared_ptr<Column> column_from_numpy(py::buffer b, DeviceType device, const std::string& name) {
+static std::shared_ptr<Column> column_from_numpy(py::buffer b, DeviceType device, const std::string& name, bool copy = false) {
     py::buffer_info info = b.request();
     if (info.ndim == 2) {
         if (info.format != py::format_descriptor<float>::format() && info.format != "f") {
@@ -96,8 +96,17 @@ static std::shared_ptr<Column> column_from_numpy(py::buffer b, DeviceType device
 
     size_t length = static_cast<size_t>(info.shape[0]);
     size_t byte_size = length * data_type_size(dt);
-    auto buf = Buffer::from_data(info.ptr, byte_size, device);
-    return std::make_shared<Column>(dt, length, std::move(buf), nullptr, name);
+    if (copy) {
+        auto buf = Buffer::from_data(info.ptr, byte_size, device);
+        return std::make_shared<Column>(dt, length, std::move(buf), nullptr, name);
+    } else {
+        py::object keep_alive = py::reinterpret_borrow<py::object>(b);
+        auto buf = Buffer::from_unowned(info.ptr, byte_size, device, [keep_alive]() mutable {
+            py::gil_scoped_acquire gil;
+            keep_alive = py::object();
+        });
+        return std::make_shared<Column>(dt, length, std::move(buf), nullptr, name);
+    }
 }
 
 static py::array column_to_numpy(const Column& col) {
@@ -152,11 +161,16 @@ static py::array column_to_numpy(const Column& col) {
     }
 
     const void* ptr = col.buffer() ? col.buffer()->data() : nullptr;
+    if (!ptr) {
+        return py::array(py::dtype(format), {0}, {itemsize});
+    }
+    py::capsule base(const_cast<void*>(ptr), [](void*) {});
     return py::array(
         py::dtype(format),
         {col.size()},
         {itemsize},
-        ptr
+        ptr,
+        base
     );
 }
 
@@ -343,7 +357,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def(py::init(&Column::create),
              py::arg("type"), py::arg("length"), py::arg("device") = DeviceType::CPU, py::arg("name") = "")
         .def_static("from_numpy", &column_from_numpy,
-                    py::arg("array"), py::arg("device") = DeviceType::CPU, py::arg("name") = "")
+                    py::arg("array"), py::arg("device") = DeviceType::CPU, py::arg("name") = "", py::arg("copy") = false)
         .def_static("from_strings", &Column::from_strings,
                     py::arg("strings"), py::arg("device") = DeviceType::CPU, py::arg("name") = "")
         .def_static("from_categorical", &Column::from_categorical,
