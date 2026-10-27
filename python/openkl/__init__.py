@@ -1158,8 +1158,18 @@ np = numpy
 kla = klarray
 ka = array
 plt = pyplot
+from . import pandas
+pd = pandas
 
 __all__.extend([
+    "pandas",
+    "pd",
+    "numpy",
+    "knp",
+    "np",
+    "plot",
+    "pyplot",
+    "plt",
     "NDArray",
     "klarray",
     "kla",
