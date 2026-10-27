@@ -165,7 +165,10 @@ def array(object: Any,
     elif target_dt in ("float16", "f2", "half"):
         import struct as _py_struct
         raw_bytes = _py_struct.pack(f"{len(flat)}e", *[float(x) for x in flat])
-        buf = memoryview(raw_bytes).cast("e")
+        try:
+            buf = memoryview(raw_bytes).cast("e")
+        except ValueError:
+            buf = memoryview(raw_bytes).cast("H")
         target_dt = "float16"
     elif target_dt in ("bfloat16", "bf16", "b2"):
         import struct as _py_struct

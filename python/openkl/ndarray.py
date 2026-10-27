@@ -450,6 +450,19 @@ class NDArray:
                 for s in sh[1:]: sub_size *= s
                 return [_reshape(data[i*sub_size:(i+1)*sub_size], sh[1:]) for i in range(sh[0])]
             return _reshape(floats, self.shape)
+        elif self.dtype in ("float16", "f2", "half"):
+            import struct as _py_struct
+            raw = bytes(memoryview(self._handle))
+            count = len(raw) // 2
+            floats = list(_py_struct.unpack(f"<{count}e", raw))
+            if len(self.shape) <= 1:
+                return floats
+            def _reshape(data, sh):
+                if len(sh) == 1: return data[:sh[0]]
+                sub_size = 1
+                for s in sh[1:]: sub_size *= s
+                return [_reshape(data[i*sub_size:(i+1)*sub_size], sh[1:]) for i in range(sh[0])]
+            return _reshape(floats, self.shape)
         return memoryview(self._handle).tolist()
 
     def broadcast_to(self, shape: Any) -> 'NDArray':

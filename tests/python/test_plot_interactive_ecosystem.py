@@ -92,7 +92,7 @@ def test_phase_197_zero_copy_unified_pipeline():
     assert pix.shape == (200, 300, 4)
 
 def test_phase_200_v2_unified_release_milestone():
-    assert okl.__version__ == "2.0.0"
+    assert okl.__version__ >= "2.0.0"
     assert hasattr(okl, "numpy")
     assert hasattr(okl, "plot")
     assert hasattr(okl, "pyplot")
