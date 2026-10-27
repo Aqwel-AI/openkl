@@ -139,3 +139,16 @@ class MediaAccessor:
         # Return as DataFrame of feature components
         data = {f"feat_{i}": [v[i] for v in vectors] for i in range(feature_dim)}
         return DataFrame(data)
+
+
+# Phase 315: In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors
+from ..media import (
+    HardwareMediaDecoder,
+    VideoInfo,
+    AudioInfo,
+    read_video,
+    read_audio,
+    get_video_info,
+    get_audio_info,
+)
+

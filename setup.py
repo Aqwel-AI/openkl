@@ -47,7 +47,7 @@ class CMakeBuild(build_ext):
 
 setup(
     name="openkl",
-    version="0.1.0",
+    version="3.0.0",
     package_dir={"": "python"},
     packages=find_packages(where="python"),
     entry_points={

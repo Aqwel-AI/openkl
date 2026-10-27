@@ -171,6 +171,7 @@ enum class DataType {
     UInt32,
     UInt64,
     Int4,
+    Int1_58,
     Bool,
     String,
     Categorical,
@@ -204,6 +205,7 @@ inline size_t data_type_size(DataType type) {
         case DataType::UInt32:      return sizeof(uint32_t);
         case DataType::UInt64:      return sizeof(uint64_t);
         case DataType::Int4:        return 1; // packed storage byte
+        case DataType::Int1_58:     return 1; // 2-bit packed (4 weights per byte)
         case DataType::Bool:        return sizeof(bool);
         case DataType::String:      return sizeof(int32_t); // offset index size
         case DataType::Categorical: return sizeof(int32_t); // category code size
@@ -231,6 +233,7 @@ inline std::string data_type_name(DataType type) {
         case DataType::UInt32:      return "uint32";
         case DataType::UInt64:      return "uint64";
         case DataType::Int4:        return "int4";
+        case DataType::Int1_58:     return "int1_58";
         case DataType::Bool:        return "bool";
         case DataType::String:      return "string";
         case DataType::Categorical: return "categorical";

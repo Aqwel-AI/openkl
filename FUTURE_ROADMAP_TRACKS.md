@@ -37,7 +37,7 @@ flowchart TD
 | **Track N** | **271–275** | **Advanced Low-Bit Quantization** | AWQ Salient Weight Protection, GPTQ Hessian Inversion, SmoothQuant Migration, Fused INT4/INT3/INT2 GEMV Kernels | 🔴 High | Very High | Apple Silicon, Tensor Cores | ✅ Done |
 | **Track O** | **276–280** | **RLHF & Model Alignment** | Sequence Log-Likelihoods, Direct Preference Optimization (DPO), GAE-$\lambda$ Advantage, PPO Surrogate Objective, `openkl.rlhf` | 🟡 Medium | High | Multi-GPU / Distributed Mesh | ✅ Done |
 | **Track P** | **281–285** | **Autonomous Query Optimizer** | HyperLogLog & Count-Min Sketches, Dynamic Programming Join Order Optimizer, Adaptive Query Execution (AQE), Auto-Indexing | 🟢 Low | High | Columnar CPU / Engine | ✅ Done |
-| **Track Q** | **286–290** | **Edge AI & Mobile Runtime** | Apple Neural Engine (ANE) MIL Generator, CoreML `.mlpackage` Exporter, Arm Ethos/MicroNPU Fixed-Point, Sub-2MB Runtime | 🟢 Low | Very High | ANE, CoreML, Arm NPU | ⬜ Planned |
+| **Track Q** | **286–290** | **Edge AI & Mobile Runtime** | Apple Neural Engine (ANE) MIL Generator, CoreML `.mlpackage` Exporter, Arm Ethos/MicroNPU Fixed-Point, Sub-2MB Runtime | 🟢 Low | Very High | ANE, CoreML, Arm NPU | ✅ Done |
 
 ---
 

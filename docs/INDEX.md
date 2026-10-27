@@ -72,6 +72,18 @@ Welcome to the documentation for **OpenKL** — a modern, hardware-accelerated c
     - Detailed phased engineering blueprint (Phases 301–325) for 20 unique killer features absent in NumPy, PyTorch, JAX, Polars, and DuckDB.
     - Zero-copy tabular-tensor bridge, embedded tensor SQL, 1.58-bit BitNet GEMM, self-healing memory, and sub-2MB standalone binary packager.
 
+18. **[Release Notes v3.0.0 GA](RELEASE_NOTES_v3.0.0.md)**
+    - Comprehensive GA release notes for the OpenKL v3.0 Master Symphony release.
+
+19. **[Track Q: Edge AI, Mobile Acceleration & Apple Neural Engine (ANE)](EDGE_AI_AND_MOBILE_RUNTIME.md)**
+    - Bare-metal compilation to Apple Neural Engine (ANE) MIL, direct CoreML `.mlpackage` zero-copy export, Arm Ethos CMSIS-NN fixed-point lowering, and sub-350ns static arena C runtime (< 1MB).
+
+20. **[Master Academic Technical Report (OpenKL v3.0 IEEE PDF)](openkl_v3_technical_report.pdf)**
+    - 3-page rigorous academic publication and empirical evaluation across all 20 dimensions.
+
+21. **[Interactive WebGPU In-Browser Playground](https://openkl.aqwelai.xyz)**
+    - Zero-install in-browser compute playground running SQL queries, BitNet ternary inference, and WebGPU shaders.
+
 ---
 
 ## 🎯 What Problems OpenKL Solves

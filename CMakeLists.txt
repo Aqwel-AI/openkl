@@ -188,6 +188,20 @@ set(OPENKL_CORE_SOURCES
     src/memory/virtual_page_table.cpp
     src/memory/tier_manager.cpp
     src/engine/heterogeneous_splitter.cpp
+    src/ipc/shm_ring_buffer.cpp
+    src/io/direct_nvme_io.cpp
+    src/kernels/bitnet_gemm.cpp
+    src/llm/paged_radix_kv_cache.cpp
+    src/io/fast_model_loader.cpp
+    src/text/fast_tokenizer.cpp
+    src/media/hardware_media_decoder.cpp
+    src/pack/packager.cpp
+    src/serve/micro_server.cpp
+    src/snapshot/cow_checkpoint.cpp
+    src/polyhedral/symbolic_fusion.cpp
+    src/reproducibility/bit_exact_engine.cpp
+    src/debug/hardware_trap.cpp
+    src/viz/terminal_visualizer.cpp
 )
 
 set(OPENKL_INCLUDE_DIRS
@@ -291,4 +305,10 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/test_main.cpp")
     add_executable(openkl_cpp_tests tests/cpp/test_main.cpp)
     target_link_libraries(openkl_cpp_tests PRIVATE openkl_core)
     add_test(NAME CppTests COMMAND openkl_cpp_tests)
+endif()
+
+# Phase 316: openkl-pack CLI executable
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/tools/openkl_pack.cpp")
+    add_executable(openkl-pack src/tools/openkl_pack.cpp)
+    target_link_libraries(openkl-pack PRIVATE openkl_core)
 endif()

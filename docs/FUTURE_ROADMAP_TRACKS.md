@@ -37,7 +37,7 @@ flowchart TD
 | **Track N** | **271–275** | **Advanced Low-Bit Quantization** | AWQ Salient Weight Protection, GPTQ Hessian Inversion, SmoothQuant Migration, Fused INT4/INT3/INT2 GEMV Kernels | 🔴 High | Very High | Apple Silicon, Tensor Cores | ✅ Done |
 | **Track O** | **276–280** | **RLHF & Model Alignment** | Sequence Log-Likelihoods, Direct Preference Optimization (DPO), GAE-$\lambda$ Advantage, PPO Surrogate Objective, `openkl.rlhf` | 🟡 Medium | High | Multi-GPU / Distributed Mesh | ✅ Done |
 | **Track P** | **281–285** | **Autonomous Query Optimizer** | HyperLogLog & Count-Min Sketches, Dynamic Programming Join Order Optimizer, Adaptive Query Execution (AQE), Auto-Indexing | 🟢 Low | High | Columnar CPU / Engine | ✅ Done |
-| **Track Q** | **286–290** | **Edge AI & Mobile Runtime** | Apple Neural Engine (ANE) MIL Generator, CoreML `.mlpackage` Exporter, Arm Ethos/MicroNPU Fixed-Point, Sub-2MB Runtime | 🟢 Low | Very High | ANE, CoreML, Arm NPU | ⬜ Planned |
+| **Track Q** | **286–290** | **Edge AI & Mobile Runtime** | Apple Neural Engine (ANE) MIL Generator, CoreML `.mlpackage` Exporter, Arm Ethos/MicroNPU Fixed-Point, Sub-2MB Runtime | 🟢 Low | Very High | ANE, CoreML, Arm NPU | ✅ Done |
 
 ---
 
@@ -300,31 +300,31 @@ flowchart TD
 
 See full specification: **[docs/HETEROGENEOUS_DEVICE_ORCHESTRATION_PHASES.md](docs/HETEROGENEOUS_DEVICE_ORCHESTRATION_PHASES.md)**
 
-* **Phase 291: Adaptive Workload Thresholding & Auto Device Dispatch (`okl.set_device('auto')`)**
+* **Phase 291: Adaptive Workload Thresholding & Auto Device Dispatch (`okl.set_device('auto')`)** `[COMPLETED]`
   - **Deliverables**:
     - Cost-based heuristic function evaluating operational arithmetic intensity vs kernel launch latency.
     - Dynamic hardware routing between CPU SIMD ($N < \tau$) and GPU Metal/CUDA ($N \ge \tau$).
     - Zero user configuration required for optimal performance on both micro-arrays and massive matrices.
 
-* **Phase 292: Zero-Copy Heterogeneous Co-Execution & Cross-Device Operator Fusion**
+* **Phase 292: Zero-Copy Heterogeneous Co-Execution & Cross-Device Operator Fusion** `[COMPLETED]`
   - **Deliverables**:
     - Transparent binary operations on operands across mismatched devices (`a_cpu + b_gpu`).
     - Unified address mapping on Apple Silicon UMA and CUDA UVA with automatic promotion ($\text{GPU} \succ \text{CPU}$).
     - Lazy memory migration and cache coherency barrier management.
 
-* **Phase 293: Thread-Isolated & Asyncio-Safe Device Context Manager (`contextvars` & C++ TLS)**
+* **Phase 293: Thread-Isolated & Asyncio-Safe Device Context Manager (`contextvars` & C++ TLS)** `[COMPLETED]`
   - **Deliverables**:
     - Python `contextvars.ContextVar` backed device stack for asynchronous coroutine isolation.
     - C++ `thread_local` device state manager eliminating GIL contention in multi-threaded serving.
     - Full support for `with okl.device('gpu'):` and `async with okl.device('gpu'):`.
 
-* **Phase 294: Hardware Telemetry, Execution Tracer & Auto-Placement Micro-Profiler**
+* **Phase 294: Hardware Telemetry, Execution Tracer & Auto-Placement Micro-Profiler** `[COMPLETED]`
   - **Deliverables**:
     - Low-overhead nanosecond execution tracer using hardware timers (`mach_absolute_time`).
     - Automated Roofline model analysis calculating operational intensity and machine balance ($I_{\text{knee}}$).
     - Function decorator `@okl.autotune` and profiling context `okl.profile()` emitting hardware advisories.
 
-* **Phase 295: Non-Blocking Asynchronous Command Queues & Stream Pipelining**
+* **Phase 295: Non-Blocking Asynchronous Command Queues & Stream Pipelining** `[COMPLETED]`
   - **Deliverables**:
     - Hardware stream abstraction (`okl.Stream`) wrapping Metal command queues and CUDA streams.
     - Non-blocking asynchronous submission with event barriers (`okl.Event`).
@@ -355,12 +355,9 @@ quadrantChart
 
 ---
 
-## 🚀 Execution Recommendation & v3.0 Master Roadmap
+## 🚀 Execution Recommendation
 
-For the next generation beyond v2.1.0-rc1, consult the master roadmap:
-👉 **[Top 20 Differentiating Capabilities Master Plan (Phases 301–325)](TOP_20_UNIQUE_FEATURES_ROADMAP.md)**:
-- **Track S (Phases 301–305)**: Unified Tabular-Tensor Synthesis Engine (Zero-Copy Bridge, Embedded SQL, Vector Columns, Relational Autograd).
-- **Track T (Phases 306–310)**: Heterogeneous Memory Resilience & Co-Execution (Transparent OOM Paging, CPU+GPU Split Grid, SHM Ring IPC, Direct NVMe I/O).
-- **Track U (Phases 311–315)**: Native GenAI & Micro-Bit Tensor Kernels (1.58-bit BitNet GEMM, Radix KV-Cache, C++ GGUF/Safetensors loader, Tokenizer, Direct Media Decoders).
-- **Track V (Phases 316–320)**: Micro-Latency Serving & Deployment (Sub-2MB Standalone Binary Packager, In-Engine Async HTTP Server, CoW Checkpointing, Polyhedral Fusion).
-- **Track W (Phases 321–325)**: Mathematical Determinism, Hardware Traps & Native Telemetry (Bit-Exact Reproducibility, NaN/Inf Traps, ANSI/WebGPU Visualizer).
+For immediate continuation, the two highest-yield choices are:
+
+1. **Track K (Phases 256–260: Multi-Modal Vision & Audio)** — High impact, low barrier to entry, immediately unlocks complete speech (Whisper) and vision (CLIP, ViT) pipelines.
+2. **Track L (Phases 261–265: State-Space Models / Mamba)** — Strategic high-performance architecture, enables infinite-context sequence modeling with sub-quadratic compute.

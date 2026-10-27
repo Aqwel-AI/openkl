@@ -191,3 +191,10 @@ class SharedMemoryRingBuffer:
                 self._shm.unlink()
             except Exception:
                 pass
+
+
+# Phase 308: Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC
+try:
+    from ..ipc import SharedTensorQueue, RingQueue, IPCTensorRingBuffer
+except Exception:
+    pass

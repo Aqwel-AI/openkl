@@ -38,3 +38,6 @@ paper/page*.png
 paper/openkl_paper.pdf.png
 .coverage
 .hypothesis/
+.idea/
+openkl.aqwelai.xyz/node_modules/
+openkl.aqwelai.xyz/dist/

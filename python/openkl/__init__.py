@@ -81,7 +81,10 @@ from .storage.io import (
     read_parquet,
     to_parquet,
     from_arrow,
-    to_arrow
+    to_arrow,
+    from_file_direct,
+    to_file_direct,
+    DirectTensorStream
 )
 
 # 4. Load Embedded SQL Query Engine & Database Interoperability
@@ -705,6 +708,9 @@ __all__ = [
     "to_csv",
     "read_parquet",
     "to_parquet",
+    "from_file_direct",
+    "to_file_direct",
+    "DirectTensorStream",
     "from_arrow",
     "to_arrow",
     "JoinType",
@@ -1373,6 +1379,248 @@ __all__.extend([
     "heterogeneous_split_unary",
     "heterogeneous_split_reduction",
 ])
+
+from . import ipc
+__all__.append("ipc")
+
+# ==============================================================================
+# Phase 311: 1.58-bit Ternary BitNet GEMM Kernels ({-1, 0, +1} Precision)
+# ==============================================================================
+
+int1_58 = _openkl.DataType.Int1_58 if hasattr(_openkl, "DataType") and hasattr(_openkl.DataType, "Int1_58") else "int1_58"
+
+def pack_ternary(weights):
+    from .ndarray import NDArray
+    from . import array as ka
+    if not isinstance(weights, NDArray):
+        weights = ka(weights)
+    h_w = getattr(weights, "_handle", weights)
+    return NDArray(_openkl.pack_ternary(h_w))
+
+def unpack_ternary(packed_weights, original_shape):
+    from .ndarray import NDArray
+    h_p = getattr(packed_weights, "_handle", packed_weights)
+    return NDArray(_openkl.unpack_ternary(h_p, [int(s) for s in original_shape]))
+
+def bitnet_gemm(X, W_packed, K=None, N=None, scale=1.0, bias=None):
+    from .ndarray import NDArray
+    from . import array as ka
+    if not isinstance(X, NDArray):
+        X = ka(X)
+    h_x = getattr(X, "_handle", X)
+    h_w = getattr(W_packed, "_handle", W_packed)
+    if bias is not None:
+        if not isinstance(bias, NDArray):
+            bias = ka(bias)
+        h_bias = getattr(bias, "_handle", bias)
+    else:
+        h_bias = None
+
+    if K is None or N is None:
+        if hasattr(W_packed, "shape"):
+            w_shape = W_packed.shape
+            if len(w_shape) == 2:
+                N = w_shape[0] if N is None else N
+                K = (w_shape[1] * 4) if K is None else K
+            else:
+                K = X.shape[-1] if K is None else K
+                N = 1 if N is None else N
+        else:
+            K = X.shape[-1] if K is None else K
+            N = 1 if N is None else N
+
+    res = _openkl.bitnet_gemm(h_x, h_w, int(K), int(N), float(scale), h_bias)
+    return NDArray(res)
+
+def quantize_bitnet(weights):
+    from .ndarray import NDArray
+    from . import array as ka
+    if not isinstance(weights, NDArray):
+        weights = ka(weights)
+    h_w = getattr(weights, "_handle", weights)
+    packed_h, gamma = _openkl.quantize_bitnet(h_w)
+    return NDArray(packed_h), gamma
+
+def get_bitnet_stats():
+    return _openkl.TernaryBitNet.get_stats()
+
+def reset_bitnet_stats():
+    _openkl.TernaryBitNet.reset_stats()
+
+class BitNetLinear:
+    """
+    1.58-bit Ternary BitNet Linear Layer.
+    Stores weights packed in 2 bits ({-1, 0, +1}) and performs multiplication-free GEMM.
+    """
+    def __init__(self, in_features: int, out_features: int, bias: bool = True):
+        import numpy as _np
+        self.in_features = in_features
+        self.out_features = out_features
+        self.scale = 1.0
+        init_w = _np.random.choice([-1.0, 0.0, 1.0], size=(in_features, out_features)).astype(_np.float32)
+        self.weight_packed = pack_ternary(init_w)
+        self.bias = array(_np.zeros(out_features, dtype=_np.float32)) if bias else None
+
+    @classmethod
+    def from_float(cls, float_weights, bias=None):
+        in_features, out_features = float_weights.shape
+        layer = cls.__new__(cls)
+        layer.in_features = in_features
+        layer.out_features = out_features
+        layer.weight_packed, layer.scale = quantize_bitnet(float_weights)
+        layer.bias = array(bias) if bias is not None else None
+        return layer
+
+    def __call__(self, x):
+        return bitnet_gemm(x, self.weight_packed, self.in_features, self.out_features, self.scale, self.bias)
+
+__all__.extend([
+    "int1_58",
+    "pack_ternary",
+    "unpack_ternary",
+    "bitnet_gemm",
+    "quantize_bitnet",
+    "get_bitnet_stats",
+    "reset_bitnet_stats",
+    "BitNetLinear",
+])
+
+# Phase 312: Zero-Copy Paged Key-Value Cache with Native Prefix Tree De-duplication
+from . import llm
+__all__.append("llm")
+
+# Phase 313: Pure C++ Zero-Copy GGUF (v1–v3) & Safetensors Fast Direct Loader
+from .storage.io import FastModelLoader, load_gguf, load_safetensors_fast
+__all__.extend([
+    "FastModelLoader",
+    "load_gguf",
+    "load_safetensors_fast"
+])
+
+# Phase 314: Bare-Metal Multi-Threaded C++ BPE & WordPiece Tokenizer
+from . import text
+from .text import Tokenizer, FastTokenizer
+__all__.extend([
+    "text",
+    "Tokenizer",
+    "FastTokenizer"
+])
+
+# Phase 315: In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors
+from . import media
+__all__.append("media")
+
+# Phase 316: Sub-2MB Self-Contained Deployment Packager (openkl-pack)
+from . import pack
+from .pack import export_standalone, run_standalone, Packager
+__all__.extend([
+    "pack",
+    "export_standalone",
+    "run_standalone",
+    "Packager"
+])
+
+# Phase 317: In-Engine Microsecond Asynchronous Serving Engine
+from . import serve as serve_module
+from .serve import serve, MicroServer
+__all__.extend([
+    "serve_module",
+    "serve",
+    "MicroServer"
+])
+
+# Phase 318: Deterministic Time-Travel & Nanosecond Copy-on-Write (CoW) Checkpointing
+from . import snapshot
+from .snapshot import CoWCheckpoint, create_checkpoint
+__all__.extend([
+    "snapshot",
+    "CoWCheckpoint",
+    "create_checkpoint"
+])
+
+# Phase 319: Symbolic Dynamic Shapes & Lossless Polyhedral Kernel Fusion
+from . import polyhedral
+from .polyhedral import placeholder, SymbolicTensor, SymbolicGraph, SymbolicFusionEngine
+__all__.extend([
+    "polyhedral",
+    "placeholder",
+    "SymbolicTensor",
+    "SymbolicGraph",
+    "SymbolicFusionEngine"
+])
+
+# Phase 321: Cross-Platform Bit-Exact Mathematical Reproducibility Engine
+from . import reproducibility
+from .reproducibility import (
+    bit_exact,
+    is_bit_exact_enabled,
+    set_bit_exact,
+    deterministic_sum,
+    deterministic_dot,
+    deterministic_gemm,
+    sha256_digest,
+    fill_uniform_random,
+)
+__all__.extend([
+    "reproducibility",
+    "bit_exact",
+    "is_bit_exact_enabled",
+    "set_bit_exact",
+    "deterministic_sum",
+    "deterministic_dot",
+    "deterministic_gemm",
+    "sha256_digest",
+    "fill_uniform_random",
+])
+
+# Phase 322: Hardware Floating-Point NaN / Inf Trap Watchpoints
+from . import debug
+from .debug import (
+    nan_watchpoint,
+    enable_traps,
+    disable_traps,
+    is_trap_enabled,
+    inspect_tensor,
+    get_last_trap_report,
+)
+__all__.extend([
+    "debug",
+    "nan_watchpoint",
+    "enable_traps",
+    "disable_traps",
+    "is_trap_enabled",
+    "inspect_tensor",
+    "get_last_trap_report",
+])
+
+# Phase 323: Native Terminal ANSI & WebGPU Interactive Tensor Visualizer
+from . import viz
+from .viz import (
+    show,
+    explore,
+    sparkline,
+    heatmap_2d,
+    histogram,
+    sparsity,
+    compute_stats,
+    generate_webgpu_html,
+)
+__all__.extend([
+    "viz",
+    "show",
+    "explore",
+    "sparkline",
+    "heatmap_2d",
+    "histogram",
+    "sparsity",
+    "compute_stats",
+    "generate_webgpu_html",
+])
+
+
+
+
+
 
 
 

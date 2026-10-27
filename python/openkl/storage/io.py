@@ -189,3 +189,189 @@ def to_parquet(df, filepath, compression='snappy'):
 
     arrow_tbl = to_arrow(df)
     pq.write_table(arrow_tbl, filepath, compression=compression)
+
+
+# ==============================================================================
+# Phase 309: Direct NVMe Asynchronous Bypass-I/O Streaming Tensors
+# ==============================================================================
+
+def _parse_dtype(dtype):
+    if hasattr(_openkl, "DataType") and isinstance(dtype, _openkl.DataType):
+        return dtype
+    dt_str = str(dtype).lower().strip()
+    if "float32" in dt_str or dt_str == "f32" or dt_str == "float":
+        return _openkl.DataType.Float32
+    elif "float64" in dt_str or dt_str == "f64" or dt_str == "double":
+        return _openkl.DataType.Float64
+    elif "int32" in dt_str or dt_str == "i32":
+        return _openkl.DataType.Int32
+    elif "int64" in dt_str or dt_str == "i64":
+        return _openkl.DataType.Int64
+    elif "int8" in dt_str or dt_str == "i8":
+        return _openkl.DataType.Int8
+    elif "uint8" in dt_str or dt_str == "u8":
+        return _openkl.DataType.UInt8
+    return _openkl.DataType.Float32
+
+
+def from_file_direct(filepath, shape, dtype='float32', offset=0, bypass_cache=True):
+    """
+    Read an N-D tensor from disk/NVMe bypassing the operating system kernel buffer cache.
+    """
+    from ..ndarray import NDArray
+    dt = _parse_dtype(dtype)
+    shape_list = [int(s) for s in shape]
+    raw = _openkl.read_tensor_direct(str(filepath), shape_list, dt, int(offset), bool(bypass_cache))
+    return NDArray(raw)
+
+
+def to_file_direct(filepath, tensor, offset=0, bypass_cache=True):
+    """
+    Write an N-D tensor directly to disk/NVMe bypassing the operating system kernel buffer cache.
+    """
+    from ..ndarray import NDArray
+    from .. import array as ka
+    if not isinstance(tensor, NDArray):
+        tensor = ka(tensor)
+    h = getattr(tensor, "_handle", tensor)
+    return _openkl.write_tensor_direct(str(filepath), h, int(offset), bool(bypass_cache))
+
+
+class DirectTensorStream:
+    """
+    Asynchronous NVMe Direct-I/O chunk streaming iterator with hardware queue-depth prefetching.
+    Bypasses OS page cache completely.
+    """
+    def __init__(self, filepath, chunk_shape, dtype='float32', offset=0, queue_depth=16, total_chunks=-1, bypass_cache=True):
+        self.filepath = str(filepath)
+        self.chunk_shape = [int(s) for s in chunk_shape]
+        self.dtype = _parse_dtype(dtype)
+        opts = _openkl.DirectIOOptions()
+        opts.bypass_cache = bool(bypass_cache)
+        opts.queue_depth = int(queue_depth)
+        self._reader = _openkl.DirectAsyncTensorReader(self.filepath, opts)
+        self._reader.start_stream(self.chunk_shape, self.dtype, int(offset), int(total_chunks))
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        from ..ndarray import NDArray
+        raw = self._reader.next_chunk()
+        if raw is None:
+            self._reader.stop_stream()
+            raise StopIteration
+        return NDArray(raw)
+
+    def close(self):
+        self._reader.stop_stream()
+
+    def get_stats(self):
+        return self._reader.get_stats()
+
+
+class FastModelLoader:
+    """
+    Phase 313: Pure C++ Zero-Copy GGUF (v1-v3) & Safetensors Fast Direct Loader.
+    Memory-maps model weights directly into virtual memory pages without Python overhead or allocation spikes.
+    """
+    def __init__(self, filepath=None):
+        self._native = _openkl.FastModelLoader()
+        if filepath is not None:
+            if not self._native.open(str(filepath)):
+                raise RuntimeError(f"Failed to open model file: {filepath}")
+
+    @classmethod
+    def load(cls, filepath: str) -> "FastModelLoader":
+        return cls(filepath)
+
+    @classmethod
+    def load_gguf(cls, filepath: str) -> "FastModelLoader":
+        loader = cls()
+        native = _openkl.load_gguf(str(filepath))
+        loader._native = native
+        return loader
+
+    @classmethod
+    def load_safetensors(cls, filepath: str) -> "FastModelLoader":
+        loader = cls()
+        native = _openkl.load_safetensors(str(filepath))
+        loader._native = native
+        return loader
+
+    def open(self, filepath: str) -> bool:
+        return self._native.open(str(filepath))
+
+    def close(self):
+        self._native.close()
+
+    @property
+    def is_open(self) -> bool:
+        return self._native.is_open
+
+    @property
+    def format(self) -> str:
+        return self._native.format
+
+    @property
+    def filepath(self) -> str:
+        return self._native.filepath
+
+    @property
+    def file_size(self) -> int:
+        return self._native.file_size
+
+    @property
+    def tensor_count(self) -> int:
+        return self._native.tensor_count
+
+    @property
+    def tensor_names(self) -> list:
+        return list(self._native.tensor_names)
+
+    def has_tensor(self, name: str) -> bool:
+        return self._native.has_tensor(str(name))
+
+    def get_tensor_meta(self, name: str):
+        return self._native.get_tensor_meta(str(name))
+
+    def get_tensor(self, name: str, device="cpu"):
+        from ..ndarray import NDArray
+        dev = _parse_device(device)
+        raw = self._native.get_tensor(str(name), dev)
+        return NDArray(raw)
+
+    def has_metadata(self, key: str) -> bool:
+        return self._native.has_metadata(str(key))
+
+    def get_metadata(self, key: str):
+        return self._native.get_metadata(str(key))
+
+    @property
+    def metadata(self) -> dict:
+        return self._native.metadata()
+
+    def __getitem__(self, name: str):
+        return self.get_tensor(name)
+
+    def __contains__(self, name: str) -> bool:
+        return self.has_tensor(name)
+
+    def __len__(self) -> int:
+        return self.tensor_count
+
+
+def load_gguf(filepath: str) -> FastModelLoader:
+    """
+    Phase 313: Memory-map and load a GGUF (v1, v2, v3) model with zero memory copies.
+    """
+    return FastModelLoader.load_gguf(filepath)
+
+
+def load_safetensors_fast(filepath: str) -> FastModelLoader:
+    """
+    Phase 313: Pure C++ Zero-Copy Safetensors Direct Loader.
+    """
+    return FastModelLoader.load_safetensors(filepath)
+
+

@@ -22,6 +22,7 @@
 #include "openkl/storage/arrow_tensor.hpp"
 #include "openkl/storage/parquet_tensor.hpp"
 #include "openkl/storage/shm_tensor.hpp"
+#include "openkl/ipc/shm_ring_buffer.hpp"
 #include "openkl/engine/heterogeneous_splitter.hpp"
 #include "openkl/transformer.hpp"
 #include "openkl/vector.hpp"
@@ -43,6 +44,19 @@
 #include "openkl/autograd/relational_nodes.hpp"
 #include "openkl/memory/virtual_page_table.hpp"
 #include "openkl/memory/tier_manager.hpp"
+#include "openkl/io/direct_nvme_io.hpp"
+#include "openkl/kernels/bitnet_gemm.hpp"
+#include "openkl/llm/paged_radix_kv_cache.hpp"
+#include "openkl/io/fast_model_loader.hpp"
+#include "openkl/text/fast_tokenizer.hpp"
+#include "openkl/media/hardware_media_decoder.hpp"
+#include "openkl/pack/packager.hpp"
+#include "openkl/serve/micro_server.hpp"
+#include "openkl/snapshot/cow_checkpoint.hpp"
+#include "openkl/polyhedral/symbolic_fusion.hpp"
+#include "openkl/reproducibility/bit_exact_engine.hpp"
+#include "openkl/debug/hardware_trap.hpp"
+#include "openkl/viz/terminal_visualizer.hpp"
 
 namespace py = pybind11;
 using namespace openkl;
@@ -291,6 +305,7 @@ PYBIND11_MODULE(_openkl, m) {
         .value("UInt32", DataType::UInt32)
         .value("UInt64", DataType::UInt64)
         .value("Int4", DataType::Int4)
+        .value("Int1_58", DataType::Int1_58)
         .value("Bool", DataType::Bool)
         .value("String", DataType::String)
         .value("Categorical", DataType::Categorical)
@@ -5375,6 +5390,636 @@ PYBIND11_MODULE(_openkl, m) {
         (void)op;
         return engine::HeterogeneousSplitter::instance().reduction_sum_split(a, alpha);
     }, py::arg("a"), py::arg("op") = "sum", py::arg("custom_alpha") = py::none());
+
+    // ==============================================================================
+    // Phase 308: Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC
+    // ==============================================================================
+    py::class_<ipc::SharedTensorRingBuffer, std::shared_ptr<ipc::SharedTensorRingBuffer>>(m, "IPCTensorRingBuffer")
+        .def_static("create", &ipc::SharedTensorRingBuffer::create,
+                    py::arg("name"), py::arg("shape"), py::arg("dtype") = DataType::Float32,
+                    py::arg("capacity") = 16, py::arg("unlink_existing") = true)
+        .def_static("attach", &ipc::SharedTensorRingBuffer::attach,
+                    py::arg("name"), py::arg("timeout_ms") = 5000)
+        .def("push", &ipc::SharedTensorRingBuffer::push,
+             py::arg("tensor"), py::arg("block") = true, py::arg("timeout_us") = 1000000)
+        .def("pop", &ipc::SharedTensorRingBuffer::pop,
+             py::arg("block") = true, py::arg("timeout_us") = 1000000)
+        .def("pop_zero_copy", &ipc::SharedTensorRingBuffer::pop_zero_copy,
+             py::arg("block") = true, py::arg("timeout_us") = 1000000)
+        .def("acquire_write_slot", &ipc::SharedTensorRingBuffer::acquire_write_slot,
+             py::arg("block") = true, py::arg("timeout_us") = 1000000)
+        .def("commit_write_slot", &ipc::SharedTensorRingBuffer::commit_write_slot,
+             py::arg("slot_index"))
+        .def("close", &ipc::SharedTensorRingBuffer::close)
+        .def("unlink", &ipc::SharedTensorRingBuffer::unlink)
+        .def("is_empty", &ipc::SharedTensorRingBuffer::is_empty)
+        .def("is_full", &ipc::SharedTensorRingBuffer::is_full)
+        .def("size", &ipc::SharedTensorRingBuffer::size)
+        .def("capacity", &ipc::SharedTensorRingBuffer::capacity)
+        .def("shape", &ipc::SharedTensorRingBuffer::shape)
+        .def("dtype", &ipc::SharedTensorRingBuffer::dtype)
+        .def_property_readonly("name", &ipc::SharedTensorRingBuffer::name)
+        .def_property_readonly("is_creator", &ipc::SharedTensorRingBuffer::is_creator)
+        .def("get_stats", [](const ipc::SharedTensorRingBuffer& b) {
+            auto s = b.get_stats();
+            py::dict d;
+            d["total_writes"] = s.total_writes;
+            d["total_reads"] = s.total_reads;
+            d["dropped_writes"] = s.dropped_writes;
+            d["timeouts"] = s.timeouts;
+            d["avg_latency_us"] = s.avg_latency_us;
+            d["current_occupancy"] = s.current_occupancy;
+            d["capacity"] = s.capacity;
+            return d;
+        });
+
+    // ==============================================================================
+    // Phase 309: Direct NVMe Asynchronous Bypass-I/O Streaming Tensors
+    // ==============================================================================
+    py::class_<io::DirectIOOptions>(m, "DirectIOOptions")
+        .def(py::init<>())
+        .def_readwrite("bypass_cache", &io::DirectIOOptions::bypass_cache)
+        .def_readwrite("alignment", &io::DirectIOOptions::alignment)
+        .def_readwrite("queue_depth", &io::DirectIOOptions::queue_depth)
+        .def_readwrite("chunk_bytes", &io::DirectIOOptions::chunk_bytes)
+        .def_readwrite("async_prefetch", &io::DirectIOOptions::async_prefetch);
+
+    py::class_<io::DirectAsyncTensorReader, std::shared_ptr<io::DirectAsyncTensorReader>>(m, "DirectAsyncTensorReader")
+        .def(py::init<const std::string&, const io::DirectIOOptions&>(),
+             py::arg("filepath"), py::arg("options") = io::DirectIOOptions{})
+        .def("read_tensor", &io::DirectAsyncTensorReader::read_tensor,
+             py::arg("shape"), py::arg("dtype"), py::arg("offset_bytes") = 0)
+        .def("start_stream", &io::DirectAsyncTensorReader::start_stream,
+             py::arg("chunk_shape"), py::arg("dtype"), py::arg("start_offset") = 0, py::arg("total_chunks") = -1)
+        .def("next_chunk", &io::DirectAsyncTensorReader::next_chunk)
+        .def("has_next_chunk", &io::DirectAsyncTensorReader::has_next_chunk)
+        .def("stop_stream", &io::DirectAsyncTensorReader::stop_stream)
+        .def_property_readonly("file_size", &io::DirectAsyncTensorReader::file_size)
+        .def_property_readonly("is_direct_active", &io::DirectAsyncTensorReader::is_direct_active)
+        .def("get_stats", [](const io::DirectAsyncTensorReader& r) {
+            auto s = r.get_stats();
+            py::dict d;
+            d["total_bytes_read"] = s.total_bytes_read;
+            d["read_ops"] = s.read_ops;
+            d["prefetch_hits"] = s.prefetch_hits;
+            d["total_read_time_ms"] = s.total_read_time_ms;
+            d["read_bandwidth_gbps"] = s.read_bandwidth_gbps;
+            d["direct_io_active"] = s.direct_io_active;
+            return d;
+        });
+
+    py::class_<io::DirectAsyncTensorWriter, std::shared_ptr<io::DirectAsyncTensorWriter>>(m, "DirectAsyncTensorWriter")
+        .def(py::init<const std::string&, const io::DirectIOOptions&>(),
+             py::arg("filepath"), py::arg("options") = io::DirectIOOptions{})
+        .def("write_tensor", &io::DirectAsyncTensorWriter::write_tensor,
+             py::arg("tensor"), py::arg("offset_bytes") = 0)
+        .def_property_readonly("is_direct_active", &io::DirectAsyncTensorWriter::is_direct_active)
+        .def("get_stats", [](const io::DirectAsyncTensorWriter& w) {
+            auto s = w.get_stats();
+            py::dict d;
+            d["total_bytes_written"] = s.total_bytes_written;
+            d["write_ops"] = s.write_ops;
+            d["total_write_time_ms"] = s.total_write_time_ms;
+            d["write_bandwidth_gbps"] = s.write_bandwidth_gbps;
+            d["direct_io_active"] = s.direct_io_active;
+            return d;
+        });
+
+    m.def("read_tensor_direct", &io::read_tensor_direct,
+          py::arg("filepath"), py::arg("shape"), py::arg("dtype"),
+          py::arg("offset_bytes") = 0, py::arg("bypass_cache") = true);
+    m.def("write_tensor_direct", &io::write_tensor_direct,
+          py::arg("filepath"), py::arg("tensor"),
+          py::arg("offset_bytes") = 0, py::arg("bypass_cache") = true);
+
+    // ==============================================================================
+    // Phase 311: 1.58-bit Ternary BitNet GEMM Kernels ({-1, 0, +1} Precision)
+    // ==============================================================================
+    py::class_<kernels::TernaryBitNet>(m, "TernaryBitNet")
+        .def_static("pack_weights", &kernels::TernaryBitNet::pack_weights, py::arg("unpacked_weights"))
+        .def_static("unpack_weights", &kernels::TernaryBitNet::unpack_weights,
+                    py::arg("packed_weights"), py::arg("original_shape"))
+        .def_static("gemm", &kernels::TernaryBitNet::gemm,
+                    py::arg("X"), py::arg("W_packed"), py::arg("K"), py::arg("N"),
+                    py::arg("scale") = 1.0f, py::arg("bias") = nullptr)
+        .def_static("quantize_and_pack", &kernels::TernaryBitNet::quantize_and_pack, py::arg("float_weights"))
+        .def_static("get_stats", []() {
+            auto s = kernels::TernaryBitNet::get_stats();
+            py::dict d;
+            d["total_gemm_calls"] = s.total_gemm_calls;
+            d["total_flops_eliminated"] = s.total_flops_eliminated;
+            d["total_time_ms"] = s.total_time_ms;
+            d["avg_latency_us"] = s.avg_latency_us;
+            d["speedup_vs_fp16"] = s.speedup_vs_fp16;
+            return d;
+        })
+        .def_static("reset_stats", &kernels::TernaryBitNet::reset_stats);
+
+    m.def("bitnet_gemm", &kernels::TernaryBitNet::gemm,
+          py::arg("X"), py::arg("W_packed"), py::arg("K"), py::arg("N"),
+          py::arg("scale") = 1.0f, py::arg("bias") = nullptr);
+    m.def("pack_ternary", &kernels::TernaryBitNet::pack_weights, py::arg("unpacked_weights"));
+    m.def("unpack_ternary", &kernels::TernaryBitNet::unpack_weights, py::arg("packed_weights"), py::arg("original_shape"));
+    m.def("quantize_bitnet", &kernels::TernaryBitNet::quantize_and_pack, py::arg("float_weights"));
+
+    // ==============================================================================
+    // Phase 312: Zero-Copy Paged Key-Value Cache with Native Prefix Tree De-duplication
+    // ==============================================================================
+    py::class_<llm::RadixCacheConfig>(m, "RadixCacheConfig")
+        .def(py::init<>())
+        .def_readwrite("num_blocks", &llm::RadixCacheConfig::num_blocks)
+        .def_readwrite("block_size", &llm::RadixCacheConfig::block_size)
+        .def_readwrite("num_heads", &llm::RadixCacheConfig::num_heads)
+        .def_readwrite("head_dim", &llm::RadixCacheConfig::head_dim)
+        .def_readwrite("dtype", &llm::RadixCacheConfig::dtype);
+
+    py::class_<llm::PrefixMatchResult>(m, "PrefixMatchResult")
+        .def_readonly("matched_tokens", &llm::PrefixMatchResult::matched_tokens)
+        .def_readonly("physical_block_ids", &llm::PrefixMatchResult::physical_block_ids);
+
+    py::class_<llm::PagedRadixKVCache, std::shared_ptr<llm::PagedRadixKVCache>>(m, "PagedRadixKVCache")
+        .def(py::init<const llm::RadixCacheConfig&>(), py::arg("config") = llm::RadixCacheConfig{})
+        .def("register_prompt", &llm::PagedRadixKVCache::register_prompt, py::arg("prompt_tokens"))
+        .def("match_prefix", &llm::PagedRadixKVCache::match_prefix, py::arg("tokens"))
+        .def("append_token", &llm::PagedRadixKVCache::append_token,
+             py::arg("request_id"), py::arg("token"), py::arg("k_token"), py::arg("v_token"))
+        .def("append_kv_block", &llm::PagedRadixKVCache::append_kv_block,
+             py::arg("request_id"), py::arg("tokens"), py::arg("k_block"), py::arg("v_block"))
+        .def("free_request", &llm::PagedRadixKVCache::free_request, py::arg("request_id"))
+        .def("get_block_table", &llm::PagedRadixKVCache::get_block_table, py::arg("request_id"))
+        .def("get_seq_length", &llm::PagedRadixKVCache::get_seq_length, py::arg("request_id"))
+        .def_property_readonly("total_blocks", &llm::PagedRadixKVCache::total_blocks)
+        .def_property_readonly("free_blocks", &llm::PagedRadixKVCache::free_blocks)
+        .def_property_readonly("block_size", &llm::PagedRadixKVCache::block_size)
+        .def_property_readonly("num_heads", &llm::PagedRadixKVCache::num_heads)
+        .def_property_readonly("head_dim", &llm::PagedRadixKVCache::head_dim)
+        .def("get_stats", [](const llm::PagedRadixKVCache& c) {
+            auto s = c.get_stats();
+            py::dict d;
+            d["total_requests"] = s.total_requests;
+            d["prefix_hits"] = s.prefix_hits;
+            d["prefix_misses"] = s.prefix_misses;
+            d["total_tokens_saved"] = s.total_tokens_saved;
+            d["evictions"] = s.evictions;
+            d["allocated_blocks"] = s.allocated_blocks;
+            d["free_blocks"] = s.free_blocks;
+            d["memory_saved_ratio"] = s.memory_saved_ratio;
+            d["avg_match_latency_ns"] = s.avg_match_latency_ns;
+            return d;
+        })
+        .def("reset_stats", &llm::PagedRadixKVCache::reset_stats);
+
+    // Phase 313: Pure C++ Zero-Copy GGUF & Safetensors Fast Direct Loader
+    py::class_<io::TensorMeta>(m, "TensorMeta")
+        .def_readonly("name", &io::TensorMeta::name)
+        .def_readonly("shape", &io::TensorMeta::shape)
+        .def_readonly("dtype", &io::TensorMeta::dtype)
+        .def_readonly("byte_offset", &io::TensorMeta::byte_offset)
+        .def_readonly("size_in_bytes", &io::TensorMeta::size_in_bytes);
+
+    py::class_<io::FastModelLoader, std::shared_ptr<io::FastModelLoader>>(m, "FastModelLoader")
+        .def(py::init<>())
+        .def("open", &io::FastModelLoader::open, py::arg("filepath"))
+        .def("close", &io::FastModelLoader::close)
+        .def_property_readonly("is_open", &io::FastModelLoader::is_open)
+        .def_property_readonly("format", &io::FastModelLoader::format_string)
+        .def_property_readonly("filepath", &io::FastModelLoader::filepath)
+        .def_property_readonly("file_size", &io::FastModelLoader::file_size)
+        .def_property_readonly("tensor_count", &io::FastModelLoader::tensor_count)
+        .def_property_readonly("tensor_names", &io::FastModelLoader::tensor_names)
+        .def("has_tensor", &io::FastModelLoader::has_tensor, py::arg("name"))
+        .def("get_tensor_meta", &io::FastModelLoader::get_tensor_meta, py::arg("name"))
+        .def("get_tensor", &io::FastModelLoader::get_tensor, py::arg("name"), py::arg("device") = DeviceType::CPU)
+        .def("has_metadata", &io::FastModelLoader::has_metadata, py::arg("key"))
+        .def("get_metadata", [](const io::FastModelLoader& self, const std::string& key) -> py::object {
+            auto val = self.get_metadata(key);
+            return std::visit([](auto&& arg) -> py::object {
+                return py::cast(arg);
+            }, val);
+        }, py::arg("key"))
+        .def("metadata", [](const io::FastModelLoader& self) -> py::dict {
+            py::dict d;
+            for (const auto& [k, v] : self.metadata()) {
+                py::object obj = std::visit([](auto&& arg) -> py::object {
+                    return py::cast(arg);
+                }, v);
+                d[py::cast(k)] = obj;
+            }
+            return d;
+        })
+        .def_static("load", &io::FastModelLoader::load, py::arg("filepath"))
+        .def_static("load_gguf", &io::FastModelLoader::load_gguf, py::arg("filepath"))
+        .def_static("load_safetensors", &io::FastModelLoader::load_safetensors, py::arg("filepath"))
+        .def_static("save_dummy_gguf", &io::FastModelLoader::save_dummy_gguf,
+                    py::arg("filepath"), py::arg("version"), py::arg("tensors"), py::arg("metadata") = std::unordered_map<std::string, std::string>{})
+        .def_static("save_dummy_safetensors", &io::FastModelLoader::save_dummy_safetensors,
+                    py::arg("filepath"), py::arg("tensors"), py::arg("metadata") = std::unordered_map<std::string, std::string>{});
+
+    m.def("load_gguf", &io::FastModelLoader::load_gguf, py::arg("filepath"));
+    m.def("load_safetensors", &io::FastModelLoader::load_safetensors, py::arg("filepath"));
+
+    // Phase 314: Bare-Metal Multi-Threaded C++ BPE & WordPiece Tokenizer
+    py::enum_<text::TokenizerType>(m, "TokenizerType")
+        .value("BPE", text::TokenizerType::BPE)
+        .value("WordPiece", text::TokenizerType::WordPiece);
+
+    py::class_<text::TokenizerConfig>(m, "TokenizerConfig")
+        .def(py::init<>())
+        .def_readwrite("type", &text::TokenizerConfig::type)
+        .def_readwrite("unk_token_id", &text::TokenizerConfig::unk_token_id)
+        .def_readwrite("bos_token_id", &text::TokenizerConfig::bos_token_id)
+        .def_readwrite("eos_token_id", &text::TokenizerConfig::eos_token_id)
+        .def_readwrite("pad_token_id", &text::TokenizerConfig::pad_token_id)
+        .def_readwrite("byte_fallback", &text::TokenizerConfig::byte_fallback)
+        .def_readwrite("unk_token", &text::TokenizerConfig::unk_token)
+        .def_readwrite("bos_token", &text::TokenizerConfig::bos_token)
+        .def_readwrite("eos_token", &text::TokenizerConfig::eos_token)
+        .def_readwrite("pad_token", &text::TokenizerConfig::pad_token);
+
+    py::class_<text::FastTokenizer, std::shared_ptr<text::FastTokenizer>>(m, "FastTokenizer")
+        .def(py::init<const text::TokenizerConfig&>(), py::arg("config") = text::TokenizerConfig{})
+        .def("add_token", &text::FastTokenizer::add_token, py::arg("token"), py::arg("id"))
+        .def("add_merge", &text::FastTokenizer::add_merge, py::arg("first"), py::arg("second"), py::arg("rank"))
+        .def("add_special_token", &text::FastTokenizer::add_special_token, py::arg("token"), py::arg("id"))
+        .def("load_vocab", &text::FastTokenizer::load_vocab, py::arg("vocab_path"))
+        .def("load_merges", &text::FastTokenizer::load_merges, py::arg("merges_path"))
+        .def("load_json", &text::FastTokenizer::load_json, py::arg("json_path"))
+        .def_property_readonly("vocab_size", &text::FastTokenizer::vocab_size)
+        .def("has_token", &text::FastTokenizer::has_token, py::arg("token"))
+        .def("token_to_id", &text::FastTokenizer::token_to_id, py::arg("token"))
+        .def("id_to_token", &text::FastTokenizer::id_to_token, py::arg("id"))
+        .def("encode", &text::FastTokenizer::encode, py::arg("text"), py::arg("add_special_tokens") = false)
+        .def("decode", &text::FastTokenizer::decode, py::arg("token_ids"), py::arg("skip_special_tokens") = true)
+        .def("encode_to_tensor", &text::FastTokenizer::encode_to_tensor,
+             py::arg("text"), py::arg("add_special_tokens") = false, py::arg("device") = DeviceType::CPU)
+        .def("encode_batch", &text::FastTokenizer::encode_batch,
+             py::arg("texts"), py::arg("add_special_tokens") = false, py::arg("num_threads") = 0)
+        .def("decode_batch", &text::FastTokenizer::decode_batch,
+             py::arg("batch_tokens"), py::arg("skip_special_tokens") = true, py::arg("num_threads") = 0)
+        .def("encode_batch_to_tensor", &text::FastTokenizer::encode_batch_to_tensor,
+             py::arg("texts"), py::arg("pad_id") = -1, py::arg("max_seq_len") = -1,
+             py::arg("add_special_tokens") = false, py::arg("device") = DeviceType::CPU, py::arg("num_threads") = 0)
+        .def_property_readonly("last_throughput_tokens_per_sec", &text::FastTokenizer::get_last_throughput_tokens_per_sec);
+
+    // Phase 315: In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors
+    py::class_<media::VideoInfo>(m, "VideoInfo")
+        .def_readonly("num_frames", &media::VideoInfo::num_frames)
+        .def_readonly("width", &media::VideoInfo::width)
+        .def_readonly("height", &media::VideoInfo::height)
+        .def_readonly("channels", &media::VideoInfo::channels)
+        .def_readonly("fps", &media::VideoInfo::fps)
+        .def_readonly("duration_sec", &media::VideoInfo::duration_sec)
+        .def_readonly("codec", &media::VideoInfo::codec);
+
+    py::class_<media::AudioInfo>(m, "AudioInfo")
+        .def_readonly("num_samples", &media::AudioInfo::num_samples)
+        .def_readonly("sample_rate", &media::AudioInfo::sample_rate)
+        .def_readonly("channels", &media::AudioInfo::channels)
+        .def_readonly("duration_sec", &media::AudioInfo::duration_sec)
+        .def_readonly("bits_per_sample", &media::AudioInfo::bits_per_sample)
+        .def_readonly("format", &media::AudioInfo::format);
+
+    py::class_<media::HardwareMediaDecoder>(m, "HardwareMediaDecoder")
+        .def_static("decode_video", &media::HardwareMediaDecoder::decode_video,
+                    py::arg("filepath"), py::arg("max_frames") = -1, py::arg("target_width") = -1,
+                    py::arg("target_height") = -1, py::arg("dtype") = DataType::Float32, py::arg("device") = DeviceType::CPU)
+        .def_static("get_video_info", &media::HardwareMediaDecoder::get_video_info, py::arg("filepath"))
+        .def_static("decode_audio", &media::HardwareMediaDecoder::decode_audio,
+                    py::arg("filepath"), py::arg("target_sample_rate") = -1, py::arg("target_channels") = -1,
+                    py::arg("dtype") = DataType::Float32, py::arg("device") = DeviceType::CPU)
+        .def_static("get_audio_info", &media::HardwareMediaDecoder::get_audio_info, py::arg("filepath"))
+        .def_static("is_hardware_video_acceleration_available", &media::HardwareMediaDecoder::is_hardware_video_acceleration_available)
+        .def_static("is_hardware_audio_acceleration_available", &media::HardwareMediaDecoder::is_hardware_audio_acceleration_available)
+        .def_static("get_hardware_backend_name", &media::HardwareMediaDecoder::get_hardware_backend_name)
+        .def_static("save_synthetic_wav", &media::HardwareMediaDecoder::save_synthetic_wav,
+                    py::arg("filepath"), py::arg("sample_rate") = 44100, py::arg("duration_sec") = 1.0, py::arg("frequency_hz") = 440.0f)
+        .def_static("save_synthetic_video", &media::HardwareMediaDecoder::save_synthetic_video,
+                    py::arg("filepath"), py::arg("width") = 128, py::arg("height") = 128, py::arg("num_frames") = 30, py::arg("fps") = 30.0);
+
+    // Phase 316: Sub-2MB Self-Contained Deployment Packager (openkl-pack)
+    py::enum_<pack::ActivationType>(m, "PackActivationType")
+        .value("None", pack::ActivationType::None)
+        .value("ReLU", pack::ActivationType::ReLU)
+        .value("GELU", pack::ActivationType::GELU)
+        .value("Sigmoid", pack::ActivationType::Sigmoid)
+        .value("Tanh", pack::ActivationType::Tanh);
+
+    py::class_<pack::LayerSpec>(m, "PackLayerSpec")
+        .def(py::init<>())
+        .def_readwrite("name", &pack::LayerSpec::name)
+        .def_readwrite("in_features", &pack::LayerSpec::in_features)
+        .def_readwrite("out_features", &pack::LayerSpec::out_features)
+        .def_readwrite("activation", &pack::LayerSpec::activation)
+        .def_readwrite("has_bias", &pack::LayerSpec::has_bias)
+        .def_readwrite("weights", &pack::LayerSpec::weights)
+        .def_readwrite("bias", &pack::LayerSpec::bias);
+
+    py::class_<pack::ModelSpec>(m, "PackModelSpec")
+        .def(py::init<>())
+        .def_readwrite("model_name", &pack::ModelSpec::model_name)
+        .def_readwrite("input_dim", &pack::ModelSpec::input_dim)
+        .def_readwrite("output_dim", &pack::ModelSpec::output_dim)
+        .def_readwrite("layers", &pack::ModelSpec::layers)
+        .def("add_layer", &pack::ModelSpec::add_layer, py::arg("layer"));
+
+    py::class_<pack::Packager>(m, "Packager")
+        .def_static("generate_minimal_runtime_cpp", &pack::Packager::generate_minimal_runtime_cpp, py::arg("spec"))
+        .def_static("compile_standalone", &pack::Packager::compile_standalone, py::arg("cpp_source"), py::arg("output_binary_path"))
+        .def_static("export_standalone", &pack::Packager::export_standalone, py::arg("spec"), py::arg("output_binary_path"))
+        .def_static("get_binary_size_bytes", &pack::Packager::get_binary_size_bytes, py::arg("binary_path"));
+
+    // Phase 317: In-Engine Microsecond Asynchronous HTTP / WebSocket Serving Engine
+    py::class_<serve::ServerConfig>(m, "ServerConfig")
+        .def(py::init<>())
+        .def_readwrite("host", &serve::ServerConfig::host)
+        .def_readwrite("port", &serve::ServerConfig::port)
+        .def_readwrite("max_connections", &serve::ServerConfig::max_connections)
+        .def_readwrite("worker_threads", &serve::ServerConfig::worker_threads)
+        .def_readwrite("batch_timeout_us", &serve::ServerConfig::batch_timeout_us)
+        .def_readwrite("max_batch_size", &serve::ServerConfig::max_batch_size);
+
+    py::class_<serve::ServerStats>(m, "ServerStats")
+        .def_readonly("total_requests_served", &serve::ServerStats::total_requests_served)
+        .def_readonly("total_batches_processed", &serve::ServerStats::total_batches_processed)
+        .def_readonly("total_bytes_received", &serve::ServerStats::total_bytes_received)
+        .def_readonly("total_bytes_sent", &serve::ServerStats::total_bytes_sent)
+        .def_readonly("avg_latency_us", &serve::ServerStats::avg_latency_us)
+        .def_readonly("requests_per_sec", &serve::ServerStats::requests_per_sec)
+        .def_readonly("active_connections", &serve::ServerStats::active_connections);
+
+    py::class_<serve::HttpRequest>(m, "HttpRequest")
+        .def(py::init<>())
+        .def_readwrite("method", &serve::HttpRequest::method)
+        .def_readwrite("path", &serve::HttpRequest::path)
+        .def_readwrite("content_type", &serve::HttpRequest::content_type)
+        .def_readwrite("body", &serve::HttpRequest::body)
+        .def_readwrite("tensor_payload", &serve::HttpRequest::tensor_payload);
+
+    py::class_<serve::HttpResponse>(m, "HttpResponse")
+        .def(py::init<>())
+        .def_readonly("status_code", &serve::HttpResponse::status_code)
+        .def_readonly("content_type", &serve::HttpResponse::content_type)
+        .def_readonly("body", &serve::HttpResponse::body)
+        .def_readonly("tensor_payload", &serve::HttpResponse::tensor_payload);
+
+    py::class_<serve::MicroServer, std::shared_ptr<serve::MicroServer>>(m, "MicroServer")
+        .def(py::init<const serve::ServerConfig&>(), py::arg("config") = serve::ServerConfig{})
+        .def("start", &serve::MicroServer::start)
+        .def("stop", &serve::MicroServer::stop)
+        .def_property_readonly("is_running", &serve::MicroServer::is_running)
+        .def_property_readonly("port", &serve::MicroServer::port)
+        .def_property_readonly("host", &serve::MicroServer::host)
+        .def("set_handler", [](serve::MicroServer& server, py::object py_fn) {
+            server.set_handler([py_fn](const std::vector<float>& in) {
+                py::gil_scoped_acquire gil;
+                try {
+                    py::list pyl;
+                    for (float f : in) pyl.append(f);
+                    py::object res = py_fn(pyl);
+                    std::vector<float> out;
+                    for (auto item : res) {
+                        out.push_back(item.cast<float>());
+                    }
+                    return out;
+                } catch (...) {
+                    return in;
+                }
+            });
+        }, py::arg("handler"))
+        .def("process_request", &serve::MicroServer::process_request, py::arg("req"))
+        .def("get_stats", [](const serve::MicroServer& s) {
+            auto st = s.get_stats();
+            py::dict d;
+            d["total_requests_served"] = st.total_requests_served;
+            d["total_batches_processed"] = st.total_batches_processed;
+            d["total_bytes_received"] = st.total_bytes_received;
+            d["total_bytes_sent"] = st.total_bytes_sent;
+            d["avg_latency_us"] = st.avg_latency_us;
+            d["requests_per_sec"] = st.requests_per_sec;
+            d["active_connections"] = st.active_connections;
+            return d;
+        })
+        .def("reset_stats", &serve::MicroServer::reset_stats);
+
+    // Phase 318: Deterministic Time-Travel & Nanosecond Copy-on-Write Checkpointing
+    py::class_<snapshot::CheckpointSnapshot, std::shared_ptr<snapshot::CheckpointSnapshot>>(m, "CheckpointSnapshot")
+        .def_property_readonly("id", &snapshot::CheckpointSnapshot::id)
+        .def_property_readonly("tag", &snapshot::CheckpointSnapshot::tag)
+        .def_property_readonly("timestamp_ns", &snapshot::CheckpointSnapshot::timestamp_ns)
+        .def_property_readonly("num_tensors", &snapshot::CheckpointSnapshot::num_tensors)
+        .def_property_readonly("total_bytes_tracked", &snapshot::CheckpointSnapshot::total_bytes_tracked)
+        .def("restore", &snapshot::CheckpointSnapshot::restore)
+        .def("release", &snapshot::CheckpointSnapshot::release);
+
+    py::class_<snapshot::CoWCheckpointManager, std::shared_ptr<snapshot::CoWCheckpointManager>>(m, "CoWCheckpointManager")
+        .def(py::init<>())
+        .def("register_numpy", [](snapshot::CoWCheckpointManager& mgr, const std::string& name, py::array arr) {
+            py::buffer_info info = arr.request();
+            size_t size_bytes = static_cast<size_t>(info.size * info.itemsize);
+            std::vector<size_t> shape;
+            for (auto s : info.shape) shape.push_back(static_cast<size_t>(s));
+            mgr.register_tensor(name, info.ptr, size_bytes, shape, DataType::Float32);
+        }, py::arg("name"), py::arg("array"))
+        .def("create_checkpoint", &snapshot::CoWCheckpointManager::create_checkpoint, py::arg("tag") = "")
+        .def("restore", &snapshot::CoWCheckpointManager::restore, py::arg("snapshot"))
+        .def("num_registered_tensors", &snapshot::CoWCheckpointManager::num_registered_tensors)
+        .def("total_managed_bytes", &snapshot::CoWCheckpointManager::total_managed_bytes)
+        .def("snapshot_history_count", &snapshot::CoWCheckpointManager::snapshot_history_count)
+        .def("get_snapshot_by_id", &snapshot::CoWCheckpointManager::get_snapshot_by_id, py::arg("id"))
+        .def("clear_registered_tensors", &snapshot::CoWCheckpointManager::clear_registered_tensors);
+
+    // Phase 319: Symbolic Dynamic Shapes & Lossless Polyhedral Kernel Fusion
+    py::enum_<polyhedral::FusedOpType>(m, "FusedOpType")
+        .value("Add", polyhedral::FusedOpType::Add)
+        .value("Sub", polyhedral::FusedOpType::Sub)
+        .value("Mul", polyhedral::FusedOpType::Mul)
+        .value("Div", polyhedral::FusedOpType::Div)
+        .value("ReLU", polyhedral::FusedOpType::ReLU)
+        .value("GELU", polyhedral::FusedOpType::GELU)
+        .value("SiLU", polyhedral::FusedOpType::SiLU)
+        .value("Linear", polyhedral::FusedOpType::Linear)
+        .value("BiasAdd", polyhedral::FusedOpType::BiasAdd)
+        .value("LayerNorm", polyhedral::FusedOpType::LayerNorm)
+        .export_values();
+
+    py::class_<polyhedral::SymbolicGraph, std::shared_ptr<polyhedral::SymbolicGraph>>(m, "SymbolicGraph")
+        .def(py::init<>())
+        .def("add_placeholder", [](polyhedral::SymbolicGraph& g, const std::string& name, py::sequence dims) {
+            std::vector<polyhedral::SymDim> sym_dims;
+            for (auto item : dims) {
+                if (py::isinstance<py::str>(item)) {
+                    sym_dims.emplace_back(item.cast<std::string>());
+                } else {
+                    sym_dims.emplace_back(item.cast<int64_t>());
+                }
+            }
+            return g.add_placeholder(name, sym_dims);
+        }, py::arg("name"), py::arg("dims"))
+        .def("add_op", [](polyhedral::SymbolicGraph& g,
+                          polyhedral::FusedOpType type,
+                          const std::vector<std::string>& inputs,
+                          py::sequence out_dims,
+                          const std::vector<float>& weights,
+                          const std::vector<float>& bias) {
+            std::vector<polyhedral::SymDim> sym_dims;
+            for (auto item : out_dims) {
+                if (py::isinstance<py::str>(item)) {
+                    sym_dims.emplace_back(item.cast<std::string>());
+                } else {
+                    sym_dims.emplace_back(item.cast<int64_t>());
+                }
+            }
+            return g.add_op(type, inputs, sym_dims, weights, bias);
+        }, py::arg("type"), py::arg("inputs"), py::arg("out_dims"),
+           py::arg("weights") = std::vector<float>{}, py::arg("bias") = std::vector<float>{});
+
+    py::class_<polyhedral::ParameterizedFusedKernel, std::shared_ptr<polyhedral::ParameterizedFusedKernel>>(m, "ParameterizedFusedKernel")
+        .def("execute", [](polyhedral::ParameterizedFusedKernel& kernel,
+                           py::dict inputs_dict,
+                           py::dict bindings_dict) {
+            std::unordered_map<std::string, const float*> in_ptrs;
+            std::vector<py::array_t<float, py::array::c_style>> retained_arrays;
+            for (auto item : inputs_dict) {
+                std::string k = item.first.cast<std::string>();
+                py::array_t<float, py::array::c_style> arr = item.second.cast<py::array_t<float, py::array::c_style>>();
+                retained_arrays.push_back(arr);
+                in_ptrs[k] = arr.data();
+            }
+            std::unordered_map<std::string, int64_t> bindings;
+            for (auto item : bindings_dict) {
+                bindings[item.first.cast<std::string>()] = item.second.cast<int64_t>();
+            }
+            return kernel.execute(in_ptrs, bindings);
+        }, py::arg("inputs"), py::arg("bindings"))
+        .def_property_readonly("compilation_count", &polyhedral::ParameterizedFusedKernel::compilation_count)
+        .def_property_readonly("execution_count", &polyhedral::ParameterizedFusedKernel::execution_count);
+
+    py::class_<polyhedral::SymbolicFusionEngine, std::shared_ptr<polyhedral::SymbolicFusionEngine>>(m, "SymbolicFusionEngine")
+        .def(py::init<>())
+        .def("compile", &polyhedral::SymbolicFusionEngine::compile, py::arg("graph"))
+        .def_property_readonly("total_compilations", &polyhedral::SymbolicFusionEngine::total_compilations)
+        .def_property_readonly("total_recompilations", &polyhedral::SymbolicFusionEngine::total_recompilations);
+
+    // =========================================================================
+    // Track W: Mathematical Determinism, Hardware Traps & Native Telemetry
+    // =========================================================================
+
+    // Phase 321: Cross-Platform Bit-Exact Mathematical Reproducibility Engine
+    py::class_<reproducibility::BitExactEngine>(m, "BitExactEngine")
+        .def_static("instance", &reproducibility::BitExactEngine::instance, py::return_value_policy::reference)
+        .def("set_enabled", &reproducibility::BitExactEngine::set_enabled, py::arg("enabled"))
+        .def("is_enabled", &reproducibility::BitExactEngine::is_enabled)
+        .def_static("deterministic_sum", [](py::array_t<float, py::array::c_style> arr) {
+            return reproducibility::BitExactEngine::deterministic_sum(arr.data(), arr.size());
+        }, py::arg("arr"))
+        .def_static("deterministic_dot", [](py::array_t<float, py::array::c_style> a,
+                                           py::array_t<float, py::array::c_style> b) {
+            if (a.size() != b.size()) throw std::invalid_argument("Size mismatch for deterministic_dot");
+            return reproducibility::BitExactEngine::deterministic_dot(a.data(), b.data(), a.size());
+        }, py::arg("a"), py::arg("b"))
+        .def_static("deterministic_gemm", [](py::array_t<float, py::array::c_style> a,
+                                            py::array_t<float, py::array::c_style> b) {
+            if (a.ndim() != 2 || b.ndim() != 2) throw std::invalid_argument("Matrices must be 2D");
+            size_t M = a.shape(0), K = a.shape(1);
+            size_t K2 = b.shape(0), N = b.shape(1);
+            if (K != K2) throw std::invalid_argument("Inner matrix dimension mismatch");
+            py::array_t<float, py::array::c_style> c({static_cast<ssize_t>(M), static_cast<ssize_t>(N)});
+            reproducibility::BitExactEngine::deterministic_gemm(a.data(), b.data(), c.mutable_data(), M, K, N);
+            return c;
+        }, py::arg("a"), py::arg("b"))
+        .def_static("sha256_digest", [](py::buffer b) {
+            py::buffer_info info = b.request();
+            size_t bytes = info.itemsize;
+            for (auto d : info.shape) bytes *= d;
+            return reproducibility::BitExactEngine::sha256_digest(info.ptr, bytes);
+        }, py::arg("buffer"))
+        .def_static("fill_uniform_random", [](size_t count, uint64_t seed, uint64_t offset) {
+            py::array_t<float, py::array::c_style> arr(count);
+            reproducibility::BitExactEngine::fill_uniform_random(arr.mutable_data(), count, seed, offset);
+            return arr;
+        }, py::arg("count"), py::arg("seed"), py::arg("offset") = 0);
+
+    // Phase 322: Hardware Floating-Point NaN / Inf Trap Watchpoints
+    py::enum_<debug::TrapFlags>(m, "TrapFlags")
+        .value("TRAP_NONE", debug::TrapFlags::TRAP_NONE)
+        .value("TRAP_NAN", debug::TrapFlags::TRAP_NAN)
+        .value("TRAP_INF", debug::TrapFlags::TRAP_INF)
+        .value("TRAP_OVERFLOW", debug::TrapFlags::TRAP_OVERFLOW)
+        .value("TRAP_UNDERFLOW", debug::TrapFlags::TRAP_UNDERFLOW)
+        .value("TRAP_ALL", debug::TrapFlags::TRAP_ALL)
+        .export_values();
+
+    py::class_<debug::HardwareTrapWatchpoint>(m, "HardwareTrapWatchpoint")
+        .def_static("instance", &debug::HardwareTrapWatchpoint::instance, py::return_value_policy::reference)
+        .def("enable", &debug::HardwareTrapWatchpoint::enable, py::arg("flags") = static_cast<uint32_t>(debug::TRAP_ALL), py::arg("abort_on_violation") = true)
+        .def("disable", &debug::HardwareTrapWatchpoint::disable)
+        .def("is_enabled", &debug::HardwareTrapWatchpoint::is_enabled)
+        .def("get_flags", &debug::HardwareTrapWatchpoint::get_flags)
+        .def("inspect_buffer", [](debug::HardwareTrapWatchpoint& hw, py::array_t<float, py::array::c_style> arr, const std::string& op_name) {
+            auto report = hw.inspect_buffer(arr.data(), arr.size(), op_name.c_str());
+            py::dict d;
+            d["has_violation"] = report.has_violation;
+            d["violation_type"] = report.violation_type;
+            d["op_name"] = report.op_name;
+            d["offending_index"] = report.offending_index;
+            d["raw_bits"] = report.raw_bits;
+            d["value"] = report.value;
+            d["message"] = report.message;
+            d["surrounding_context"] = report.surrounding_context;
+            return d;
+        }, py::arg("arr"), py::arg("op_name") = "tensor_op")
+        .def("get_last_report", [](debug::HardwareTrapWatchpoint& hw) {
+            auto report = hw.get_last_report();
+            py::dict d;
+            d["has_violation"] = report.has_violation;
+            d["violation_type"] = report.violation_type;
+            d["op_name"] = report.op_name;
+            d["offending_index"] = report.offending_index;
+            d["raw_bits"] = report.raw_bits;
+            d["value"] = report.value;
+            d["message"] = report.message;
+            d["surrounding_context"] = report.surrounding_context;
+            return d;
+        });
+
+    // Phase 323: Native Terminal ANSI & WebGPU Interactive Tensor Visualizer
+    py::class_<viz::TensorVisualizer>(m, "TensorVisualizer")
+        .def_static("compute_stats", [](py::array_t<float, py::array::c_style> arr) {
+            auto st = viz::TensorVisualizer::compute_stats(arr.data(), arr.size());
+            py::dict d;
+            d["min_val"] = st.min_val;
+            d["max_val"] = st.max_val;
+            d["mean_val"] = st.mean_val;
+            d["std_val"] = st.std_val;
+            d["zero_count"] = st.zero_count;
+            d["nan_count"] = st.nan_count;
+            d["inf_count"] = st.inf_count;
+            d["total_count"] = st.total_count;
+            return d;
+        }, py::arg("arr"))
+        .def_static("render_sparkline", [](py::array_t<float, py::array::c_style> arr, size_t width) {
+            return viz::TensorVisualizer::render_sparkline(arr.data(), arr.size(), width);
+        }, py::arg("arr"), py::arg("width") = 40)
+        .def_static("render_heatmap_2d", [](py::array_t<float, py::array::c_style> arr, size_t max_rows, size_t max_cols, bool use_color) {
+            if (arr.ndim() != 2) throw std::invalid_argument("Array must be 2D for render_heatmap_2d");
+            viz::VizConfig cfg;
+            cfg.max_rows = max_rows;
+            cfg.max_cols = max_cols;
+            cfg.use_color = use_color;
+            return viz::TensorVisualizer::render_heatmap_2d(arr.data(), arr.shape(0), arr.shape(1), cfg);
+        }, py::arg("arr"), py::arg("max_rows") = 24, py::arg("max_cols") = 80, py::arg("use_color") = true)
+        .def_static("render_histogram", [](py::array_t<float, py::array::c_style> arr, size_t bins, size_t bar_width) {
+            return viz::TensorVisualizer::render_histogram(arr.data(), arr.size(), bins, bar_width);
+        }, py::arg("arr"), py::arg("bins") = 15, py::arg("bar_width") = 30)
+        .def_static("render_sparsity", [](py::array_t<float, py::array::c_style> arr, size_t max_rows, size_t max_cols) {
+            if (arr.ndim() != 2) throw std::invalid_argument("Array must be 2D for render_sparsity");
+            return viz::TensorVisualizer::render_sparsity(arr.data(), arr.shape(0), arr.shape(1), max_rows, max_cols);
+        }, py::arg("arr"), py::arg("max_rows") = 20, py::arg("max_cols") = 40)
+        .def_static("generate_webgpu_html", [](py::array_t<float, py::array::c_style> arr, const std::string& title) {
+            size_t rows = arr.ndim() >= 2 ? arr.shape(0) : 1;
+            size_t cols = arr.ndim() >= 2 ? arr.shape(1) : arr.size();
+            return viz::TensorVisualizer::generate_webgpu_html(arr.data(), rows, cols, title);
+        }, py::arg("arr"), py::arg("title") = "OpenKL WebGPU Tensor Visualizer");
 }
 
 

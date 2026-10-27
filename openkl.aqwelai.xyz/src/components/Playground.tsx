@@ -61,6 +61,32 @@ const DATASETS: DatasetMeta[] = [
     ],
     defaultQuery: `SELECT cluster_id,\n       count(*) AS seq_count,\n       avg(plddt_score) AS mean_plddt,\n       avg(gc_content) AS mean_gc_content\nFROM protein_embeddings\nWHERE plddt_score >= 70.0\nGROUP BY cluster_id\nORDER BY mean_plddt DESC;`,
   },
+  {
+    id: 'bitnet',
+    name: 'BitNet 1.58b & Radix KV (100,000 tokens)',
+    rows: 100000,
+    columns: ['layer_idx', 'tokens_processed', 'kv_blocks_reused', 'gemm_speedup', 'ram_footprint_mb'],
+    sampleData: [
+      { layer_idx: 0, tokens_processed: 32768, kv_blocks_reused: 2048, gemm_speedup: 6.52, ram_footprint_mb: 1.85 },
+      { layer_idx: 1, tokens_processed: 32768, kv_blocks_reused: 2048, gemm_speedup: 6.48, ram_footprint_mb: 1.85 },
+      { layer_idx: 2, tokens_processed: 16384, kv_blocks_reused: 1024, gemm_speedup: 6.61, ram_footprint_mb: 1.85 },
+      { layer_idx: 3, tokens_processed: 18180, kv_blocks_reused: 1024, gemm_speedup: 6.55, ram_footprint_mb: 1.85 },
+    ],
+    defaultQuery: `SELECT layer_idx,\n       sum(tokens_processed) AS total_tokens,\n       avg(gemm_speedup) AS mean_speedup,\n       max(kv_blocks_reused) AS prefix_hits\nFROM bitnet_llm_cache\nWHERE gemm_speedup >= 6.0\nGROUP BY layer_idx\nORDER BY layer_idx ASC;`,
+  },
+  {
+    id: 'edge_ane',
+    name: 'Apple Neural Engine & CoreML (50,000 frames)',
+    rows: 50000,
+    columns: ['device_target', 'cold_start_us', 'eval_latency_ns', 'throughput_inf_s', 'ram_arena_kb'],
+    sampleData: [
+      { device_target: 'Apple ANE (MIL)', cold_start_us: 0.46, eval_latency_ns: 340.9, throughput_inf_s: 2933275, ram_arena_kb: 256.0 },
+      { device_target: 'Arm Ethos INT8', cold_start_us: 1.20, eval_latency_ns: 412.5, throughput_inf_s: 2424242, ram_arena_kb: 128.0 },
+      { device_target: 'CoreML Zero-Copy', cold_start_us: 180.0, eval_latency_ns: 520.0, throughput_inf_s: 1923076, ram_arena_kb: 512.0 },
+      { device_target: 'Static C Arena', cold_start_us: 0.50, eval_latency_ns: 335.0, throughput_inf_s: 2985074, ram_arena_kb: 64.0 },
+    ],
+    defaultQuery: `SELECT device_target,\n       avg(eval_latency_ns) AS avg_ns,\n       max(throughput_inf_s) AS peak_throughput\nFROM edge_npu_benchmarks\nGROUP BY device_target\nORDER BY avg_ns ASC;`,
+  },
 ];
 
 export function Playground({ onBack }: { onBack: () => void }) {
