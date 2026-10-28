@@ -1,3 +1,16 @@
+#ifdef OPENKL_ENABLE_METAL
+#include "../metal/metal_engine.h"
+#endif
+#include "openkl/device/dispatcher.hpp"
+#include "openkl/device/coexec.hpp"
+#include "openkl/device/context.hpp"
+#include "openkl/device/profiler.hpp"
+#ifdef OPENKL_ENABLE_CUDA
+#include "../cuda/cuda_engine.h"
+#endif
+#ifdef OPENKL_ENABLE_HIP
+#include "../hip/hip_engine.h"
+#endif
 #include "openkl/linalg.hpp"
 #include "openkl/device/coexec.hpp"
 #include "openkl/device/context.hpp"
@@ -1633,6 +1646,66 @@ std::shared_ptr<NDArray> matmul_act(
 
 // NDArray methods
 std::shared_ptr<NDArray> NDArray::matmul(const NDArray& other) const {
+    DataType result_type = dtype() == DataType::Float32 && other.dtype() == DataType::Float32 ? DataType::Float32 : DataType::Float64;
+    std::optional<ScopedOperationProfile> profile;
+    if (DeviceProfiler::instance().is_active()) {
+        profile.emplace("matmul", result_type, DeviceType::CPU, shape());
+        profile->event.requested_device = DeviceContextManager::get_thread_device();
+    }
+    if (ndim() == 2 && other.ndim() == 2 && dtype() == DataType::Float32 && other.dtype() == DataType::Float32 &&
+        is_c_contiguous() && other.is_c_contiguous() &&
+        DeviceContextManager::get_thread_device() != DeviceType::HeterogeneousSplit) {
+        if (shape()[1] != other.shape()[0]) throw std::invalid_argument("matmul: incompatible inner dimensions");
+        auto checked = [](size_t a, size_t b) {
+            if (b && a > SIZE_MAX / b) throw std::overflow_error("matmul size overflow");
+            return a * b;
+        };
+        size_t M = shape()[0], K = shape()[1], N = other.shape()[1];
+        DeviceType dev = DeviceCoExecutionManager::promote_device(device(), other.device());
+        if (DeviceContextManager::get_thread_device() == DeviceType::Auto) {
+            DispatchRequest request;
+            request.gpu = DeviceDispatcher::instance().primary_gpu_device();
+            request.operands = {{device(), nbytes(), device() == DeviceType::Metal},
+                                {other.device(), other.nbytes(), other.device() == DeviceType::Metal}};
+            request.flops = checked(2, checked(M, checked(K, N)));
+            request.output_bytes = checked(checked(M, N), sizeof(float));
+            auto decision = DeviceDispatcher::choose(request, DeviceDispatcher::instance().cost_model(request.gpu));
+            dev = decision.device;
+            if (profile) {
+                profile->event.dispatch_reason = decision.reason;
+                profile->event.estimated_transfer_bytes = decision.transfer_bytes;
+            }
+        }
+        auto operands = DeviceCoExecutionManager::instance().prepare_operands(*this, other, dev);
+        auto left = operands.first, right = operands.second;
+        if (dev == DeviceType::CPU) return linalg::matmul(*left, *right);
+        auto out = NDArray::create({static_cast<int64_t>(M), static_cast<int64_t>(N)}, DataType::Float32, dev, false);
+#ifdef OPENKL_ENABLE_METAL
+        if (dev == DeviceType::Metal && metal::is_available()) {
+            if (profile) profile->event.device = DeviceType::Metal;
+            metal::matmul_float(left->raw_data(), right->raw_data(), out->raw_data(), M, K, N,
+                left->offset_bytes() ? nullptr : left->buffer()->native_handle(),
+                right->offset_bytes() ? nullptr : right->buffer()->native_handle(), out->buffer()->native_handle());
+            return out;
+        }
+#endif
+#ifdef OPENKL_ENABLE_CUDA
+        if (dev == DeviceType::CUDA && cuda::is_available()) {
+            if (profile) profile->event.device = DeviceType::CUDA;
+            cuda::matmul_float(left->raw_data(), right->raw_data(), out->raw_data(), M, K, N);
+            return out;
+        }
+#endif
+#ifdef OPENKL_ENABLE_HIP
+        if (dev == DeviceType::HIP && hip::is_available()) {
+            if (profile) profile->event.device = DeviceType::HIP;
+            hip::matmul_float(left->raw_data(), right->raw_data(), out->raw_data(), M, K, N);
+            return out;
+        }
+#endif
+    }
+    if (profile && (device() != DeviceType::CPU || other.device() != DeviceType::CPU))
+        profile->event.fallback_reason = "CPU fallback for matrix dtype, rank, or layout";
     return linalg::matmul(*this, other);
 }
 

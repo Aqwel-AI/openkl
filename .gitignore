@@ -41,3 +41,6 @@ paper/openkl_paper.pdf.png
 .idea/
 openkl.aqwelai.xyz/node_modules/
 openkl.aqwelai.xyz/dist/
+
+# Local Markdown documentation, roadmaps, and session handoffs
+/markdown/

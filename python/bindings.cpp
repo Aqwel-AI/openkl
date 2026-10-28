@@ -36,6 +36,17 @@
 #include "openkl/device/context.hpp"
 #include "openkl/device/profiler.hpp"
 #include "openkl/device/stream.hpp"
+#include "openkl/device/cpu.hpp"
+#include "openkl/device/memory_pool.hpp"
+#ifdef OPENKL_ENABLE_METAL
+#include "../src/metal/metal_engine.h"
+#endif
+#ifdef OPENKL_ENABLE_CUDA
+#include "../src/cuda/cuda_engine.h"
+#endif
+#ifdef OPENKL_ENABLE_HIP
+#include "../src/hip/hip_engine.h"
+#endif
 #include "openkl/bridge/tabular_tensor_bridge.hpp"
 #include "openkl/sql/tensor_virtual_table.hpp"
 #include "openkl/sql/tensor_sql_scanner.hpp"
@@ -332,6 +343,7 @@ PYBIND11_MODULE(_openkl, m) {
         .value("CPU", DeviceType::CPU)
         .value("Metal", DeviceType::Metal)
         .value("CUDA", DeviceType::CUDA)
+        .value("HIP", DeviceType::HIP)
         .value("Auto", DeviceType::Auto)
         .value("HeterogeneousSplit", DeviceType::HeterogeneousSplit)
         .export_values();
@@ -602,6 +614,7 @@ PYBIND11_MODULE(_openkl, m) {
     // Engine device checks
     m.def("is_metal_available", &Engine::is_metal_available);
     m.def("is_cuda_available", &Engine::is_cuda_available);
+    m.def("is_hip_available", &Engine::is_hip_available);
     m.def("get_device_info", &Engine::get_device_info);
 
     // Reductions & Statistics
@@ -2240,11 +2253,14 @@ PYBIND11_MODULE(_openkl, m) {
         for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         if (s == "metal") return DeviceType::Metal;
         if (s == "cuda")  return DeviceType::CUDA;
+        if (s == "hip" || s == "rocm") return DeviceType::HIP;
         if (s == "gpu") {
 #if defined(__APPLE__)
             return DeviceType::Metal;
 #elif defined(OPENKL_ENABLE_CUDA)
             return DeviceType::CUDA;
+#elif defined(OPENKL_ENABLE_HIP)
+            return DeviceType::HIP;
 #else
             return DeviceType::CPU;
 #endif
@@ -2741,6 +2757,109 @@ PYBIND11_MODULE(_openkl, m) {
         return DeviceContextManager::device_to_string(DeviceContextManager::get_global_default_device());
     });
 
+    m.def("set_reduction_threads", &cpu::set_reduction_threads, py::arg("threads"));
+    m.def("get_reduction_threads", &cpu::get_reduction_threads);
+    m.def("set_reduction_threshold", &cpu::set_reduction_threshold, py::arg("elements"));
+    m.def("get_reduction_threshold", &cpu::get_reduction_threshold);
+    m.def("set_dispatch_cost_model", [parse_ndarray_device](const std::string& device, const py::dict& values) {
+        DispatchCostModel model;
+        const std::vector<std::string> allowed = {"cpu_gflops", "gpu_gflops", "cpu_bandwidth_gbps", "gpu_bandwidth_gbps", "transfer_bandwidth_gbps", "launch_ns"};
+        for (auto item : values) {
+            std::string key = py::cast<std::string>(item.first);
+            if (std::find(allowed.begin(), allowed.end(), key) == allowed.end()) throw std::invalid_argument("Unknown dispatch rate: " + key);
+        }
+        auto read = [&](const char* key, double& value) { if (values.contains(key)) value = py::cast<double>(values[key]); };
+        read("cpu_gflops", model.cpu_gflops); read("gpu_gflops", model.gpu_gflops);
+        read("cpu_bandwidth_gbps", model.cpu_bandwidth_gbps); read("gpu_bandwidth_gbps", model.gpu_bandwidth_gbps);
+        read("transfer_bandwidth_gbps", model.transfer_bandwidth_gbps); read("launch_ns", model.launch_ns);
+        DeviceDispatcher::instance().set_cost_model(parse_ndarray_device(device), model);
+    }, py::arg("device"), py::arg("rates"));
+    m.def("get_dispatch_cost_model", [parse_ndarray_device](const std::string& device) {
+        auto model = DeviceDispatcher::instance().cost_model(parse_ndarray_device(device));
+        py::dict values;
+        values["cpu_gflops"] = model.cpu_gflops; values["gpu_gflops"] = model.gpu_gflops;
+        values["cpu_bandwidth_gbps"] = model.cpu_bandwidth_gbps; values["gpu_bandwidth_gbps"] = model.gpu_bandwidth_gbps;
+        values["transfer_bandwidth_gbps"] = model.transfer_bandwidth_gbps; values["launch_ns"] = model.launch_ns;
+        return values;
+    }, py::arg("device"));
+    m.def("reset_dispatch_cost_models", [] { DeviceDispatcher::instance().reset_cost_models(); });
+
+    m.def("profiler_set_capacity", [](size_t capacity) { DeviceProfiler::instance().set_capacity(capacity); });
+    m.def("profiler_dropped_events", [] { return DeviceProfiler::instance().dropped_events(); });
+    auto pool_stats_dict = [](const MemoryPoolStats& stats) {
+        py::dict result;
+        result["allocations"] = stats.allocations; result["hits"] = stats.hits;
+        result["cached_bytes"] = stats.cached_bytes; result["active_bytes"] = stats.active_bytes;
+        result["peak_active_bytes"] = stats.peak_active_bytes;
+        return result;
+    };
+    m.def("gpu_memory_pool_stats", [pool_stats_dict](const std::string& device, bool managed) {
+#ifdef OPENKL_ENABLE_METAL
+        if (device == "metal") return pool_stats_dict(metal::scratch_pool_stats());
+#endif
+#ifdef OPENKL_ENABLE_CUDA
+        if (device == "cuda") return pool_stats_dict(cuda::temporary_pool_stats(managed));
+#endif
+#ifdef OPENKL_ENABLE_HIP
+        if (device == "hip") return pool_stats_dict(hip::temporary_pool_stats(managed));
+#endif
+        throw std::invalid_argument("Requested GPU backend was not compiled");
+    }, py::arg("device") = "metal", py::arg("managed") = false);
+    m.def("trim_gpu_memory_pool", [](const std::string& device) {
+#ifdef OPENKL_ENABLE_METAL
+        if (device == "metal") { metal::trim_scratch_pool(); return; }
+#endif
+#ifdef OPENKL_ENABLE_CUDA
+        if (device == "cuda") { cuda::trim_temporary_pools(); return; }
+#endif
+#ifdef OPENKL_ENABLE_HIP
+        if (device == "hip") { hip::trim_temporary_pools(); return; }
+#endif
+        throw std::invalid_argument("Requested GPU backend was not compiled");
+    }, py::arg("device") = "metal");
+    m.def("set_gpu_memory_pool_limit", [](size_t bytes, const std::string& device, bool managed) {
+#ifdef OPENKL_ENABLE_METAL
+        if (device == "metal") { metal::set_scratch_pool_limit(bytes); return; }
+#endif
+#ifdef OPENKL_ENABLE_CUDA
+        if (device == "cuda") { cuda::set_temporary_pool_limit(bytes, managed); return; }
+#endif
+#ifdef OPENKL_ENABLE_HIP
+        if (device == "hip") { hip::set_temporary_pool_limit(bytes, managed); return; }
+#endif
+        throw std::invalid_argument("Requested GPU backend was not compiled");
+    }, py::arg("bytes"), py::arg("device") = "metal", py::arg("managed") = false);
+    m.def("set_pinned_transfers_enabled", [](bool enabled, const std::string& device) {
+#ifdef OPENKL_ENABLE_CUDA
+        if (device == "cuda") { cuda::set_pinned_transfers_enabled(enabled); return; }
+#endif
+#ifdef OPENKL_ENABLE_HIP
+        if (device == "hip") { hip::set_pinned_transfers_enabled(enabled); return; }
+#endif
+        throw std::invalid_argument("Pinned transfers require a compiled CUDA or HIP backend");
+    }, py::arg("enabled"), py::arg("device") = "cuda");
+    m.def("pinned_transfer_pool_stats", [pool_stats_dict](const std::string& device) {
+#ifdef OPENKL_ENABLE_CUDA
+        if (device == "cuda") return pool_stats_dict(cuda::pinned_transfer_pool_stats());
+#endif
+#ifdef OPENKL_ENABLE_HIP
+        if (device == "hip") return pool_stats_dict(hip::pinned_transfer_pool_stats());
+#endif
+        throw std::invalid_argument("Pinned transfers require a compiled CUDA or HIP backend");
+    }, py::arg("device") = "cuda");
+    m.def("gpu_runtime_identity", [](const std::string& device) {
+#ifdef OPENKL_ENABLE_METAL
+        if (device == "metal") return metal::get_device_name();
+#endif
+#ifdef OPENKL_ENABLE_CUDA
+        if (device == "cuda") return cuda::runtime_info();
+#endif
+#ifdef OPENKL_ENABLE_HIP
+        if (device == "hip") return hip::runtime_info();
+#endif
+        throw std::invalid_argument("Requested GPU backend was not compiled");
+    });
+
     // Phase 294: Hardware Telemetry & Micro-Profiler
     m.def("profiler_start", []() {
         DeviceProfiler::instance().start();
@@ -2794,9 +2913,25 @@ PYBIND11_MODULE(_openkl, m) {
             d["duration_ns"] = ev.duration_ns;
             d["flops"] = ev.flops;
             d["bytes_transferred"] = ev.bytes_transferred;
-            d["device"] = (ev.device == DeviceType::CPU) ? "CPU" :
-                          (ev.device == DeviceType::Metal) ? "Metal" :
-                          (ev.device == DeviceType::CUDA) ? "CUDA" : "Auto";
+            d["device_id"] = ev.device_id;
+            d["requested_device"] = device_type_name(ev.requested_device);
+            d["dispatch_reason"] = ev.dispatch_reason;
+            d["fallback_reason"] = ev.fallback_reason;
+            d["timing_source"] = ev.timing_source;
+            d["device_duration_ns"] = ev.device_duration_ns ? py::cast(*ev.device_duration_ns) : py::none();
+            d["transfer_duration_ns"] = ev.transfer_duration_ns ? py::cast(*ev.transfer_duration_ns) : py::none();
+            d["transfer_bytes_known"] = ev.transfer_bytes_known;
+            d["estimated_transfer_bytes"] = ev.estimated_transfer_bytes;
+            d["batch_id"] = ev.batch_id;
+            d["operation_count"] = ev.operation_count;
+            d["device_clock"] = ev.device_clock;
+            d["transfer_direction"] = ev.transfer_direction;
+            d["device_start_ns"] = ev.device_start_ns ? py::cast(*ev.device_start_ns) : py::none();
+            d["device_end_ns"] = ev.device_end_ns ? py::cast(*ev.device_end_ns) : py::none();
+            d["host_enqueue_ns"] = ev.host_enqueue_ns ? py::cast(*ev.host_enqueue_ns) : py::none();
+            d["synchronization_wait_ns"] = ev.synchronization_wait_ns ? py::cast(*ev.synchronization_wait_ns) : py::none();
+
+            d["device"] = device_type_name(ev.device);
             list.append(d);
         }
         return list;
@@ -2805,7 +2940,10 @@ PYBIND11_MODULE(_openkl, m) {
     // Phase 295: Non-Blocking Asynchronous Command Queues & Stream Pipelining
     py::class_<Stream, std::shared_ptr<Stream>>(m, "Stream")
         .def(py::init([parse_ndarray_device](const std::string& dev_str) {
-            return Stream::create(parse_ndarray_device(dev_str));
+            return std::shared_ptr<Stream>(new Stream(parse_ndarray_device(dev_str)), [](Stream* stream) {
+                if (Py_IsInitialized() && PyGILState_Check()) { py::gil_scoped_release release; delete stream; }
+                else delete stream;
+            });
         }), py::arg("device") = "cpu")
         .def_property_readonly("device", [](const Stream& s) {
             return device_type_name(s.device());
@@ -2826,7 +2964,7 @@ PYBIND11_MODULE(_openkl, m) {
                 try {
                     holder->fn();
                 } catch (py::error_already_set& e) {
-                    // python error handled
+                    throw std::runtime_error(e.what());
                 }
             });
         }, py::arg("task"))
@@ -2835,6 +2973,7 @@ PYBIND11_MODULE(_openkl, m) {
             s.synchronize();
         })
         .def("query", &Stream::query)
+        .def("batch", [](std::shared_ptr<Stream> s) { return StreamBatch(std::move(s)); })
         .def("record_event", &Stream::record_event, py::arg("event"))
         .def("wait_event", &Stream::wait_event, py::arg("event"))
         .def("__enter__", [](std::shared_ptr<Stream> s) {
@@ -2847,6 +2986,10 @@ PYBIND11_MODULE(_openkl, m) {
         .def("__repr__", [](const Stream& s) {
             return "<openkl.Stream id=" + std::to_string(s.stream_id()) + " device=" + device_type_name(s.device()) + ">";
         });
+
+    py::class_<StreamBatch>(m, "StreamBatch")
+        .def("__enter__", [](StreamBatch& batch) { batch.enter(); })
+        .def("__exit__", [](StreamBatch& batch, py::args) { batch.exit(); });
 
     py::class_<Event, std::shared_ptr<Event>>(m, "Event")
         .def(py::init([parse_ndarray_device](const std::string& dev_str) {

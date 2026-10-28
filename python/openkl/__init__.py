@@ -16,6 +16,7 @@ from ._openkl import (
     Table,
     is_metal_available,
     is_cuda_available,
+    is_hip_available,
     get_device_info,
     sum,
     mean,
@@ -666,6 +667,7 @@ __all__ = [
     "Table",
     "is_metal_available",
     "is_cuda_available",
+    "is_hip_available",
     "get_device_info",
     "sum",
     "mean",
@@ -1114,11 +1116,13 @@ def backend_info() -> dict:
     """
     has_metal = bool(is_metal_available())
     has_cuda = bool(is_cuda_available())
-    active = "Metal" if has_metal else ("CUDA" if has_cuda else "CPU")
+    has_hip = bool(is_hip_available())
+    active = "Metal" if has_metal else ("CUDA" if has_cuda else "HIP" if has_hip else "CPU")
     return {
         "active_backend": active,
         "metal_available": has_metal,
         "cuda_available": has_cuda,
+        "hip_available": has_hip,
         "cpu_simd": True,
         "device_info": get_device_info(),
         "zero_copy_support": has_metal, # Metal on Apple Silicon UMA supports true unified zero-copy
@@ -1634,3 +1638,26 @@ __all__.extend([
 
 
 
+
+# CPU/GPU runtime controls; native GPU APIs report unavailable backends explicitly.
+from ._openkl import (
+    set_reduction_threads, get_reduction_threads,
+    set_reduction_threshold, get_reduction_threshold,
+    gpu_memory_pool_stats, trim_gpu_memory_pool, set_gpu_memory_pool_limit,
+)
+
+__all__.extend([
+    "set_reduction_threads", "get_reduction_threads",
+    "set_reduction_threshold", "get_reduction_threshold",
+    "gpu_memory_pool_stats", "trim_gpu_memory_pool", "set_gpu_memory_pool_limit",
+])
+
+from .calibration import calibrate_devices
+from ._openkl import (
+    get_dispatch_cost_model, set_dispatch_cost_model, reset_dispatch_cost_models,
+    set_pinned_transfers_enabled, pinned_transfer_pool_stats,
+)
+__all__.extend([
+    "calibrate_devices", "get_dispatch_cost_model", "set_dispatch_cost_model", "reset_dispatch_cost_models",
+    "set_pinned_transfers_enabled", "pinned_transfer_pool_stats",
+])

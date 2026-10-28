@@ -39,6 +39,21 @@ class ProfileSession:
         from .. import _openkl
         return _openkl.profiler_events()
 
+    def export_json(self, path=None) -> str:
+        """Export a snapshot; synchronize outstanding streams before final export.
+
+        Host timings are inclusive. Device intervals are comparable only within
+        their named clock domain; overlapping durations must not be summed as wall time.
+        """
+        import json
+        from pathlib import Path
+        from .. import _openkl
+        payload = json.dumps({"schema": 1, "events": self.events(),
+                              "dropped_events": _openkl.profiler_dropped_events()}, indent=2)
+        if path is not None:
+            Path(path).write_text(payload + "\n")
+        return payload
+
     def print_summary(self) -> None:
         """Print execution summary to stdout."""
         print(self.summary())

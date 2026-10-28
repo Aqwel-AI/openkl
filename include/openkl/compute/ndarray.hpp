@@ -76,27 +76,27 @@ public:
     std::shared_ptr<Buffer> buffer() const noexcept { return buffer_; }
     std::shared_ptr<NDArray> base() const noexcept { return base_; }
 
-    void* raw_data() noexcept {
+    void* raw_data() {
         return buffer_ ? static_cast<char*>(buffer_->data()) + offset_bytes_ : nullptr;
     }
-    const void* raw_data() const noexcept {
+    const void* raw_data() const {
         return buffer_ ? static_cast<const char*>(buffer_->data()) + offset_bytes_ : nullptr;
     }
 
     template<typename T>
-    T* data() noexcept {
+    T* data() {
         return reinterpret_cast<T*>(raw_data());
     }
 
     template<typename T>
-    const T* data() const noexcept {
+    const T* data() const {
         return reinterpret_cast<const T*>(raw_data());
     }
 
     // Alignment and Contiguity
     bool is_c_contiguous() const noexcept;
     bool is_f_contiguous() const noexcept;
-    bool is_aligned(size_t alignment = 64) const noexcept;
+    bool is_aligned(size_t alignment = 64) const;
 
     // Reshape & Transpose (zero-copy views when layout allows)
     std::shared_ptr<NDArray> reshape(const std::vector<int64_t>& new_shape) const;

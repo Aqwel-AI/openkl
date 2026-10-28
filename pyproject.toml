@@ -6,7 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "openkl"
 version = "3.0.0"
 description = "Hardware-accelerated columnar data engine"
-readme = "README.md"
+# Project Markdown is local-only; packaging must work without the ignored folder.
+readme = {text = "OpenKL: hardware-accelerated columnar analytical engine for CPU and GPU workloads.", content-type = "text/markdown"}
 authors = [{ name = "Aksel Aghajanyan" }]
 classifiers = [
     "Programming Language :: Python :: 3",

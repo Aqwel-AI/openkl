@@ -55,21 +55,21 @@ public:
     // Vector layout accessors (N vectors of dimension D, dense Float32)
     size_t dimension() const noexcept { return vector_dim_; }
     void set_dimension(size_t dim) noexcept { vector_dim_ = dim; }
-    const float* vector_data(size_t index) const noexcept {
+    const float* vector_data(size_t index) const {
         return (data_buffer_ && vector_dim_ > 0) ? (data<float>() + index * vector_dim_) : nullptr;
     }
-    float* vector_data(size_t index) noexcept {
+    float* vector_data(size_t index) {
         return (data_buffer_ && vector_dim_ > 0) ? (data<float>() + index * vector_dim_) : nullptr;
     }
 
     // String layout accessors (Arrow format: contiguous UTF-8 bytes + int32 offsets)
-    const int32_t* offsets() const noexcept {
+    const int32_t* offsets() const {
         return offsets_buffer_ ? offsets_buffer_->as<int32_t>() : nullptr;
     }
-    int32_t* offsets() noexcept {
+    int32_t* offsets() {
         return offsets_buffer_ ? offsets_buffer_->as<int32_t>() : nullptr;
     }
-    const uint8_t* raw_bytes() const noexcept {
+    const uint8_t* raw_bytes() const {
         return data_buffer_ ? data_buffer_->as<uint8_t>() : nullptr;
     }
     std::string_view get_string(size_t index) const;
@@ -81,12 +81,12 @@ public:
     void set_ordered(bool ord) noexcept { is_ordered_ = ord; }
 
     template<typename T>
-    T* data() noexcept {
+    T* data() {
         return data_buffer_ ? data_buffer_->as<T>() : nullptr;
     }
 
     template<typename T>
-    const T* data() const noexcept {
+    const T* data() const {
         return data_buffer_ ? data_buffer_->as<T>() : nullptr;
     }
 

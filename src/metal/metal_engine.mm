@@ -4,7 +4,11 @@
 #if defined(OPENKL_ENABLE_MPS)
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #endif
+#include <cstring>
 #include <mutex>
+#include "openkl/device/memory_pool.hpp"
+#include "openkl/device/stream.hpp"
+#include "openkl/device/profiler.hpp"
 #include <unordered_map>
 #include <vector>
 #include <iostream>
@@ -47,15 +51,15 @@ kernel void sum_float(device const float* in [[buffer(0)]],
 }
 
 kernel void sum_int32(device const int* in [[buffer(0)]],
-                      device int* out [[buffer(1)]],
+                      device int2* out [[buffer(1)]],
                       constant uint& n [[buffer(2)]],
-                      threadgroup int* shared_data [[threadgroup(0)]],
+                      threadgroup int2* shared_data [[threadgroup(0)]],
                       uint tid [[thread_position_in_threadgroup]],
                       uint bid [[threadgroup_position_in_grid]],
                       uint threads_per_group [[threads_per_threadgroup]],
                       uint gid [[thread_position_in_grid]]) {
     int acc = (gid < n) ? in[gid] : 0;
-    shared_data[tid] = acc;
+    shared_data[tid] = int2(acc >> 16, acc & 65535);
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     for (uint s = threads_per_group / 2; s > 0; s >>= 1) {
@@ -84,7 +88,7 @@ kernel void min_float(device const float* in [[buffer(0)]],
 
     for (uint s = threads_per_group / 2; s > 0; s >>= 1) {
         if (tid < s) {
-            shared_data[tid] = min(shared_data[tid], shared_data[tid + s]);
+            shared_data[tid] = (isnan(shared_data[tid]) || isnan(shared_data[tid + s])) ? NAN : min(shared_data[tid], shared_data[tid + s]);
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
@@ -108,7 +112,7 @@ kernel void max_float(device const float* in [[buffer(0)]],
 
     for (uint s = threads_per_group / 2; s > 0; s >>= 1) {
         if (tid < s) {
-            shared_data[tid] = max(shared_data[tid], shared_data[tid + s]);
+            shared_data[tid] = (isnan(shared_data[tid]) || isnan(shared_data[tid + s])) ? NAN : max(shared_data[tid], shared_data[tid + s]);
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
@@ -580,7 +584,9 @@ private:
 
             NSString* source = [NSString stringWithUTF8String:METAL_SOURCE];
             NSError* error = nil;
-            library_ = [device_ newLibraryWithSource:source options:nil error:&error];
+            MTLCompileOptions* options = [MTLCompileOptions new];
+            options.fastMathEnabled = NO;
+            library_ = [device_ newLibraryWithSource:source options:options error:&error];
             if (!library_) {
                 std::cerr << "[OpenKL Metal] Shader compilation error: "
                           << [[error localizedDescription] UTF8String] << std::endl;
@@ -697,11 +703,243 @@ void free_buffer(void* native_handle) {
     }
 }
 
-static id<MTLBuffer> get_or_create_buffer(id<MTLDevice> dev, const void* data, size_t bytes, void* handle) {
-    if (handle) {
-        return (__bridge id<MTLBuffer>)handle;
+void* create_command_queue() {
+    @autoreleasepool {
+        id<MTLCommandQueue> queue = [MetalContext::instance().device() newCommandQueue];
+        if (!queue) throw std::runtime_error("Cannot create Metal command queue");
+        return (__bridge_retained void*)queue;
     }
-    return [dev newBufferWithBytes:data length:bytes options:MTLResourceStorageModeShared];
+}
+void free_command_queue(void* handle) {
+    @autoreleasepool { id<MTLCommandQueue> queue = (__bridge_transfer id<MTLCommandQueue>)handle; (void)queue; }
+}
+static id<MTLCommandQueue> active_queue(id<MTLCommandQueue> fallback) {
+    auto stream = StreamContext::current_stream();
+    if (stream && stream->device() == DeviceType::Metal && stream->native_handle())
+        return (__bridge id<MTLCommandQueue>)stream->native_handle();
+    return fallback;
+}
+static thread_local ScopedOperationProfile* active_profile = nullptr;
+static void wait_for_command(id<MTLCommandBuffer> command) {
+    if (!command) throw std::runtime_error("Cannot create Metal command buffer");
+    [command waitUntilCompleted];
+    if (active_profile && command.GPUEndTime > command.GPUStartTime && command.GPUStartTime > 0) {
+        auto& event = active_profile->event;
+        event.device_duration_ns = event.device_duration_ns.value_or(0) +
+            static_cast<uint64_t>((command.GPUEndTime - command.GPUStartTime) * 1e9);
+        event.device_start_ns = static_cast<uint64_t>(command.GPUStartTime * 1e9);
+        event.device_end_ns = static_cast<uint64_t>(command.GPUEndTime * 1e9);
+        event.device_clock = "metal_system_seconds";
+        event.timing_source = "host_wall_and_metal_gpu";
+    }
+    if (command.status == MTLCommandBufferStatusError)
+        throw std::runtime_error(std::string("Metal execution failed: ") + command.error.localizedDescription.UTF8String);
+}
+
+static MemoryPool& scratch_pool() {
+    static MemoryPool pool([](size_t bytes) -> void* {
+        @autoreleasepool {
+            id<MTLBuffer> buffer = [MetalContext::instance().device() newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+            return (__bridge_retained void*)buffer;
+        }
+    }, [](void* pointer) {
+        @autoreleasepool { id<MTLBuffer> buffer = (__bridge_transfer id<MTLBuffer>)pointer; (void)buffer; }
+    });
+    return pool;
+}
+
+size_t free_memory_bytes() {
+    id<MTLDevice> device = MetalContext::instance().device();
+    if (!device) return 0;
+    NSUInteger budget = device.recommendedMaxWorkingSetSize;
+    NSUInteger used = device.currentAllocatedSize;
+    return budget > used ? budget - used : 0;
+}
+MemoryPoolStats scratch_pool_stats() { return scratch_pool().stats(); }
+void trim_scratch_pool() { scratch_pool().trim(); }
+void set_scratch_pool_limit(size_t bytes) { scratch_pool().set_limit(bytes); }
+
+// Existing synchronous entry points finish native work before this scope ends.
+class ScratchBuffers {
+    ScopedOperationProfile profile_;
+    ScopedOperationProfile* previous_;
+    std::vector<std::shared_ptr<void>> leases_;
+public:
+    explicit ScratchBuffers(const char* operation, size_t count = 0, DataType dtype = DataType::Float32)
+        : profile_(operation, dtype, DeviceType::Metal, count ? std::vector<int64_t>{static_cast<int64_t>(count)} : std::vector<int64_t>{}),
+          previous_(active_profile) {
+        profile_.event.transfer_bytes_known = true;
+        active_profile = &profile_;
+    }
+    ~ScratchBuffers() { active_profile = previous_; }
+    id<MTLBuffer> allocate(size_t bytes) {
+        auto lease = scratch_pool().acquire(bytes);
+        id<MTLBuffer> buffer = (__bridge id<MTLBuffer>)lease.get();
+        leases_.push_back(std::move(lease));
+        return buffer;
+    }
+    void copy_output(void* output, id<MTLBuffer> buffer, size_t bytes) {
+        std::memcpy(output, [buffer contents], bytes);
+        profile_.event.bytes_transferred += bytes;
+    }
+    id<MTLBuffer> input(id<MTLDevice>, const void* data, size_t bytes, void* handle) {
+        if (handle) return (__bridge id<MTLBuffer>)handle;
+        id<MTLBuffer> buffer = allocate(bytes);
+        if (bytes) std::memcpy([buffer contents], data, bytes);
+        profile_.event.bytes_transferred += bytes;
+        return buffer;
+    }
+};
+
+// One completion owns a command buffer and all native resource references used
+// by that buffer. Host reads flush deferred encoders through Buffer::data().
+class MetalBatchCompletion : public Completion, public std::enable_shared_from_this<MetalBatchCompletion> {
+    mutable std::mutex mutex_;
+    uint64_t id_;
+    uint64_t session_ = 0;
+    std::chrono::steady_clock::time_point start_ = std::chrono::steady_clock::now();
+    id<MTLCommandBuffer> command_;
+    id<MTLComputeCommandEncoder> encoder_ = nil;
+    id<MTLSharedEvent> signal_;
+    bool submitted_ = false;
+    size_t operations_ = 0;
+    std::vector<std::shared_ptr<Completion>> dependencies_;
+public:
+    explicit MetalBatchCompletion(id<MTLCommandQueue> queue) {
+        static std::atomic<uint64_t> next_id{1};
+        id_ = next_id.fetch_add(1);
+        if (DeviceProfiler::instance().is_active()) session_ = DeviceProfiler::instance().session_id();
+        command_ = [queue commandBuffer];
+        signal_ = [queue.device newSharedEvent];
+        if (!command_ || !signal_) throw std::runtime_error("Cannot allocate Metal batch command/event");
+    }
+    void submit() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (submitted_) return;
+        if (encoder_) { [encoder_ endEncoding]; encoder_ = nil; }
+        [command_ encodeSignalEvent:signal_ value:1];
+        // An errored producer must also release its GPU-side dependents. Their
+        // host wait propagates the producer's exception before exposing output.
+        id<MTLSharedEvent> signal = signal_;
+        ProfileEvent profile{};
+        profile.op_name = "metal_batch";
+        profile.dtype = DataType::Float32;
+        profile.device = DeviceType::Metal;
+        profile.requested_device = DeviceType::Metal;
+        profile.device_id = 0;
+        profile.batch_id = id_;
+        profile.operation_count = operations_;
+        profile.dispatch_reason = "native command batch";
+        profile.transfer_bytes_known = true;
+        auto start = start_;
+        auto session = session_;
+        profile.host_enqueue_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start_).count();
+        [command_ addCompletedHandler:^(id<MTLCommandBuffer> finished) {
+            if (finished.status == MTLCommandBufferStatusError) signal.signaledValue = 1;
+            if (session) {
+                try {
+                    ProfileEvent event = profile;
+                    event.duration_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
+                    event.timing_source = "host_wall_and_metal_gpu";
+                    if (finished.GPUEndTime > finished.GPUStartTime && finished.GPUStartTime > 0) {
+                        event.device_start_ns = static_cast<uint64_t>(finished.GPUStartTime * 1e9);
+                        event.device_end_ns = static_cast<uint64_t>(finished.GPUEndTime * 1e9);
+                        event.device_duration_ns = *event.device_end_ns - *event.device_start_ns;
+                        event.device_clock = "metal_system_seconds";
+                    }
+                    if (finished.status == MTLCommandBufferStatusError) event.fallback_reason = "batch execution failed";
+                    DeviceProfiler::instance().record_completed(std::move(event), session);
+                } catch (...) { /* Diagnostics never throw through a driver callback. */ }
+            }
+        }];
+        [command_ commit];
+        submitted_ = true;
+    }
+    bool submitted() const { std::lock_guard<std::mutex> lock(mutex_); return submitted_; }
+    bool ready() const override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return submitted_ && command_.status >= MTLCommandBufferStatusCompleted;
+    }
+    void wait() override {
+        submit();
+        [command_ waitUntilCompleted];
+        for (const auto& dependency : dependencies_) dependency->wait();
+        if (command_.status == MTLCommandBufferStatusError)
+            throw std::runtime_error(std::string("Metal batch failed: ") + command_.error.localizedDescription.UTF8String);
+    }
+    void depend_on(const std::shared_ptr<Completion>& dependency) {
+        if (dependency.get() == this) return;
+        if (dependency->ready()) { dependency->wait(); return; }
+        auto producer = std::dynamic_pointer_cast<MetalBatchCompletion>(dependency);
+        if (!producer) { dependency->wait(); return; }
+        producer->submit();
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (submitted_) throw std::runtime_error("Metal batch was submitted during encoding");
+        if (encoder_) { [encoder_ endEncoding]; encoder_ = nil; }
+        [command_ encodeWaitForEvent:producer->signal_ value:1];
+        dependencies_.push_back(dependency);
+    }
+    bool encode(const char* name, const std::shared_ptr<Buffer>& a,
+                const std::shared_ptr<Buffer>& b, const std::shared_ptr<Buffer>& out, size_t count) {
+        auto pipeline = MetalContext::instance().get_pipeline(name);
+        if (!pipeline) throw std::runtime_error(std::string("Missing Metal kernel: ") + name);
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (submitted_) return false;
+        if (!encoder_) encoder_ = [command_ computeCommandEncoder];
+        if (!encoder_) throw std::runtime_error("Cannot create Metal batch encoder");
+        a->add_completion(shared_from_this());
+        b->add_completion(shared_from_this());
+        out->add_completion(shared_from_this());
+        [encoder_ setComputePipelineState:pipeline];
+        [encoder_ setBuffer:(__bridge id<MTLBuffer>)a->native_handle() offset:0 atIndex:0];
+        [encoder_ setBuffer:(__bridge id<MTLBuffer>)b->native_handle() offset:0 atIndex:1];
+        [encoder_ setBuffer:(__bridge id<MTLBuffer>)out->native_handle() offset:0 atIndex:2];
+        uint32_t n = static_cast<uint32_t>(count);
+        [encoder_ setBytes:&n length:sizeof(n) atIndex:3];
+        [encoder_ dispatchThreads:MTLSizeMake(count, 1, 1)
+            threadsPerThreadgroup:MTLSizeMake(std::min(NSUInteger(256), pipeline.maxTotalThreadsPerThreadgroup), 1, 1)];
+        [encoder_ memoryBarrierWithScope:MTLBarrierScopeBuffers];
+        // Inputs are fenced too: writable host views must not mutate them while
+        // a queued kernel is reading. Metal retains the native buffer objects.
+        ++operations_;
+        return true;
+    }
+};
+struct MetalBatchContext {
+    id<MTLCommandQueue> queue;
+    std::function<void(std::shared_ptr<Completion>)> track;
+    std::shared_ptr<MetalBatchCompletion> current;
+};
+static thread_local std::unique_ptr<MetalBatchContext> batch_context;
+void begin_batch(void* handle, std::function<void(std::shared_ptr<Completion>)> track) {
+    if (batch_context) throw std::runtime_error("Nested Metal batch scopes are unsupported");
+    if (!handle) throw std::runtime_error("Metal batch requires an available native queue");
+    batch_context = std::make_unique<MetalBatchContext>();
+    batch_context->queue = (__bridge id<MTLCommandQueue>)handle;
+    batch_context->track = std::move(track);
+}
+void flush_batch() { if (batch_context && batch_context->current) batch_context->current->submit(); }
+void end_batch() {
+    if (!batch_context) throw std::runtime_error("No Metal batch is active on this thread");
+    auto context = std::move(batch_context);
+    if (context->current) context->current->submit();
+}
+bool enqueue_binary(const char* operation, const std::shared_ptr<Buffer>& a,
+                    const std::shared_ptr<Buffer>& b, const std::shared_ptr<Buffer>& output, size_t count) {
+    if (!batch_context || !count || count > UINT32_MAX || !a || !b || !output ||
+        a->device() != DeviceType::Metal || b->device() != DeviceType::Metal ||
+        output->device() != DeviceType::Metal || !a->native_handle() || !b->native_handle() || !output->native_handle()) return false;
+    const std::string name = std::string(operation) + "_float";
+    if (name != "add_float" && name != "subtract_float" && name != "multiply_float" && name != "divide_float") return false;
+    if (!batch_context->current || batch_context->current->submitted()) {
+        batch_context->current = std::make_shared<MetalBatchCompletion>(batch_context->queue);
+        batch_context->track(batch_context->current);
+    }
+    auto current = batch_context->current;
+    for (const auto& buffer : {a, b, output})
+        for (const auto& dependency : buffer->dependencies())
+            if (dependency != current) current->depend_on(dependency);
+    return current->encode(name.c_str(), a, b, output, count);
 }
 
 // ==============================================================================
@@ -712,22 +950,22 @@ double sum_float(const void* data, size_t count, void* mtl_buf_handle) {
     if (count == 0 || !is_available()) return 0.0;
 
     @autoreleasepool {
+        ScratchBuffers scratch(__func__, count, DataType::Float32);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline("sum_float");
         if (!pipeline) return 0.0;
 
-        id<MTLBuffer> in_buf = get_or_create_buffer(dev, data, count * sizeof(float), mtl_buf_handle);
+        id<MTLBuffer> in_buf = scratch.input(dev, data, count * sizeof(float), mtl_buf_handle);
 
         NSUInteger threads_per_group = std::min((NSUInteger)256, pipeline.maxTotalThreadsPerThreadgroup);
         NSUInteger num_groups = (count + threads_per_group - 1) / threads_per_group;
 
-        id<MTLBuffer> partial_buf = [dev newBufferWithLength:num_groups * sizeof(float)
-                                                     options:MTLResourceStorageModeShared];
+        id<MTLBuffer> partial_buf = scratch.allocate(num_groups * sizeof(float));
 
         uint32_t n = static_cast<uint32_t>(count);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
@@ -743,7 +981,7 @@ double sum_float(const void* data, size_t count, void* mtl_buf_handle) {
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         const float* partials = (const float*)[partial_buf contents];
         double total = 0.0;
@@ -756,29 +994,29 @@ double sum_int32(const void* data, size_t count, void* mtl_buf_handle) {
     if (count == 0 || !is_available()) return 0.0;
 
     @autoreleasepool {
+        ScratchBuffers scratch(__func__, count, DataType::Int32);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline("sum_int32");
         if (!pipeline) return 0.0;
 
-        id<MTLBuffer> in_buf = get_or_create_buffer(dev, data, count * sizeof(int32_t), mtl_buf_handle);
+        id<MTLBuffer> in_buf = scratch.input(dev, data, count * sizeof(int32_t), mtl_buf_handle);
 
         NSUInteger threads_per_group = std::min((NSUInteger)256, pipeline.maxTotalThreadsPerThreadgroup);
         NSUInteger num_groups = (count + threads_per_group - 1) / threads_per_group;
 
-        id<MTLBuffer> partial_buf = [dev newBufferWithLength:num_groups * sizeof(int32_t)
-                                                     options:MTLResourceStorageModeShared];
+        id<MTLBuffer> partial_buf = scratch.allocate(num_groups * 2 * sizeof(int32_t));
 
         uint32_t n = static_cast<uint32_t>(count);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
         [enc setBuffer:in_buf offset:0 atIndex:0];
         [enc setBuffer:partial_buf offset:0 atIndex:1];
         [enc setBytes:&n length:sizeof(uint32_t) atIndex:2];
-        [enc setThreadgroupMemoryLength:threads_per_group * sizeof(int32_t) atIndex:0];
+        [enc setThreadgroupMemoryLength:threads_per_group * 2 * sizeof(int32_t) atIndex:0];
 
         MTLSize gridSize = MTLSizeMake(num_groups * threads_per_group, 1, 1);
         MTLSize groupSize = MTLSizeMake(threads_per_group, 1, 1);
@@ -787,11 +1025,11 @@ double sum_int32(const void* data, size_t count, void* mtl_buf_handle) {
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         const int32_t* partials = (const int32_t*)[partial_buf contents];
         int64_t total = 0;
-        for (NSUInteger i = 0; i < num_groups; ++i) total += partials[i];
+        for (NSUInteger i = 0; i < num_groups; ++i) total += static_cast<int64_t>(partials[2 * i]) * 65536 + partials[2 * i + 1];
         return static_cast<double>(total);
     }
 }
@@ -816,22 +1054,22 @@ double min_float(const void* data, size_t count, void* mtl_buf_handle) {
     if (count == 0 || !is_available()) return std::numeric_limits<double>::quiet_NaN();
 
     @autoreleasepool {
+        ScratchBuffers scratch(__func__, count, DataType::Float32);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline("min_float");
         if (!pipeline) return std::numeric_limits<double>::quiet_NaN();
 
-        id<MTLBuffer> in_buf = get_or_create_buffer(dev, data, count * sizeof(float), mtl_buf_handle);
+        id<MTLBuffer> in_buf = scratch.input(dev, data, count * sizeof(float), mtl_buf_handle);
 
         NSUInteger threads_per_group = std::min((NSUInteger)256, pipeline.maxTotalThreadsPerThreadgroup);
         NSUInteger num_groups = (count + threads_per_group - 1) / threads_per_group;
 
-        id<MTLBuffer> partial_buf = [dev newBufferWithLength:num_groups * sizeof(float)
-                                                     options:MTLResourceStorageModeShared];
+        id<MTLBuffer> partial_buf = scratch.allocate(num_groups * sizeof(float));
 
         uint32_t n = static_cast<uint32_t>(count);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
@@ -847,11 +1085,12 @@ double min_float(const void* data, size_t count, void* mtl_buf_handle) {
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         const float* partials = (const float*)[partial_buf contents];
         float val = partials[0];
         for (NSUInteger i = 1; i < num_groups; ++i) {
+            if (std::isnan(partials[i])) return std::numeric_limits<double>::quiet_NaN();
             if (partials[i] < val) val = partials[i];
         }
         return static_cast<double>(val);
@@ -862,22 +1101,22 @@ double max_float(const void* data, size_t count, void* mtl_buf_handle) {
     if (count == 0 || !is_available()) return std::numeric_limits<double>::quiet_NaN();
 
     @autoreleasepool {
+        ScratchBuffers scratch(__func__, count, DataType::Float32);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline("max_float");
         if (!pipeline) return std::numeric_limits<double>::quiet_NaN();
 
-        id<MTLBuffer> in_buf = get_or_create_buffer(dev, data, count * sizeof(float), mtl_buf_handle);
+        id<MTLBuffer> in_buf = scratch.input(dev, data, count * sizeof(float), mtl_buf_handle);
 
         NSUInteger threads_per_group = std::min((NSUInteger)256, pipeline.maxTotalThreadsPerThreadgroup);
         NSUInteger num_groups = (count + threads_per_group - 1) / threads_per_group;
 
-        id<MTLBuffer> partial_buf = [dev newBufferWithLength:num_groups * sizeof(float)
-                                                     options:MTLResourceStorageModeShared];
+        id<MTLBuffer> partial_buf = scratch.allocate(num_groups * sizeof(float));
 
         uint32_t n = static_cast<uint32_t>(count);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
@@ -893,11 +1132,12 @@ double max_float(const void* data, size_t count, void* mtl_buf_handle) {
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         const float* partials = (const float*)[partial_buf contents];
         float val = partials[0];
         for (NSUInteger i = 1; i < num_groups; ++i) {
+            if (std::isnan(partials[i])) return std::numeric_limits<double>::quiet_NaN();
             if (partials[i] > val) val = partials[i];
         }
         return static_cast<double>(val);
@@ -914,20 +1154,21 @@ static void dispatch_binary_float(const char* kernel_name,
     if (count == 0 || !is_available()) return;
 
     @autoreleasepool {
+        ScratchBuffers scratch(kernel_name, count, DataType::Float32);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline(kernel_name);
         if (!pipeline) return;
 
         size_t bytes = count * sizeof(float);
-        id<MTLBuffer> buf_a = get_or_create_buffer(dev, a, bytes, handle_a);
-        id<MTLBuffer> buf_b = get_or_create_buffer(dev, b, bytes, handle_b);
+        id<MTLBuffer> buf_a = scratch.input(dev, a, bytes, handle_a);
+        id<MTLBuffer> buf_b = scratch.input(dev, b, bytes, handle_b);
         id<MTLBuffer> buf_out = handle_out ? (__bridge id<MTLBuffer>)handle_out
-                                           : [dev newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+                                           : scratch.allocate(bytes);
 
         uint32_t n = static_cast<uint32_t>(count);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
@@ -944,10 +1185,10 @@ static void dispatch_binary_float(const char* kernel_name,
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         if (!handle_out) {
-            std::memcpy(out, [buf_out contents], bytes);
+            scratch.copy_output(out, buf_out, bytes);
         }
     }
 }
@@ -958,19 +1199,20 @@ static void dispatch_scalar_float(const char* kernel_name,
     if (count == 0 || !is_available()) return;
 
     @autoreleasepool {
+        ScratchBuffers scratch(kernel_name, count, DataType::Float32);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline(kernel_name);
         if (!pipeline) return;
 
         size_t bytes = count * sizeof(float);
-        id<MTLBuffer> buf_a = get_or_create_buffer(dev, a, bytes, handle_a);
+        id<MTLBuffer> buf_a = scratch.input(dev, a, bytes, handle_a);
         id<MTLBuffer> buf_out = handle_out ? (__bridge id<MTLBuffer>)handle_out
-                                           : [dev newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+                                           : scratch.allocate(bytes);
 
         uint32_t n = static_cast<uint32_t>(count);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
@@ -987,10 +1229,10 @@ static void dispatch_scalar_float(const char* kernel_name,
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         if (!handle_out) {
-            std::memcpy(out, [buf_out contents], bytes);
+            scratch.copy_output(out, buf_out, bytes);
         }
     }
 }
@@ -1001,19 +1243,20 @@ static void dispatch_unary_float(const char* kernel_name,
     if (count == 0 || !is_available()) return;
 
     @autoreleasepool {
+        ScratchBuffers scratch(kernel_name, count, DataType::Float32);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline(kernel_name);
         if (!pipeline) return;
 
         size_t bytes = count * sizeof(float);
-        id<MTLBuffer> buf_a = get_or_create_buffer(dev, a, bytes, handle_a);
+        id<MTLBuffer> buf_a = scratch.input(dev, a, bytes, handle_a);
         id<MTLBuffer> buf_out = handle_out ? (__bridge id<MTLBuffer>)handle_out
-                                           : [dev newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+                                           : scratch.allocate(bytes);
 
         uint32_t n = static_cast<uint32_t>(count);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
@@ -1029,10 +1272,10 @@ static void dispatch_unary_float(const char* kernel_name,
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         if (!handle_out) {
-            std::memcpy(out, [buf_out contents], bytes);
+            scratch.copy_output(out, buf_out, bytes);
         }
     }
 }
@@ -1043,6 +1286,7 @@ static void dispatch_comparison_scalar(const char* kernel_name,
     if (count == 0 || !is_available()) return;
 
     @autoreleasepool {
+        ScratchBuffers scratch(kernel_name, count, DataType::Float32);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline(kernel_name);
@@ -1050,13 +1294,13 @@ static void dispatch_comparison_scalar(const char* kernel_name,
 
         size_t in_bytes = count * sizeof(float);
         size_t out_bytes = count * sizeof(uint8_t);
-        id<MTLBuffer> buf_a = get_or_create_buffer(dev, a, in_bytes, handle_a);
+        id<MTLBuffer> buf_a = scratch.input(dev, a, in_bytes, handle_a);
         id<MTLBuffer> buf_out = handle_out ? (__bridge id<MTLBuffer>)handle_out
-                                           : [dev newBufferWithLength:out_bytes options:MTLResourceStorageModeShared];
+                                           : scratch.allocate(out_bytes);
 
         uint32_t n = static_cast<uint32_t>(count);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
@@ -1073,10 +1317,10 @@ static void dispatch_comparison_scalar(const char* kernel_name,
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         if (!handle_out) {
-            std::memcpy(out_mask, [buf_out contents], out_bytes);
+            scratch.copy_output(out_mask, buf_out, out_bytes);
         }
     }
 }
@@ -1087,6 +1331,7 @@ static void dispatch_comparison_binary(const char* kernel_name,
     if (count == 0 || !is_available()) return;
 
     @autoreleasepool {
+        ScratchBuffers scratch(kernel_name, count, DataType::Float32);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline(kernel_name);
@@ -1094,14 +1339,14 @@ static void dispatch_comparison_binary(const char* kernel_name,
 
         size_t in_bytes = count * sizeof(float);
         size_t out_bytes = count * sizeof(uint8_t);
-        id<MTLBuffer> buf_a = get_or_create_buffer(dev, a, in_bytes, handle_a);
-        id<MTLBuffer> buf_b = get_or_create_buffer(dev, b, in_bytes, handle_b);
+        id<MTLBuffer> buf_a = scratch.input(dev, a, in_bytes, handle_a);
+        id<MTLBuffer> buf_b = scratch.input(dev, b, in_bytes, handle_b);
         id<MTLBuffer> buf_out = handle_out ? (__bridge id<MTLBuffer>)handle_out
-                                           : [dev newBufferWithLength:out_bytes options:MTLResourceStorageModeShared];
+                                           : scratch.allocate(out_bytes);
 
         uint32_t n = static_cast<uint32_t>(count);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
@@ -1118,10 +1363,10 @@ static void dispatch_comparison_binary(const char* kernel_name,
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         if (!handle_out) {
-            std::memcpy(out_mask, [buf_out contents], out_bytes);
+            scratch.copy_output(out_mask, buf_out, out_bytes);
         }
     }
 }
@@ -1132,20 +1377,21 @@ static void dispatch_bitwise_binary(const char* kernel_name,
     if (count == 0 || !is_available()) return;
 
     @autoreleasepool {
+        ScratchBuffers scratch(kernel_name, count, DataType::UInt8);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline(kernel_name);
         if (!pipeline) return;
 
         size_t bytes = count * sizeof(uint8_t);
-        id<MTLBuffer> buf_a = get_or_create_buffer(dev, a, bytes, handle_a);
-        id<MTLBuffer> buf_b = get_or_create_buffer(dev, b, bytes, handle_b);
+        id<MTLBuffer> buf_a = scratch.input(dev, a, bytes, handle_a);
+        id<MTLBuffer> buf_b = scratch.input(dev, b, bytes, handle_b);
         id<MTLBuffer> buf_out = handle_out ? (__bridge id<MTLBuffer>)handle_out
-                                           : [dev newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+                                           : scratch.allocate(bytes);
 
         uint32_t n = static_cast<uint32_t>(count);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
@@ -1162,10 +1408,10 @@ static void dispatch_bitwise_binary(const char* kernel_name,
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         if (!handle_out) {
-            std::memcpy(out, [buf_out contents], bytes);
+            scratch.copy_output(out, buf_out, bytes);
         }
     }
 }
@@ -1176,19 +1422,20 @@ static void dispatch_bitwise_not(const char* kernel_name,
     if (count == 0 || !is_available()) return;
 
     @autoreleasepool {
+        ScratchBuffers scratch(kernel_name, count, DataType::UInt8);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline(kernel_name);
         if (!pipeline) return;
 
         size_t bytes = count * sizeof(uint8_t);
-        id<MTLBuffer> buf_a = get_or_create_buffer(dev, a, bytes, handle_a);
+        id<MTLBuffer> buf_a = scratch.input(dev, a, bytes, handle_a);
         id<MTLBuffer> buf_out = handle_out ? (__bridge id<MTLBuffer>)handle_out
-                                           : [dev newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+                                           : scratch.allocate(bytes);
 
         uint32_t n = static_cast<uint32_t>(count);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
@@ -1204,10 +1451,10 @@ static void dispatch_bitwise_not(const char* kernel_name,
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         if (!handle_out) {
-            std::memcpy(out, [buf_out contents], bytes);
+            scratch.copy_output(out, buf_out, bytes);
         }
     }
 }
@@ -1409,6 +1656,7 @@ bool compile_and_run_unary_msl(const void* in, void* out, size_t count,
     if (count == 0 || !is_available()) return false;
 
     @autoreleasepool {
+        ScratchBuffers scratch(__func__);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
 
@@ -1432,10 +1680,10 @@ bool compile_and_run_unary_msl(const void* in, void* out, size_t count,
         id<MTLComputePipelineState> pipeline = ctx.get_or_compile_dynamic_pipeline(source, kernel_name);
         if (!pipeline) return false;
 
-        id<MTLBuffer> in_buf = get_or_create_buffer(dev, in, count * sizeof(float), handle_in);
-        id<MTLBuffer> out_buf = get_or_create_buffer(dev, out, count * sizeof(float), handle_out);
+        id<MTLBuffer> in_buf = scratch.input(dev, in, count * sizeof(float), handle_in);
+        id<MTLBuffer> out_buf = scratch.input(dev, out, count * sizeof(float), handle_out);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         uint32_t n = static_cast<uint32_t>(count);
@@ -1453,10 +1701,10 @@ bool compile_and_run_unary_msl(const void* in, void* out, size_t count,
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         if (!handle_out) {
-            std::memcpy(out, [out_buf contents], count * sizeof(float));
+            scratch.copy_output(out, out_buf, count * sizeof(float));
         }
         return true;
     }
@@ -1468,6 +1716,7 @@ bool compile_and_run_binary_msl(const void* in_a, const void* in_b, void* out, s
     if (count == 0 || !is_available()) return false;
 
     @autoreleasepool {
+        ScratchBuffers scratch(__func__);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
 
@@ -1493,11 +1742,11 @@ bool compile_and_run_binary_msl(const void* in_a, const void* in_b, void* out, s
         id<MTLComputePipelineState> pipeline = ctx.get_or_compile_dynamic_pipeline(source, kernel_name);
         if (!pipeline) return false;
 
-        id<MTLBuffer> in_buf_a = get_or_create_buffer(dev, in_a, count * sizeof(float), handle_in_a);
-        id<MTLBuffer> in_buf_b = get_or_create_buffer(dev, in_b, count * sizeof(float), handle_in_b);
-        id<MTLBuffer> out_buf = get_or_create_buffer(dev, out, count * sizeof(float), handle_out);
+        id<MTLBuffer> in_buf_a = scratch.input(dev, in_a, count * sizeof(float), handle_in_a);
+        id<MTLBuffer> in_buf_b = scratch.input(dev, in_b, count * sizeof(float), handle_in_b);
+        id<MTLBuffer> out_buf = scratch.input(dev, out, count * sizeof(float), handle_out);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         uint32_t n = static_cast<uint32_t>(count);
@@ -1516,10 +1765,10 @@ bool compile_and_run_binary_msl(const void* in_a, const void* in_b, void* out, s
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         if (!handle_out) {
-            std::memcpy(out, [out_buf contents], count * sizeof(float));
+            scratch.copy_output(out, out_buf, count * sizeof(float));
         }
         return true;
     }
@@ -1532,6 +1781,7 @@ bool compile_and_run_multi_msl(const std::vector<const void*>& in_ptrs, void* ou
     if (count == 0 || !is_available() || in_ptrs.empty()) return false;
 
     @autoreleasepool {
+        ScratchBuffers scratch(__func__);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
 
@@ -1567,11 +1817,11 @@ bool compile_and_run_multi_msl(const std::vector<const void*>& in_ptrs, void* ou
         std::vector<id<MTLBuffer>> bufs;
         for (size_t i = 0; i < in_ptrs.size(); ++i) {
             void* h_in = (i < in_handles.size()) ? in_handles[i] : nullptr;
-            bufs.push_back(get_or_create_buffer(dev, in_ptrs[i], count * sizeof(float), h_in));
+            bufs.push_back(scratch.input(dev, in_ptrs[i], count * sizeof(float), h_in));
         }
-        id<MTLBuffer> out_buf = get_or_create_buffer(dev, out, count * sizeof(float), handle_out);
+        id<MTLBuffer> out_buf = scratch.input(dev, out, count * sizeof(float), handle_out);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         uint32_t n = static_cast<uint32_t>(count);
@@ -1591,10 +1841,10 @@ bool compile_and_run_multi_msl(const std::vector<const void*>& in_ptrs, void* ou
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         if (!handle_out) {
-            std::memcpy(out, [out_buf contents], count * sizeof(float));
+            scratch.copy_output(out, out_buf, count * sizeof(float));
         }
         return true;
     }
@@ -1612,6 +1862,7 @@ bool compile_and_run_fused_msl(const std::string& shader_source,
     if (count == 0 || !is_available()) return false;
 
     @autoreleasepool {
+        ScratchBuffers scratch(__func__);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
 
@@ -1622,7 +1873,7 @@ bool compile_and_run_fused_msl(const std::string& shader_source,
         in_bufs.reserve(in_ptrs.size());
         for (size_t i = 0; i < in_ptrs.size(); ++i) {
             size_t sz = in_bytes[i];
-            id<MTLBuffer> b = get_or_create_buffer(dev, in_ptrs[i], sz, nullptr);
+            id<MTLBuffer> b = scratch.input(dev, in_ptrs[i], sz, nullptr);
             in_bufs.push_back(b);
         }
 
@@ -1630,16 +1881,16 @@ bool compile_and_run_fused_msl(const std::string& shader_source,
         out_bufs.reserve(out_ptrs.size());
         for (size_t j = 0; j < out_ptrs.size(); ++j) {
             size_t sz = out_bytes[j];
-            id<MTLBuffer> b = get_or_create_buffer(dev, out_ptrs[j], sz, nullptr);
+            id<MTLBuffer> b = scratch.input(dev, out_ptrs[j], sz, nullptr);
             out_bufs.push_back(b);
         }
 
         id<MTLBuffer> agg_buf = nil;
         if (agg_reduction_ptr && agg_bytes > 0) {
-            agg_buf = get_or_create_buffer(dev, agg_reduction_ptr, agg_bytes, nullptr);
+            agg_buf = scratch.input(dev, agg_reduction_ptr, agg_bytes, nullptr);
         }
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
@@ -1668,13 +1919,13 @@ bool compile_and_run_fused_msl(const std::string& shader_source,
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         for (size_t j = 0; j < out_ptrs.size(); ++j) {
-            std::memcpy(out_ptrs[j], [out_bufs[j] contents], out_bytes[j]);
+            scratch.copy_output(out_ptrs[j], out_bufs[j], out_bytes[j]);
         }
         if (agg_buf && agg_reduction_ptr) {
-            std::memcpy(agg_reduction_ptr, [agg_buf contents], agg_bytes);
+            scratch.copy_output(agg_reduction_ptr, agg_buf, agg_bytes);
         }
 
         return true;
@@ -1701,6 +1952,7 @@ void* map_file_to_metal_buffer(int fd, size_t offset, size_t length, void** out_
     madvise(mapped_ptr, map_len, MADV_WILLNEED | MADV_SEQUENTIAL);
 
     @autoreleasepool {
+        ScratchBuffers scratch(__func__);
         id<MTLDevice> dev = MetalContext::instance().device();
         id<MTLBuffer> buf = [dev newBufferWithBytesNoCopy:mapped_ptr
                                                    length:map_len
@@ -1727,16 +1979,17 @@ void vector_cosine_similarity(const void* vectors, const float* query, float que
     if (num_vectors == 0 || !is_available()) return;
 
     @autoreleasepool {
+        ScratchBuffers scratch(__func__);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline("vector_cosine_similarity");
         if (!pipeline) return;
 
         size_t total_vec_bytes = static_cast<size_t>(num_vectors) * dim * sizeof(float);
-        id<MTLBuffer> buf_vec = get_or_create_buffer(dev, vectors, total_vec_bytes, handle_vectors);
-        id<MTLBuffer> buf_out = get_or_create_buffer(dev, out_scores, num_vectors * sizeof(float), handle_out);
+        id<MTLBuffer> buf_vec = scratch.input(dev, vectors, total_vec_bytes, handle_vectors);
+        id<MTLBuffer> buf_out = scratch.input(dev, out_scores, num_vectors * sizeof(float), handle_out);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
@@ -1756,10 +2009,10 @@ void vector_cosine_similarity(const void* vectors, const float* query, float que
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         if (!handle_out) {
-            std::memcpy(out_scores, [buf_out contents], num_vectors * sizeof(float));
+            scratch.copy_output(out_scores, buf_out, num_vectors * sizeof(float));
         }
     }
 }
@@ -1770,16 +2023,17 @@ void vector_dot_product(const void* vectors, const float* query,
     if (num_vectors == 0 || !is_available()) return;
 
     @autoreleasepool {
+        ScratchBuffers scratch(__func__);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline("vector_dot_product");
         if (!pipeline) return;
 
         size_t total_vec_bytes = static_cast<size_t>(num_vectors) * dim * sizeof(float);
-        id<MTLBuffer> buf_vec = get_or_create_buffer(dev, vectors, total_vec_bytes, handle_vectors);
-        id<MTLBuffer> buf_out = get_or_create_buffer(dev, out_scores, num_vectors * sizeof(float), handle_out);
+        id<MTLBuffer> buf_vec = scratch.input(dev, vectors, total_vec_bytes, handle_vectors);
+        id<MTLBuffer> buf_out = scratch.input(dev, out_scores, num_vectors * sizeof(float), handle_out);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
@@ -1798,10 +2052,10 @@ void vector_dot_product(const void* vectors, const float* query,
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         if (!handle_out) {
-            std::memcpy(out_scores, [buf_out contents], num_vectors * sizeof(float));
+            scratch.copy_output(out_scores, buf_out, num_vectors * sizeof(float));
         }
     }
 }
@@ -1812,16 +2066,17 @@ void vector_l2_distance(const void* vectors, const float* query,
     if (num_vectors == 0 || !is_available()) return;
 
     @autoreleasepool {
+        ScratchBuffers scratch(__func__);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline("vector_l2_distance");
         if (!pipeline) return;
 
         size_t total_vec_bytes = static_cast<size_t>(num_vectors) * dim * sizeof(float);
-        id<MTLBuffer> buf_vec = get_or_create_buffer(dev, vectors, total_vec_bytes, handle_vectors);
-        id<MTLBuffer> buf_out = get_or_create_buffer(dev, out_scores, num_vectors * sizeof(float), handle_out);
+        id<MTLBuffer> buf_vec = scratch.input(dev, vectors, total_vec_bytes, handle_vectors);
+        id<MTLBuffer> buf_out = scratch.input(dev, out_scores, num_vectors * sizeof(float), handle_out);
 
-        id<MTLCommandBuffer> cmd = [ctx.queue() commandBuffer];
+        id<MTLCommandBuffer> cmd = [active_queue(ctx.queue()) commandBuffer];
         id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
 
         [enc setComputePipelineState:pipeline];
@@ -1840,10 +2095,10 @@ void vector_l2_distance(const void* vectors, const float* query,
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         if (!handle_out) {
-            std::memcpy(out_scores, [buf_out contents], num_vectors * sizeof(float));
+            scratch.copy_output(out_scores, buf_out, num_vectors * sizeof(float));
         }
     }
 }
@@ -1854,15 +2109,16 @@ void matmul_float(const void* a, const void* b, void* out,
     if (M == 0 || K == 0 || N == 0 || !is_available()) return;
 
     @autoreleasepool {
+        ScratchBuffers scratch(__func__);
         auto& ctx = MetalContext::instance();
         id<MTLDevice> dev = ctx.device();
-        id<MTLCommandQueue> queue = ctx.queue();
+        id<MTLCommandQueue> queue = active_queue(ctx.queue());
 
 #if defined(OPENKL_ENABLE_MPS)
         if (@available(macOS 10.13, *)) {
-            id<MTLBuffer> buf_a = get_or_create_buffer(dev, a, M * K * sizeof(float), handle_a);
-            id<MTLBuffer> buf_b = get_or_create_buffer(dev, b, K * N * sizeof(float), handle_b);
-            id<MTLBuffer> buf_out = get_or_create_buffer(dev, out, M * N * sizeof(float), handle_out);
+            id<MTLBuffer> buf_a = scratch.input(dev, a, M * K * sizeof(float), handle_a);
+            id<MTLBuffer> buf_b = scratch.input(dev, b, K * N * sizeof(float), handle_b);
+            id<MTLBuffer> buf_out = scratch.input(dev, out, M * N * sizeof(float), handle_out);
 
             MPSMatrixDescriptor* desc_a = [MPSMatrixDescriptor matrixDescriptorWithRows:M
                                                                                 columns:K
@@ -1893,10 +2149,10 @@ void matmul_float(const void* a, const void* b, void* out,
             id<MTLCommandBuffer> cmd = [queue commandBuffer];
             [mps_gemm encodeToCommandBuffer:cmd leftMatrix:mat_a rightMatrix:mat_b resultMatrix:mat_out];
             [cmd commit];
-            [cmd waitUntilCompleted];
+            wait_for_command(cmd);
 
             if (!handle_out && out != [buf_out contents]) {
-                std::memcpy(out, [buf_out contents], M * N * sizeof(float));
+                scratch.copy_output(out, buf_out, M * N * sizeof(float));
             }
             return;
         }
@@ -1906,9 +2162,9 @@ void matmul_float(const void* a, const void* b, void* out,
         id<MTLComputePipelineState> pipeline = ctx.get_pipeline("gemm_tiled_float");
         if (!pipeline) return;
 
-        id<MTLBuffer> buf_a = get_or_create_buffer(dev, a, M * K * sizeof(float), handle_a);
-        id<MTLBuffer> buf_b = get_or_create_buffer(dev, b, K * N * sizeof(float), handle_b);
-        id<MTLBuffer> buf_out = get_or_create_buffer(dev, out, M * N * sizeof(float), handle_out);
+        id<MTLBuffer> buf_a = scratch.input(dev, a, M * K * sizeof(float), handle_a);
+        id<MTLBuffer> buf_b = scratch.input(dev, b, K * N * sizeof(float), handle_b);
+        id<MTLBuffer> buf_out = scratch.input(dev, out, M * N * sizeof(float), handle_out);
 
         uint32_t m_u32 = static_cast<uint32_t>(M);
         uint32_t k_u32 = static_cast<uint32_t>(K);
@@ -1932,10 +2188,10 @@ void matmul_float(const void* a, const void* b, void* out,
         [enc endEncoding];
 
         [cmd commit];
-        [cmd waitUntilCompleted];
+        wait_for_command(cmd);
 
         if (!handle_out && out != [buf_out contents]) {
-            std::memcpy(out, [buf_out contents], M * N * sizeof(float));
+            scratch.copy_output(out, buf_out, M * N * sizeof(float));
         }
     }
 }

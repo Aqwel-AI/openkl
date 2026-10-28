@@ -55,6 +55,9 @@ jobs:
         run: |
           ./build/openkl_cpp_tests
 
+      - name: Run Native Backend Parity Tests
+        run: ctest --test-dir build -L backend-parity --output-on-failure
+
       - name: Install OpenKL Python Extension
         run: |
           pip install -e . --no-build-isolation
@@ -92,3 +95,6 @@ jobs:
       - name: Run ASan C++ Test Suite
         run: |
           ./build_asan/openkl_cpp_tests
+
+      - name: Run Backend Parity Tests with Sanitizers
+        run: ctest --test-dir build_asan -L backend-parity --output-on-failure

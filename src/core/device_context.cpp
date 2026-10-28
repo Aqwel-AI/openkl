@@ -63,11 +63,14 @@ DeviceType DeviceContextManager::parse_device(const std::string& dev_str) {
         return DeviceType::Metal;
 #elif defined(OPENKL_ENABLE_CUDA)
         return DeviceType::CUDA;
+#elif defined(OPENKL_ENABLE_HIP)
+        return DeviceType::HIP;
 #else
         return DeviceType::CPU;
 #endif
     }
     if (s == "cuda") return DeviceType::CUDA;
+    if (s == "hip" || s == "rocm") return DeviceType::HIP;
     if (s == "auto") return DeviceType::Auto;
     if (s == "heterogeneous_split" || s == "hetero_split" || s == "split" || s == "heterogeneous") {
         return DeviceType::HeterogeneousSplit;
@@ -80,6 +83,7 @@ std::string DeviceContextManager::device_to_string(DeviceType dev) {
         case DeviceType::CPU: return "cpu";
         case DeviceType::Metal: return "metal";
         case DeviceType::CUDA: return "cuda";
+        case DeviceType::HIP: return "hip";
         case DeviceType::Auto: return "auto";
         case DeviceType::HeterogeneousSplit: return "heterogeneous_split";
         default: return "unknown";

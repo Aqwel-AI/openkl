@@ -16,6 +16,8 @@ def _parse_device(dev_str):
         return _openkl.DeviceType.Metal
     elif d == "cuda":
         return _openkl.DeviceType.CUDA
+    elif d in ("hip", "rocm"):
+        return _openkl.DeviceType.HIP
     return _openkl.DeviceType.Auto
 
 class Series:

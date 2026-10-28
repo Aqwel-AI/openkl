@@ -14,7 +14,7 @@ def test_backend_info_contract():
     info = okl.backend_info()
     assert isinstance(info, dict)
     assert "active_backend" in info
-    assert info["active_backend"] in ("Metal", "CUDA", "CPU")
+    assert info["active_backend"] in ("Metal", "CUDA", "HIP", "CPU")
     assert "cpu_simd" in info
     assert info["cpu_simd"] is True
     assert "device_info" in info

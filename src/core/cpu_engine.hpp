@@ -6,6 +6,12 @@
 namespace openkl {
 namespace cpu {
 
+// Reduction worker configuration (shared bounded pool; 1 forces serial execution).
+void set_reduction_threads(size_t threads);
+size_t get_reduction_threads();
+void set_reduction_threshold(size_t elements);
+size_t get_reduction_threshold();
+
 // Reductions & Statistics
 double sum(const Column& col);
 double mean(const Column& col);

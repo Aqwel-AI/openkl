@@ -14,7 +14,7 @@ _CURRENT_DEVICE_VAR: contextvars.ContextVar[str] = contextvars.ContextVar("openk
 
 def _normalize_device_name(device: str) -> str:
     dev = str(device).lower().strip()
-    if dev in ("gpu", "metal", "cuda", "cpu", "auto"):
+    if dev in ("gpu", "metal", "cuda", "hip", "rocm", "cpu", "auto"):
         return dev
     if dev in ("heterogeneous_split", "hetero_split", "split", "heterogeneous"):
         return "heterogeneous_split"

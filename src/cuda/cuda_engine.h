@@ -3,11 +3,28 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include "openkl/device/memory_pool.hpp"
+#include "openkl/core/buffer.hpp"
 
 namespace openkl {
 namespace cuda {
 
 bool is_available();
+void set_pinned_transfers_enabled(bool enabled);
+MemoryPoolStats pinned_transfer_pool_stats();
+MemoryPoolStats temporary_pool_stats(bool managed = false);
+void set_temporary_pool_limit(size_t bytes, bool managed = false);
+size_t free_memory_bytes();
+std::string runtime_info();
+void trim_temporary_pools();
+void* create_stream();
+void activate_stream_device(void* handle);
+void free_stream(void* handle);
+void begin_batch(void* handle, std::function<void(std::shared_ptr<Completion>)> track);
+void flush_batch();
+void end_batch();
+bool enqueue_binary(const char* operation, const std::shared_ptr<Buffer>& a,
+                    const std::shared_ptr<Buffer>& b, const std::shared_ptr<Buffer>& output, size_t count);
 std::string get_device_name();
 
 void* allocate_managed(size_t bytes);
@@ -21,6 +38,8 @@ double sum_int64(const void* data, size_t count);
 
 double min_float(const void* data, size_t count);
 double max_float(const void* data, size_t count);
+
+void matmul_float(const void* a, const void* b, void* out, size_t M, size_t K, size_t N);
 
 // Binary arithmetic
 void add_float(const void* a, const void* b, void* out, size_t count);

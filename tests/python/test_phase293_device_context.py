@@ -4,6 +4,8 @@ import concurrent.futures
 import openkl as okl
 from openkl import array as ka, klarray as kla, numpy as knp
 
+GPU_DEVICE_NAMES = ("metal", "cuda", "gpu") if (okl.is_metal_available() or okl.is_cuda_available()) else ("cpu",)
+
 def test_sync_device_context():
     prev = okl.get_device()
     try:
@@ -13,7 +15,7 @@ def test_sync_device_context():
         with okl.device("gpu"):
             assert okl.get_device() == "gpu"
             arr = ka.zeros((8, 8))
-            assert arr.device.lower() in ("metal", "cuda", "gpu")
+            assert arr.device.lower() in GPU_DEVICE_NAMES
             
             with okl.device("cpu"):
                 assert okl.get_device() == "cpu"
@@ -38,7 +40,7 @@ def test_async_device_context():
             async with okl.device("gpu"):
                 assert okl.get_device() == "gpu"
                 arr = kla.ones((4, 4))
-                assert arr.device.lower() in ("metal", "cuda", "gpu")
+                assert arr.device.lower() in GPU_DEVICE_NAMES
                 
                 await asyncio.sleep(0.01)
                 assert okl.get_device() == "gpu"
@@ -71,7 +73,7 @@ def test_asyncio_interleaved_coroutines_isolation():
                 for _ in range(10):
                     gpu_checks.append(okl.get_device() == "gpu")
                     arr = ka.zeros((4, 4))
-                    gpu_checks.append(arr.device.lower() in ("metal", "cuda", "gpu"))
+                    gpu_checks.append(arr.device.lower() in GPU_DEVICE_NAMES)
                     await asyncio.sleep(0.002)
 
         try:
@@ -109,7 +111,7 @@ def test_32_concurrent_threads_no_leakage():
                 if target == "cpu":
                     checks.append(arr.device.lower() == "cpu")
                 else:
-                    checks.append(arr.device.lower() in ("metal", "cuda", "gpu"))
+                    checks.append(arr.device.lower() in GPU_DEVICE_NAMES)
         results[thread_idx] = all(checks)
 
     try:

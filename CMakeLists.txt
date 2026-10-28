@@ -30,6 +30,7 @@ endif()
 # ==============================================================================
 option(OPENKL_ENABLE_METAL "Enable Apple Metal GPU acceleration" OFF)
 option(OPENKL_ENABLE_CUDA  "Enable NVIDIA CUDA GPU acceleration" OFF)
+option(OPENKL_ENABLE_HIP "Enable experimental AMD HIP acceleration" OFF)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -46,6 +47,17 @@ if(CMAKE_CUDA_COMPILER)
     message(STATUS "[OpenKL] NVIDIA CUDA compiler detected: ${CMAKE_CUDA_COMPILER}. Enabling CUDA acceleration.")
 else()
     message(STATUS "[OpenKL] NVIDIA CUDA compiler (nvcc) not detected. CUDA acceleration disabled on this host.")
+endif()
+
+if(OPENKL_ENABLE_HIP)
+    if(CMAKE_VERSION VERSION_LESS 3.21)
+        message(FATAL_ERROR "The HIP backend requires CMake 3.21 or newer")
+    endif()
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "The experimental HIP backend currently targets Linux")
+    endif()
+    enable_language(HIP)
+    find_package(hip REQUIRED CONFIG)
 endif()
 
 # ==============================================================================
@@ -224,6 +236,10 @@ if(OPENKL_ENABLE_CUDA)
     list(APPEND OPENKL_CORE_SOURCES src/cuda/cuda_engine.cu src/cuda/cuda_gds.cpp)
 endif()
 
+if(OPENKL_ENABLE_HIP)
+    list(APPEND OPENKL_CORE_SOURCES src/hip/hip_engine.hip)
+    set_source_files_properties(src/hip/hip_engine.hip PROPERTIES LANGUAGE HIP)
+endif()
 add_library(openkl_core STATIC ${OPENKL_CORE_SOURCES})
 target_include_directories(openkl_core PUBLIC ${OPENKL_INCLUDE_DIRS})
 
@@ -253,6 +269,12 @@ if(OPENKL_ENABLE_CUDA)
         CUDA_STANDARD 17
         CUDA_STANDARD_REQUIRED ON
     )
+endif()
+
+if(OPENKL_ENABLE_HIP)
+    target_compile_definitions(openkl_core PUBLIC OPENKL_ENABLE_HIP)
+    target_link_libraries(openkl_core PUBLIC hip::host)
+    set_target_properties(openkl_core PROPERTIES HIP_STANDARD 17 HIP_STANDARD_REQUIRED ON)
 endif()
 
 # ==============================================================================
@@ -300,6 +322,25 @@ set_target_properties(_openkl PROPERTIES
 # Testing Targets
 # ==============================================================================
 enable_testing()
+
+add_executable(openkl_cpu_reduction_bench EXCLUDE_FROM_ALL benchmarks/bench_cpu_reductions.cpp)
+target_link_libraries(openkl_cpu_reduction_bench PRIVATE openkl_core)
+target_include_directories(openkl_cpu_reduction_bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+add_executable(openkl_device_runtime_tests tests/cpp/test_device_runtime.cpp)
+target_link_libraries(openkl_device_runtime_tests PRIVATE openkl_core)
+target_include_directories(openkl_device_runtime_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+add_test(NAME DeviceRuntime COMMAND openkl_device_runtime_tests)
+set_tests_properties(DeviceRuntime PROPERTIES LABELS "backend-parity" TIMEOUT 120)
+
+add_executable(openkl_backend_parity tests/cpp/test_backend_parity.cpp)
+target_link_libraries(openkl_backend_parity PRIVATE openkl_core)
+target_include_directories(openkl_backend_parity PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+foreach(backend cpu metal cuda hip)
+    add_test(NAME BackendParity_${backend} COMMAND openkl_backend_parity ${backend})
+    set_tests_properties(BackendParity_${backend} PROPERTIES
+        SKIP_RETURN_CODE 77 LABELS "backend-parity" TIMEOUT 120)
+endforeach()
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/test_main.cpp")
     add_executable(openkl_cpp_tests tests/cpp/test_main.cpp)

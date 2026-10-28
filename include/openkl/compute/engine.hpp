@@ -11,6 +11,7 @@ class Engine {
 public:
     static bool is_metal_available();
     static bool is_cuda_available();
+    static bool is_hip_available();
     static std::string get_device_info();
 
     // Reductions & Statistics

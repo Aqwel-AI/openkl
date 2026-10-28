@@ -6,6 +6,7 @@
 #include <functional>
 #include <chrono>
 #include <vector>
+#include "openkl/device/completion.hpp"
 
 namespace openkl {
 
@@ -27,6 +28,9 @@ public:
     void launch(std::function<void()> task);
     void synchronize();
     bool query() const;
+    void begin_batch();
+    void end_batch();
+    void track_completion(std::shared_ptr<Completion> completion);
 
     // Event operations
     void record_event(std::shared_ptr<Event> event);
@@ -39,7 +43,19 @@ private:
     uint64_t stream_id_;
     void* native_handle_ = nullptr;
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    std::shared_ptr<Impl> impl_;
+};
+
+class StreamBatch {
+    std::shared_ptr<Stream> stream_;
+    bool active_ = false;
+public:
+    explicit StreamBatch(std::shared_ptr<Stream> stream) : stream_(std::move(stream)) {}
+    StreamBatch(const StreamBatch&) = delete;
+    StreamBatch(StreamBatch&&) = default;
+    void enter() { stream_->begin_batch(); active_ = true; }
+    void exit() { if (active_) { active_ = false; stream_->end_batch(); } }
+    ~StreamBatch() { if (active_) try { exit(); } catch (...) {} }
 };
 
 class Event : public std::enable_shared_from_this<Event> {

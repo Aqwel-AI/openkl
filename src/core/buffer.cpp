@@ -2,6 +2,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>
+#include <algorithm>
+#include <exception>
 
 #ifdef OPENKL_ENABLE_METAL
 #include "../metal/metal_engine.h"
@@ -9,6 +11,9 @@
 
 #ifdef OPENKL_ENABLE_CUDA
 #include "../cuda/cuda_engine.h"
+#endif
+#ifdef OPENKL_ENABLE_HIP
+#include "../hip/hip_engine.h"
 #endif
 
 namespace openkl {
@@ -28,7 +33,9 @@ Buffer::Buffer(Buffer&& other) noexcept
       device_(other.device_),
       native_handle_(other.native_handle_),
       is_owned_(other.is_owned_),
-      custom_deleter_(std::move(other.custom_deleter_)) {
+      custom_deleter_(std::move(other.custom_deleter_)),
+      pending_(other.pending_.exchange(false)),
+      completions_(std::move(other.completions_)) {
     other.data_ = nullptr;
     other.size_ = 0;
     other.native_handle_ = nullptr;
@@ -44,12 +51,41 @@ Buffer& Buffer::operator=(Buffer&& other) noexcept {
         native_handle_ = other.native_handle_;
         is_owned_ = other.is_owned_;
         custom_deleter_ = std::move(other.custom_deleter_);
+        completions_ = std::move(other.completions_);
+        pending_.store(other.pending_.exchange(false));
         other.data_ = nullptr;
         other.size_ = 0;
         other.native_handle_ = nullptr;
         other.is_owned_ = true;
     }
     return *this;
+}
+
+void Buffer::add_completion(std::shared_ptr<Completion> completion) {
+    if (!completion) return;
+    std::lock_guard<std::mutex> lock(completion_mutex_);
+    if (std::find(completions_.begin(), completions_.end(), completion) == completions_.end())
+        completions_.push_back(std::move(completion));
+    pending_.store(true, std::memory_order_release);
+}
+void Buffer::synchronize(const std::shared_ptr<Completion>& except) const {
+    std::vector<std::shared_ptr<Completion>> waiting;
+    {
+        std::lock_guard<std::mutex> lock(completion_mutex_);
+        for (auto& completion : completions_) if (completion != except) waiting.push_back(completion);
+    }
+    std::exception_ptr error;
+    for (auto& completion : waiting) {
+        try { completion->wait(); } catch (...) { if (!error) error = std::current_exception(); }
+    }
+    if (error) std::rethrow_exception(error);
+    {
+        std::lock_guard<std::mutex> lock(completion_mutex_);
+        completions_.erase(std::remove_if(completions_.begin(), completions_.end(), [&](const auto& item) {
+            return std::find(waiting.begin(), waiting.end(), item) != waiting.end();
+        }), completions_.end());
+        pending_.store(!completions_.empty(), std::memory_order_release);
+    }
 }
 
 void Buffer::allocate() {
@@ -59,6 +95,7 @@ void Buffer::allocate() {
         return;
     }
 
+    if (size_ > SIZE_MAX - 63) throw std::bad_alloc();
     size_t alloc_bytes = (size_ + 63) & ~size_t(63); // round up to multiple of 64
 
 #ifdef OPENKL_ENABLE_METAL
@@ -83,7 +120,19 @@ void Buffer::allocate() {
         device_ = DeviceType::CPU;
     }
 #endif
+#ifdef OPENKL_ENABLE_HIP
+    if (device_ == DeviceType::HIP && hip::is_available()) {
+        data_ = hip::allocate_managed(alloc_bytes);
+        if (data_) {
+            native_handle_ = data_;
+            return;
+        }
+        // Fallback to CPU if allocation failed
+        device_ = DeviceType::CPU;
+    }
+#endif
 
+    device_ = DeviceType::CPU; // Report the actual allocation after an unavailable-backend fallback.
     // Standard 64-byte aligned CPU allocation
 #if defined(_MSC_VER)
     data_ = _aligned_malloc(alloc_bytes, 64);
@@ -103,6 +152,13 @@ void Buffer::allocate() {
 }
 
 void Buffer::deallocate() {
+    // Metal command buffers retain their native MTLBuffers. Other allocations
+    // need their pending users drained before releasing the underlying pointer.
+    if (pending_.load() && device_ != DeviceType::Metal) {
+        try { synchronize(); } catch (...) { /* Failures surface at explicit read/sync boundaries. */ }
+    }
+    completions_.clear();
+    pending_.store(false);
     if (custom_deleter_) {
         custom_deleter_();
         custom_deleter_ = nullptr;
@@ -130,6 +186,14 @@ void Buffer::deallocate() {
 #ifdef OPENKL_ENABLE_CUDA
     if (device_ == DeviceType::CUDA && data_) {
         cuda::free_managed(data_);
+        data_ = nullptr;
+        native_handle_ = nullptr;
+        return;
+    }
+#endif
+#ifdef OPENKL_ENABLE_HIP
+    if (device_ == DeviceType::HIP && data_) {
+        hip::free_managed(data_);
         data_ = nullptr;
         native_handle_ = nullptr;
         return;

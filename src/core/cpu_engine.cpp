@@ -1,9 +1,13 @@
 #include "cpu_engine.hpp"
+#include "reduction_executor.hpp"
+#include "openkl/device/profiler.hpp"
+#include <type_traits>
 #include <cmath>
 #include <limits>
 #include <algorithm>
 #include <stdexcept>
 #include <vector>
+#include <cstring>
 
 namespace openkl {
 namespace cpu {
@@ -12,206 +16,170 @@ namespace cpu {
 // Reductions & Statistics
 // ==============================================================================
 
-double sum(const Column& col) {
-    size_t n = col.size();
-    if (n == 0) return 0.0;
+void set_reduction_threads(size_t threads) {
+    if (!threads || threads > 8) throw std::invalid_argument("Reduction threads must be between 1 and 8");
+    detail::reduction_threads.store(threads);
+}
+size_t get_reduction_threads() { return detail::reduction_threads.load(); }
+void set_reduction_threshold(size_t elements) {
+    if (!elements) throw std::invalid_argument("Reduction threshold must be positive");
+    detail::reduction_threshold.store(elements);
+}
+size_t get_reduction_threshold() { return detail::reduction_threshold.load(); }
 
+namespace {
+template<class F> double numeric_column(const Column& col, F fn) {
     switch (col.type()) {
-        case DataType::Float32: {
-            const float* p = col.data<float>();
-            float total = 0.0f;
-            #pragma clang loop vectorize(enable)
-            for (size_t i = 0; i < n; ++i) total += p[i];
-            return static_cast<double>(total);
-        }
-        case DataType::Float64: {
-            const double* p = col.data<double>();
-            double total = 0.0;
-            #pragma clang loop vectorize(enable)
-            for (size_t i = 0; i < n; ++i) total += p[i];
-            return total;
-        }
-        case DataType::Int32: {
-            const int32_t* p = col.data<int32_t>();
-            int64_t total = 0;
-            #pragma clang loop vectorize(enable)
-            for (size_t i = 0; i < n; ++i) total += p[i];
-            return static_cast<double>(total);
-        }
-        case DataType::Int64: {
-            const int64_t* p = col.data<int64_t>();
-            int64_t total = 0;
-            #pragma clang loop vectorize(enable)
-            for (size_t i = 0; i < n; ++i) total += p[i];
-            return static_cast<double>(total);
-        }
+        case DataType::Float32: return fn(col.data<float>());
+        case DataType::Float64: return fn(col.data<double>());
+        case DataType::Int32: return fn(col.data<int32_t>());
+        case DataType::Int64: return fn(col.data<int64_t>());
         case DataType::UInt8:
-        case DataType::Bool: {
-            const uint8_t* p = col.data<uint8_t>();
-            uint64_t total = 0;
-            #pragma clang loop vectorize(enable)
-            for (size_t i = 0; i < n; ++i) total += p[i];
-            return static_cast<double>(total);
-        }
-        default:
-            throw std::runtime_error("Unsupported data type for CPU sum");
+        case DataType::Bool: return fn(col.data<uint8_t>());
+        default: throw std::runtime_error("Unsupported data type for CPU reduction");
     }
+}
+#if defined(__SIZEOF_INT128__)
+using IntegerAccumulator = __int128_t;
+#else
+using IntegerAccumulator = long double;
+#endif
+// Null bitmaps use Arrow validity bits. Reductions skip invalid payloads;
+// floating NaNs in valid entries retain normal (propagating) numeric semantics.
+std::shared_ptr<Column> compact_nullable(const Column& col) {
+    if (!col.has_nulls()) return {};
+    if (col.type() != DataType::Float32 && col.type() != DataType::Float64 &&
+        col.type() != DataType::Int32 && col.type() != DataType::Int64 &&
+        col.type() != DataType::UInt8 && col.type() != DataType::Bool)
+        throw std::runtime_error("Unsupported nullable dtype for CPU reduction");
+    size_t required = col.size() / 8 + (col.size() % 8 != 0);
+    if (col.null_bitmap()->size() < required) throw std::invalid_argument("Null bitmap is shorter than the column");
+    const uint8_t* bitmap = col.null_bitmap()->as<uint8_t>();
+    auto valid = [&](size_t i) { return (bitmap[i / 8] & (1u << (i % 8))) != 0; };
+    size_t count = 0;
+    for (size_t i = 0; i < col.size(); ++i) count += valid(i);
+    if (count == col.size()) return {};
+    auto output = Column::create(col.type(), count, DeviceType::CPU);
+    const char* source = static_cast<const char*>(col.buffer()->data());
+    char* target = static_cast<char*>(output->buffer()->data());
+    size_t width = data_type_size(col.type()), index = 0;
+    for (size_t i = 0; i < col.size(); ++i) if (valid(i)) {
+        std::memcpy(target + index * width, source + i * width, width);
+        ++index;
+    }
+    return output;
+}
+struct Moments { size_t count = 0; long double mean = 0, m2 = 0; };
+}
+
+double sum(const Column& col) {
+    if (auto valid = compact_nullable(col)) return sum(*valid);
+    std::optional<ScopedOperationProfile> profile;
+    if (DeviceProfiler::instance().is_active()) profile.emplace("sum", col.type(), DeviceType::CPU, col.size());
+    if (!col.size()) return 0;
+    return numeric_column(col, [&](const auto* p) -> double {
+        using T = std::remove_cv_t<std::remove_pointer_t<decltype(p)>>;
+        using Acc = std::conditional_t<std::is_floating_point_v<T>, double, IntegerAccumulator>;
+        auto partials = detail::chunks(col.size(), [&](size_t begin, size_t end) {
+            Acc total = 0;
+#if defined(__clang__)
+            #pragma clang loop vectorize(enable)
+#endif
+            for (size_t i = begin; i < end; ++i) total += p[i];
+            return total;
+        });
+        Acc total = 0;
+        for (auto partial : partials) total += partial;
+        return static_cast<double>(total);
+    });
 }
 
 double mean(const Column& col) {
-    if (col.size() == 0) return 0.0;
-    return sum(col) / static_cast<double>(col.size());
+    if (auto valid = compact_nullable(col)) return mean(*valid);
+    std::optional<ScopedOperationProfile> profile;
+    if (DeviceProfiler::instance().is_active()) profile.emplace("mean", col.type(), DeviceType::CPU, col.size());
+    return col.size() ? sum(col) / static_cast<double>(col.size()) : 0;
 }
 
+template<bool Minimum> double extremum(const Column& col) {
+    if (!col.size()) return std::numeric_limits<double>::quiet_NaN();
+    return numeric_column(col, [&](const auto* p) -> double {
+        using T = std::remove_cv_t<std::remove_pointer_t<decltype(p)>>;
+        auto partials = detail::chunks(col.size(), [&](size_t begin, size_t end) {
+            T value = p[begin];
+            for (size_t i = begin; i < end; ++i) {
+                if constexpr (std::is_floating_point_v<T>) if (std::isnan(p[i])) return p[i];
+                if (Minimum ? p[i] < value : p[i] > value) value = p[i];
+            }
+            return value;
+        });
+        T value = partials[0];
+        for (T partial : partials) {
+            if constexpr (std::is_floating_point_v<T>) if (std::isnan(partial)) return partial;
+            if (Minimum ? partial < value : partial > value) value = partial;
+        }
+        return static_cast<double>(value);
+    });
+}
 double min(const Column& col) {
-    size_t n = col.size();
-    if (n == 0) return std::numeric_limits<double>::quiet_NaN();
-
-    switch (col.type()) {
-        case DataType::Float32: {
-            const float* p = col.data<float>();
-            float val = p[0];
-            for (size_t i = 1; i < n; ++i) if (p[i] < val) val = p[i];
-            return static_cast<double>(val);
-        }
-        case DataType::Float64: {
-            const double* p = col.data<double>();
-            double val = p[0];
-            for (size_t i = 1; i < n; ++i) if (p[i] < val) val = p[i];
-            return val;
-        }
-        case DataType::Int32: {
-            const int32_t* p = col.data<int32_t>();
-            int32_t val = p[0];
-            for (size_t i = 1; i < n; ++i) if (p[i] < val) val = p[i];
-            return static_cast<double>(val);
-        }
-        case DataType::Int64: {
-            const int64_t* p = col.data<int64_t>();
-            int64_t val = p[0];
-            for (size_t i = 1; i < n; ++i) if (p[i] < val) val = p[i];
-            return static_cast<double>(val);
-        }
-        case DataType::UInt8:
-        case DataType::Bool: {
-            const uint8_t* p = col.data<uint8_t>();
-            uint8_t val = p[0];
-            for (size_t i = 1; i < n; ++i) if (p[i] < val) val = p[i];
-            return static_cast<double>(val);
-        }
-        default:
-            throw std::runtime_error("Unsupported data type for CPU min");
-    }
-}
-
+    if (auto valid = compact_nullable(col)) return min(*valid);
+    std::optional<ScopedOperationProfile> profile;
+    if (DeviceProfiler::instance().is_active()) profile.emplace("min", col.type(), DeviceType::CPU, col.size()); return extremum<true>(col); }
 double max(const Column& col) {
-    size_t n = col.size();
-    if (n == 0) return std::numeric_limits<double>::quiet_NaN();
-
-    switch (col.type()) {
-        case DataType::Float32: {
-            const float* p = col.data<float>();
-            float val = p[0];
-            for (size_t i = 1; i < n; ++i) if (p[i] > val) val = p[i];
-            return static_cast<double>(val);
-        }
-        case DataType::Float64: {
-            const double* p = col.data<double>();
-            double val = p[0];
-            for (size_t i = 1; i < n; ++i) if (p[i] > val) val = p[i];
-            return val;
-        }
-        case DataType::Int32: {
-            const int32_t* p = col.data<int32_t>();
-            int32_t val = p[0];
-            for (size_t i = 1; i < n; ++i) if (p[i] > val) val = p[i];
-            return static_cast<double>(val);
-        }
-        case DataType::Int64: {
-            const int64_t* p = col.data<int64_t>();
-            int64_t val = p[0];
-            for (size_t i = 1; i < n; ++i) if (p[i] > val) val = p[i];
-            return static_cast<double>(val);
-        }
-        case DataType::UInt8:
-        case DataType::Bool: {
-            const uint8_t* p = col.data<uint8_t>();
-            uint8_t val = p[0];
-            for (size_t i = 1; i < n; ++i) if (p[i] > val) val = p[i];
-            return static_cast<double>(val);
-        }
-        default:
-            throw std::runtime_error("Unsupported data type for CPU max");
-    }
-}
+    if (auto valid = compact_nullable(col)) return max(*valid);
+    std::optional<ScopedOperationProfile> profile;
+    if (DeviceProfiler::instance().is_active()) profile.emplace("max", col.type(), DeviceType::CPU, col.size()); return extremum<false>(col); }
 
 double var(const Column& col, size_t ddof) {
-    size_t n = col.size();
-    if (n <= ddof) return std::numeric_limits<double>::quiet_NaN();
-
-    double avg = mean(col);
-    double sum_sq = 0.0;
-
-    switch (col.type()) {
-        case DataType::Float32: {
-            const float* p = col.data<float>();
-            float a = static_cast<float>(avg);
+    if (auto valid = compact_nullable(col)) return var(*valid, ddof);
+    std::optional<ScopedOperationProfile> profile;
+    if (DeviceProfiler::instance().is_active()) profile.emplace("var", col.type(), DeviceType::CPU, col.size());
+    if (col.size() <= ddof) return std::numeric_limits<double>::quiet_NaN();
+    return numeric_column(col, [&](const auto* p) -> double {
+        // A common origin keeps high-offset inputs stable across all chunks.
+        using T = std::remove_cv_t<std::remove_pointer_t<decltype(p)>>;
+        auto shifted = [&](size_t i) -> long double {
+            if constexpr (std::is_integral_v<T>)
+                return static_cast<long double>(static_cast<IntegerAccumulator>(p[i]) - static_cast<IntegerAccumulator>(p[0]));
+            else return static_cast<long double>(p[i]) - static_cast<long double>(p[0]);
+        };
+        auto partials = detail::chunks(col.size(), [&](size_t begin, size_t end) {
+            Moments m;
+            m.count = end - begin;
+            long double total = 0;
+#if defined(__clang__)
             #pragma clang loop vectorize(enable)
-            for (size_t i = 0; i < n; ++i) {
-                float diff = p[i] - a;
-                sum_sq += static_cast<double>(diff * diff);
-            }
-            break;
-        }
-        case DataType::Float64: {
-            const double* p = col.data<double>();
+#endif
+            for (size_t i = begin; i < end; ++i) total += shifted(i);
+            m.mean = total / m.count;
+            long double square_total = 0;
+#if defined(__clang__)
             #pragma clang loop vectorize(enable)
-            for (size_t i = 0; i < n; ++i) {
-                double diff = p[i] - avg;
-                sum_sq += diff * diff;
+#endif
+            for (size_t i = begin; i < end; ++i) {
+                long double delta = shifted(i) - m.mean;
+                square_total += delta * delta;
             }
-            break;
+            m.m2 = square_total;
+            return m;
+        });
+        Moments total;
+        for (auto m : partials) {
+            if (!total.count) { total = m; continue; }
+            long double delta = m.mean - total.mean;
+            size_t count = total.count + m.count;
+            total.m2 += m.m2 + delta * delta * (static_cast<long double>(total.count) / count) * m.count;
+            total.mean += delta * (static_cast<long double>(m.count) / count);
+            total.count = count;
         }
-        case DataType::Int32: {
-            const int32_t* p = col.data<int32_t>();
-            #pragma clang loop vectorize(enable)
-            for (size_t i = 0; i < n; ++i) {
-                double diff = static_cast<double>(p[i]) - avg;
-                sum_sq += diff * diff;
-            }
-            break;
-        }
-        case DataType::Int64: {
-            const int64_t* p = col.data<int64_t>();
-            #pragma clang loop vectorize(enable)
-            for (size_t i = 0; i < n; ++i) {
-                double diff = static_cast<double>(p[i]) - avg;
-                sum_sq += diff * diff;
-            }
-            break;
-        }
-        case DataType::UInt8:
-        case DataType::Bool: {
-            const uint8_t* p = col.data<uint8_t>();
-            #pragma clang loop vectorize(enable)
-            for (size_t i = 0; i < n; ++i) {
-                double diff = static_cast<double>(p[i]) - avg;
-                sum_sq += diff * diff;
-            }
-            break;
-        }
-        default:
-            throw std::runtime_error("Unsupported data type for CPU var");
-    }
-
-    return sum_sq / static_cast<double>(n - ddof);
+        return static_cast<double>(total.m2 / (total.count - ddof));
+    });
 }
 
 double std(const Column& col, size_t ddof) {
-    double v = var(col, ddof);
-    if (std::isnan(v) || v < 0.0) return std::numeric_limits<double>::quiet_NaN();
-    return std::sqrt(v);
-}
+    if (auto valid = compact_nullable(col)) return std(*valid, ddof);
+    std::optional<ScopedOperationProfile> profile;
+    if (DeviceProfiler::instance().is_active()) profile.emplace("std", col.type(), DeviceType::CPU, col.size()); return std::sqrt(var(col, ddof)); }
 
 // ==============================================================================
 // Unary Math Functions

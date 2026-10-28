@@ -1,5 +1,6 @@
 #include "openkl/ndarray.hpp"
 #include "openkl/device/dispatcher.hpp"
+#include "openkl/device/profiler.hpp"
 #include "openkl/device/coexec.hpp"
 #include "openkl/device/context.hpp"
 #include "openkl/engine/heterogeneous_splitter.hpp"
@@ -21,6 +22,9 @@
 
 #ifdef OPENKL_ENABLE_CUDA
 #include "../cuda/cuda_engine.h"
+#endif
+#ifdef OPENKL_ENABLE_HIP
+#include "../hip/hip_engine.h"
 #endif
 
 namespace openkl {
@@ -253,7 +257,7 @@ bool NDArray::is_f_contiguous() const noexcept {
     return true;
 }
 
-bool NDArray::is_aligned(size_t alignment) const noexcept {
+bool NDArray::is_aligned(size_t alignment) const {
     if (!raw_data()) return true;
     return (reinterpret_cast<uintptr_t>(raw_data()) % alignment) == 0;
 }
@@ -1165,6 +1169,42 @@ static std::shared_ptr<NDArray> apply_binary_op(const NDArray& a_in, const NDArr
     DataType target_dtype = use_forced ? force_type : NDArray::promote_types(a_bc->dtype(), b_bc->dtype());
 
     DeviceType dev = DeviceCoExecutionManager::promote_device(a_in.device(), b_in.device());
+    const char* operation = "binary";
+    if constexpr (std::is_same_v<Op, OpAdd>) operation = "add";
+    else if constexpr (std::is_same_v<Op, OpSub>) operation = "subtract";
+    else if constexpr (std::is_same_v<Op, OpMul>) operation = "multiply";
+    else if constexpr (std::is_same_v<Op, OpDiv>) operation = "divide";
+    ScopedOperationProfile profile(operation, target_dtype, DeviceType::CPU, a_bc->shape());
+    profile.event.requested_device = DeviceContextManager::get_thread_device();
+
+    if (DeviceContextManager::get_thread_device() == DeviceType::Auto) {
+        DispatchRequest request;
+        request.gpu = DeviceDispatcher::instance().primary_gpu_device();
+        request.dtype = target_dtype;
+        request.gpu_supported = target_dtype == DataType::Float32 &&
+            (std::is_same_v<Op, OpAdd> || std::is_same_v<Op, OpSub> ||
+             std::is_same_v<Op, OpMul> || std::is_same_v<Op, OpDiv>);
+        request.contiguous = a_bc->is_c_contiguous() && b_bc->is_c_contiguous();
+        request.operands = {{a_in.device(), a_in.nbytes(), a_in.device() == DeviceType::Metal},
+                            {b_in.device(), b_in.nbytes(), b_in.device() == DeviceType::Metal}};
+        request.flops = a_bc->size();
+        request.output_bytes = a_bc->size() * data_type_size(target_dtype);
+#ifdef OPENKL_ENABLE_METAL
+        if (request.gpu == DeviceType::Metal) request.available_gpu_bytes = metal::free_memory_bytes();
+#endif
+#ifdef OPENKL_ENABLE_CUDA
+        if (request.gpu == DeviceType::CUDA) request.available_gpu_bytes = cuda::free_memory_bytes();
+#endif
+#ifdef OPENKL_ENABLE_HIP
+        if (request.gpu == DeviceType::HIP) request.available_gpu_bytes = hip::free_memory_bytes();
+#endif
+
+        auto decision = DeviceDispatcher::choose(request, DeviceDispatcher::instance().cost_model(request.gpu));
+        dev = decision.device;
+        profile.event.dispatch_reason = decision.reason;
+        profile.event.estimated_transfer_bytes = decision.transfer_bytes;
+    }
+
     auto [a_aligned, b_aligned] = DeviceCoExecutionManager::instance().prepare_operands(*a_bc, *b_bc, dev);
 
     auto a_cast = (a_aligned->dtype() == target_dtype) ? a_aligned : a_aligned->astype(target_dtype, false);
@@ -1179,25 +1219,125 @@ static std::shared_ptr<NDArray> apply_binary_op(const NDArray& a_in, const NDArr
     }
 
     auto out = NDArray::create(a_cast->shape(), target_dtype, dev, false);
+#ifdef OPENKL_ENABLE_CUDA
+    if (dev == DeviceType::CUDA && target_dtype == DataType::Float32 &&
+        a_cast->is_c_contiguous() && b_cast->is_c_contiguous() &&
+        !a_cast->offset_bytes() && !b_cast->offset_bytes() &&
+        cuda::enqueue_binary(operation, a_cast->buffer(), b_cast->buffer(), out->buffer(), out->size())) {
+        profile.event.device = DeviceType::CUDA;
+        profile.event.timing_source = "host_enqueue";
+        return out;
+    }
+#endif
+
+#ifdef OPENKL_ENABLE_HIP
+    if (dev == DeviceType::HIP && target_dtype == DataType::Float32 &&
+        a_cast->is_c_contiguous() && b_cast->is_c_contiguous() &&
+        !a_cast->offset_bytes() && !b_cast->offset_bytes() &&
+        hip::enqueue_binary(operation, a_cast->buffer(), b_cast->buffer(), out->buffer(), out->size())) {
+        profile.event.device = DeviceType::HIP;
+        profile.event.timing_source = "host_enqueue";
+        return out;
+    }
+#endif
+
+#ifdef OPENKL_ENABLE_METAL
+    if (dev == DeviceType::Metal && target_dtype == DataType::Float32 &&
+        a_cast->is_c_contiguous() && b_cast->is_c_contiguous() &&
+        !a_cast->offset_bytes() && !b_cast->offset_bytes() &&
+        metal::enqueue_binary(operation, a_cast->buffer(), b_cast->buffer(), out->buffer(), out->size())) {
+        profile.event.device = DeviceType::Metal;
+        profile.event.timing_source = "host_enqueue";
+        return out;
+    }
+#endif
+
+#ifdef OPENKL_ENABLE_METAL
+    auto native_handle = [](const std::shared_ptr<NDArray>& array) -> void* {
+        return array->buffer() && array->raw_data() == array->buffer()->data()
+            ? array->buffer()->native_handle() : nullptr;
+    };
+#endif
+
 
 #ifdef OPENKL_ENABLE_METAL
     if (dev == DeviceType::Metal && metal::is_available() && a_cast->is_c_contiguous() && b_cast->is_c_contiguous() && target_dtype == DataType::Float32) {
         if constexpr (std::is_same_v<Op, OpAdd>) {
-            metal::add_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size());
+            metal::add_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size(),
+                native_handle(a_cast), native_handle(b_cast), native_handle(out));
+            profile.event.device = dev;
             return out;
         } else if constexpr (std::is_same_v<Op, OpSub>) {
-            metal::subtract_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size());
+            metal::subtract_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size(),
+                native_handle(a_cast), native_handle(b_cast), native_handle(out));
+            profile.event.device = dev;
             return out;
         } else if constexpr (std::is_same_v<Op, OpMul>) {
-            metal::multiply_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size());
+            metal::multiply_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size(),
+                native_handle(a_cast), native_handle(b_cast), native_handle(out));
+            profile.event.device = dev;
             return out;
         } else if constexpr (std::is_same_v<Op, OpDiv>) {
-            metal::divide_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size());
+            metal::divide_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size(),
+                native_handle(a_cast), native_handle(b_cast), native_handle(out));
+            profile.event.device = dev;
             return out;
         }
     }
 #endif
 
+#ifdef OPENKL_ENABLE_CUDA
+    if (dev == DeviceType::CUDA && cuda::is_available() && a_cast->is_c_contiguous() &&
+        b_cast->is_c_contiguous() && target_dtype == DataType::Float32) {
+        if constexpr (std::is_same_v<Op, OpAdd>) {
+            cuda::add_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size());
+            profile.event.device = dev;
+            return out;
+        }
+        else if constexpr (std::is_same_v<Op, OpSub>) {
+            cuda::subtract_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size());
+            profile.event.device = dev;
+            return out;
+        }
+        else if constexpr (std::is_same_v<Op, OpMul>) {
+            cuda::multiply_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size());
+            profile.event.device = dev;
+            return out;
+        }
+        else if constexpr (std::is_same_v<Op, OpDiv>) {
+            cuda::divide_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size());
+            profile.event.device = dev;
+            return out;
+        }
+    }
+#endif
+#ifdef OPENKL_ENABLE_HIP
+    if (dev == DeviceType::HIP && hip::is_available() && a_cast->is_c_contiguous() &&
+        b_cast->is_c_contiguous() && target_dtype == DataType::Float32) {
+        if constexpr (std::is_same_v<Op, OpAdd>) {
+            hip::add_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size());
+            profile.event.device = dev;
+            return out;
+        }
+        else if constexpr (std::is_same_v<Op, OpSub>) {
+            hip::subtract_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size());
+            profile.event.device = dev;
+            return out;
+        }
+        else if constexpr (std::is_same_v<Op, OpMul>) {
+            hip::multiply_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size());
+            profile.event.device = dev;
+            return out;
+        }
+        else if constexpr (std::is_same_v<Op, OpDiv>) {
+            hip::divide_float(a_cast->raw_data(), b_cast->raw_data(), out->raw_data(), out->size());
+            profile.event.device = dev;
+            return out;
+        }
+    }
+#endif
+
+    if (dev != DeviceType::CPU) profile.event.fallback_reason = "no native kernel for operation, dtype, or layout";
     switch (target_dtype) {
 #if OPENKL_HAS_NATIVE_FP16
         case DataType::Float16:  run_binary_dispatch<fp16_t>(*a_cast, *b_cast, *out, op); break;

@@ -185,7 +185,8 @@ enum class DeviceType {
     Metal,
     CUDA,
     Auto,
-    HeterogeneousSplit
+    HeterogeneousSplit,
+    HIP
 };
 
 inline size_t data_type_size(DataType type) {
@@ -249,6 +250,7 @@ inline std::string device_type_name(DeviceType dev) {
         case DeviceType::CPU:   return "CPU";
         case DeviceType::Metal: return "Metal";
         case DeviceType::CUDA:  return "CUDA";
+        case DeviceType::HIP:   return "HIP";
         case DeviceType::Auto:  return "Auto";
         case DeviceType::HeterogeneousSplit: return "HeterogeneousSplit";
     }

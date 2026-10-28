@@ -4,11 +4,25 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "openkl/device/memory_pool.hpp"
+#include "openkl/core/buffer.hpp"
 
 namespace openkl {
 namespace metal {
 
 bool is_available();
+void* create_command_queue();
+void free_command_queue(void* handle);
+void begin_batch(void* queue, std::function<void(std::shared_ptr<Completion>)> track);
+void flush_batch();
+void end_batch();
+bool enqueue_binary(const char* operation, const std::shared_ptr<Buffer>& a,
+                    const std::shared_ptr<Buffer>& b, const std::shared_ptr<Buffer>& output,
+                    size_t count);
+MemoryPoolStats scratch_pool_stats();
+size_t free_memory_bytes();
+void trim_scratch_pool();
+void set_scratch_pool_limit(size_t bytes);
 std::string get_device_name();
 
 void* allocate_buffer(size_t bytes, void** out_native_handle);
