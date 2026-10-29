@@ -367,7 +367,7 @@ __device__ inline T block_reduce_min(T val) {
     }
     __syncthreads();
 
-    val = (threadIdx.x < (blockDim.x / warpSize)) ? shared[lane] : std::numeric_limits<T>::infinity();
+    val = (threadIdx.x < (blockDim.x / warpSize)) ? shared[lane] : static_cast<T>(CUDART_INF_F);
     if (wid == 0) {
         val = warp_reduce_min(val);
     }
@@ -386,7 +386,7 @@ __device__ inline T block_reduce_max(T val) {
     }
     __syncthreads();
 
-    val = (threadIdx.x < (blockDim.x / warpSize)) ? shared[lane] : -std::numeric_limits<T>::infinity();
+    val = (threadIdx.x < (blockDim.x / warpSize)) ? shared[lane] : -static_cast<T>(CUDART_INF_F);
     if (wid == 0) {
         val = warp_reduce_max(val);
     }
@@ -411,7 +411,7 @@ __global__ void k_sum(const InT* __restrict__ in, AccT* __restrict__ block_sums,
 }
 
 __global__ void k_min_float(const float* __restrict__ in, float* __restrict__ block_mins, size_t n) {
-    float acc = std::numeric_limits<float>::infinity();
+    float acc = CUDART_INF_F;
     for (size_t i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += blockDim.x * gridDim.x) {
         if (isnan(in[i]) || in[i] < acc) acc = in[i];
     }
@@ -422,7 +422,7 @@ __global__ void k_min_float(const float* __restrict__ in, float* __restrict__ bl
 }
 
 __global__ void k_max_float(const float* __restrict__ in, float* __restrict__ block_maxs, size_t n) {
-    float acc = -std::numeric_limits<float>::infinity();
+    float acc = -CUDART_INF_F;
     for (size_t i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += blockDim.x * gridDim.x) {
         if (isnan(in[i]) || in[i] > acc) acc = in[i];
     }
@@ -714,7 +714,14 @@ bool ordinary_host_pointer(const void* pointer) {
     cudaPointerAttributes attributes{};
     cudaError_t error = cudaPointerGetAttributes(&attributes, pointer);
     if (error != cudaSuccess) { (void)cudaGetLastError(); return true; }
-    return false; // Registered, device, and managed pointers use their existing path.
+    // Recent runtimes can report unregistered host memory successfully, rather
+    // than returning an invalid-pointer error. Device/managed storage must not
+    // be fed to a CPU staging memcpy.
+#ifdef OPENKL_GPU_HIP
+    return attributes.type == hipMemoryTypeHost || (!attributes.devicePointer && !attributes.isManaged);
+#else
+    return attributes.type == cudaMemoryTypeHost || attributes.type == cudaMemoryTypeUnregistered;
+#endif
 }
 bool try_chunked_add(const void* a, const void* b, void* output, size_t count, NativeGpuTrace& profile) {
     constexpr size_t chunk_bytes = 1024 * 1024, chunk_elements = chunk_bytes / sizeof(float);
@@ -830,17 +837,29 @@ public:
     bool submitted() const { std::lock_guard<std::mutex> lock(mutex_); return submitted_; }
     void submit() {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (error_) std::rethrow_exception(error_);
         if (submitted_) return;
-        DeviceGuard guard(device_);
-        check_cuda(cudaGraphInstantiateWithFlags(&executable_, graph_, 0), "GPU graph instantiation");
-        check_cuda(cudaEventRecord(start_, stream_), "GPU graph start");
-        check_cuda(cudaGraphLaunch(executable_, stream_), "GPU graph launch");
-        check_cuda(cudaEventRecord(done_, stream_), "GPU graph completion");
-        submitted_ = true;
+        try {
+            DeviceGuard guard(device_);
+            check_cuda(cudaGraphInstantiateWithFlags(&executable_, graph_, 0), "GPU graph instantiation");
+            check_cuda(cudaEventRecord(start_, stream_), "GPU graph start");
+            check_cuda(cudaGraphLaunch(executable_, stream_), "GPU graph launch");
+            check_cuda(cudaEventRecord(done_, stream_), "GPU graph completion");
+            submitted_ = true;
+        } catch (...) {
+            // A launch can succeed before recording its completion event fails.
+            // Drain that work before exposing a terminal failure or releasing
+            // owners. Never retry instantiation over a partially built graph.
+            auto failure = std::current_exception();
+            try { DeviceGuard guard(device_); (void)cudaStreamSynchronize(stream_); } catch (...) {}
+            error_ = failure;
+            submitted_ = true;
+            std::rethrow_exception(failure);
+        }
     }
     bool ready() const override {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (completed_) return true;
+        if (completed_ || error_) return true;
         if (!submitted_) return false;
         DeviceGuard guard(device_);
         return cudaEventQuery(done_) != cudaErrorNotReady;
@@ -905,11 +924,11 @@ public:
         DeviceGuard guard(device_);
         std::lock_guard<std::mutex> lock(mutex_);
         if (submitted_) throw std::runtime_error("GPU graph submitted during encoding");
+        dependencies_.push_back(dependency);
         cudaGraphNode_t node;
         check_cuda(cudaGraphAddEventWaitNode(&node, graph_, last_ ? &last_ : nullptr,
             last_ ? 1 : 0, producer->done_), "GPU graph dependency");
         last_ = node;
-        dependencies_.push_back(dependency);
     }
     bool encode(const char* operation, const std::shared_ptr<Buffer>& a,
                 const std::shared_ptr<Buffer>& b, const std::shared_ptr<Buffer>& out, size_t count) {
@@ -920,6 +939,8 @@ public:
         else if (name == "multiply") function = reinterpret_cast<void*>(k_multiply_float);
         else if (name == "divide") function = reinterpret_cast<void*>(k_divide_float);
         else return false;
+        if (count > a->size() / sizeof(float) || count > b->size() / sizeof(float) || count > out->size() / sizeof(float))
+            throw std::invalid_argument("GPU graph kernel exceeds its buffer bounds");
         DeviceGuard guard(device_);
         std::lock_guard<std::mutex> lock(mutex_);
         if (submitted_) return false;

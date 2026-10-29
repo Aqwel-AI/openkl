@@ -16,7 +16,8 @@ classifiers = [
     "Operating System :: POSIX :: Linux"
 ]
 dependencies = [
-    "numpy>=1.20"
+    "numpy>=1.20",
+    "prompt-toolkit>=3.0.43,<4"
 ]
 
 [project.optional-dependencies]

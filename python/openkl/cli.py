@@ -14,6 +14,7 @@ Supported Commands:
   openkl inspect <file>
   openkl bench [--rows N]
   openkl doctor
+  openkl ui
 """
 import sys
 import argparse
@@ -22,7 +23,7 @@ import platform
 import time
 
 # Version & Team Metadata
-VERSION = "0.1.0"
+from . import __version__ as VERSION
 TEAM = "Aqwel AI"
 AUTHOR = "Aksel Aghajanyan"
 LICENSE = "Apache-2.0"
@@ -67,6 +68,7 @@ def print_banner_and_info():
         print(f"  {W_DIM}(Backend details unavailable: {e}){RESET}")
 
     print(f"\n{W_BOLD}Available Commands:{RESET}")
+    print(f"  {W_BOLD}openkl / openkl ui           {RESET}{W_NORM}Open the interactive terminal workspace{RESET}")
     print(f"  {W_BOLD}openkl info                   {RESET}{W_NORM}Display hardware accelerator telemetry & team info{RESET}")
     print(f"  {W_BOLD}openkl version                {RESET}{W_NORM}Display version, author, and build metadata{RESET}")
     print(f"  {W_BOLD}openkl inspect <file>         {RESET}{W_NORM}Inspect dataset schema, row count, and preview{RESET}")
@@ -189,6 +191,7 @@ def main():
 
     # Subcommand: info
     subparsers.add_parser("info", help="Display hardware accelerators, team, and active backend info")
+    subparsers.add_parser("ui", help="Open the interactive terminal workspace")
 
     # Subcommand: version
     subparsers.add_parser("version", help="Display version and author metadata")
@@ -215,7 +218,17 @@ def main():
         cmd_version()
         return
 
-    if not args.subcommand or args.subcommand == "info":
+    if args.subcommand == "ui" or (not args.subcommand and sys.stdin.isatty() and sys.stdout.isatty()):
+        if not sys.stdin.isatty() or not sys.stdout.isatty():
+            parser.error("The terminal UI requires an interactive terminal. Use openkl --help for script commands.")
+        try:
+            from .tui import run
+        except ModuleNotFoundError as exc:
+            if exc.name == "prompt_toolkit" or exc.name.startswith("prompt_toolkit."):
+                parser.error("The terminal UI requires prompt-toolkit. Install it with: python -m pip install 'prompt-toolkit>=3.0.43,<4'")
+            raise
+        run()
+    elif not args.subcommand or args.subcommand == "info":
         cmd_info()
     elif args.subcommand == "version":
         cmd_version()

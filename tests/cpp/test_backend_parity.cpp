@@ -29,6 +29,7 @@ using Binary = std::function<void(const Values&, const Values&, Values&)>;
 struct Backend {
     Reduce sum, min, max;
     std::function<double(const std::vector<int32_t>&)> sum_int32;
+    std::function<double(const std::vector<int64_t>&)> sum_int64;
     std::vector<Binary> binary;
     std::function<void(const Values&, const Values&, std::vector<uint8_t>&)> greater;
 };
@@ -40,6 +41,7 @@ static auto column(const Values& values) {
 static Backend cpu_backend() {
     Backend b;
     b.sum_int32 = [](const std::vector<int32_t>& a) { return cpu::sum(*Column::from_vector(a, DeviceType::CPU)); };
+    b.sum_int64 = [](const std::vector<int64_t>& a) { return cpu::sum(*Column::from_vector(a, DeviceType::CPU)); };
     b.sum = [](const Values& a) { return cpu::sum(*column(a)); };
     b.min = [](const Values& a) { return cpu::min(*column(a)); };
     b.max = [](const Values& a) { return cpu::max(*column(a)); };
@@ -60,6 +62,7 @@ static Backend cpu_backend() {
 #define GPU_BACKEND(NS) \
     Backend b; \
     b.sum_int32 = [](const std::vector<int32_t>& a) { return NS::sum_int32(a.data(), a.size()); }; \
+    b.sum_int64 = [](const std::vector<int64_t>& a) { return NS::sum_int64(a.data(), a.size()); }; \
     b.sum = [](const Values& a) { return NS::sum_float(a.data(), a.size()); }; \
     b.min = [](const Values& a) { return NS::min_float(a.data(), a.size()); }; \
     b.max = [](const Values& a) { return NS::max_float(a.data(), a.size()); }; \
@@ -139,6 +142,30 @@ template <typename T> static void check_cpu_dtype(const std::vector<T>& values) 
     near(Engine::max(*col, DeviceType::CPU), static_cast<double>(*std::max_element(values.begin(), values.end())), "typed max", 0, 0);
 }
 
+#if defined(OPENKL_ENABLE_CUDA) || defined(OPENKL_ENABLE_HIP)
+static void check_pinned_transfers(const Backend& backend, void (*enable)(bool),
+                                   MemoryPoolStats (*stats)(), void (*trim)()) {
+    struct Reset { void (*enable)(bool); ~Reset() { enable(false); } } reset{enable};
+    trim();
+    // Above the two-slot threshold, with enough chunks to reuse a slot and an odd tail.
+    for (size_t n : {size_t{65539}, size_t{3 * 262144 + 17}}) {
+        Values a(n, 1), b(n, 2), out(n, NAN);
+        enable(true);
+        backend.binary[0](a, b, out);
+        for (float x : out) near(x, 3, "pinned result", 0, 0);
+        auto pinned = stats();
+        if (!pinned.allocations || pinned.active_bytes || pinned.cached_bytes > 32 * 1024 * 1024)
+            throw std::runtime_error("pinned transfer allocation or accounting failed");
+        // Aliased output must use the safe non-pipelined path.
+        backend.binary[0](a, b, a);
+        for (float x : a) near(x, 3, "aliased result", 0, 0);
+        enable(false);
+        backend.binary[0](a, b, out);
+        for (float x : out) near(x, 5, "pageable result", 0, 0);
+    }
+}
+#endif
+
 int main(int argc, char** argv) {
     if (argc < 2 || argc > 3 || (argc == 3 && std::string(argv[2]) != "--require")) {
         std::cerr << "Usage: openkl_backend_parity cpu|metal|cuda|hip [--require]\n";
@@ -195,6 +222,10 @@ int main(int argc, char** argv) {
         values.assign(257, INT32_MIN);
         near(backend.sum_int32(values), static_cast<double>(INT32_MIN) * values.size(), "wide negative sum", 0, 0);
     });
+    run("Int64 cancellation", [&] {
+        near(backend.sum_int64({INT64_MAX, 1, -INT64_MAX}), 1, "wide cancellation", 0, 0);
+        near(backend.sum_int64({INT64_MIN, -1, INT64_MAX}), -2, "negative cancellation", 0, 0);
+    });
     if (name != "cpu") run("native stream routing", [&] {
         auto stream = Stream::create(name == "metal" ? DeviceType::Metal : name == "hip" ? DeviceType::HIP : DeviceType::CUDA);
         if (!stream->native_handle()) throw std::runtime_error("stream has no native handle");
@@ -208,18 +239,14 @@ int main(int argc, char** argv) {
     });
 #ifdef OPENKL_ENABLE_CUDA
     if (name == "cuda") run("pinned transfer and pageable fallback", [&] {
-        cuda::trim_temporary_pools();
-        Values a(65539, 1.0f), b(65539, 2.0f), out(a.size(), NAN);
-        cuda::set_pinned_transfers_enabled(true);
-        cuda::add_float(a.data(), b.data(), out.data(), a.size());
-        for (float x : out) near(x, 3, "pinned result", 0, 0);
-        auto pinned = cuda::pinned_transfer_pool_stats();
-        if (!pinned.allocations || pinned.active_bytes || pinned.cached_bytes > 32 * 1024 * 1024)
-            throw std::runtime_error("pinned transfer allocation or accounting failed");
-        cuda::set_pinned_transfers_enabled(false);
-        cuda::add_float(a.data(), b.data(), out.data(), a.size());
-        cuda::set_pinned_transfers_enabled(true);
-        for (float x : out) near(x, 3, "pageable result", 0, 0);
+        check_pinned_transfers(backend, cuda::set_pinned_transfers_enabled,
+                               cuda::pinned_transfer_pool_stats, cuda::trim_temporary_pools);
+    });
+#endif
+#ifdef OPENKL_ENABLE_HIP
+    if (name == "hip") run("pinned transfer and pageable fallback", [&] {
+        check_pinned_transfers(backend, hip::set_pinned_transfers_enabled,
+                               hip::pinned_transfer_pool_stats, hip::trim_temporary_pools);
     });
 #endif
 #ifdef OPENKL_ENABLE_METAL

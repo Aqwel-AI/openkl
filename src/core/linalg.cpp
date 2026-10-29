@@ -141,6 +141,12 @@ std::shared_ptr<NDArray> matmul(const NDArray& a, const NDArray& b) {
                                            : b_aligned->astype(target_dt, false);
 
     auto out = NDArray::create({M, N}, target_dt, target_dev, false);
+    // BLAS requires positive leading dimensions even for an empty contraction.
+    if (out->size() == 0) return out;
+    if (K == 0) {
+        std::memset(out->raw_data(), 0, out->nbytes());
+        return out;
+    }
 
 #ifdef __APPLE__
     if (target_dt == DataType::Float64) {
@@ -1682,7 +1688,7 @@ std::shared_ptr<NDArray> NDArray::matmul(const NDArray& other) const {
         auto out = NDArray::create({static_cast<int64_t>(M), static_cast<int64_t>(N)}, DataType::Float32, dev, false);
 #ifdef OPENKL_ENABLE_METAL
         if (dev == DeviceType::Metal && metal::is_available()) {
-            if (profile) profile->event.device = DeviceType::Metal;
+            if (profile && K) profile->event.device = DeviceType::Metal;
             metal::matmul_float(left->raw_data(), right->raw_data(), out->raw_data(), M, K, N,
                 left->offset_bytes() ? nullptr : left->buffer()->native_handle(),
                 right->offset_bytes() ? nullptr : right->buffer()->native_handle(), out->buffer()->native_handle());

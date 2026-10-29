@@ -7,6 +7,7 @@ import math
 import platform
 from pathlib import Path
 import statistics
+import tempfile
 import time
 
 SCHEMA = 1
@@ -52,6 +53,20 @@ def _fit_bandwidth(points):
     return max(0.01, 1 / slope), max(0.0, ym - slope * xm)
 
 
+def _store_report(path, report):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         prefix=path.name + ".", suffix=".tmp", delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(json.dumps(report, indent=2) + "\n")
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def calibrate_devices(device=None, *, cache_path=None, force=False, repeats=5):
     """Measure Float32 add/GEMM costs and install a model for one available GPU.
 
@@ -80,7 +95,7 @@ def calibrate_devices(device=None, *, cache_path=None, force=False, repeats=5):
             if cached.get("identity") == identity:
                 _openkl.set_dispatch_cost_model(device, cached["rates"])
                 return {**cached, "cache_hit": True}
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, AttributeError):
             pass  # Invalid cache contents never become placement policy.
 
     measurements = {"cpu_add": [], "gpu_add": []}
@@ -124,8 +139,7 @@ def calibrate_devices(device=None, *, cache_path=None, force=False, repeats=5):
     report = {"identity": identity, "rates": rates, "measurements": measurements, "cache_hit": False,
               "method": "warm median; effective Float32 add and 192x192 GEMM costs; staged transfer includes allocation"}
     if path is not None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_name(path.name + ".tmp")
-        temporary.write_text(json.dumps(report, indent=2) + "\n")
-        temporary.replace(path)
+        # Each writer owns its temporary file; replace publishes one complete
+        # report atomically even when several callers share a cache path.
+        _store_report(path, report)
     return report

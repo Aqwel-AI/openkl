@@ -3,6 +3,7 @@
 #include "openkl/device/stream.hpp"
 #include "openkl/device/profiler.hpp"
 #include "core/cpu_engine.hpp"
+#include "openkl/compute/engine.hpp"
 #ifdef OPENKL_ENABLE_METAL
 #include "metal/metal_engine.h"
 #endif
@@ -11,6 +12,7 @@
 #include <cstdlib>
 #include <future>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 using namespace openkl;
@@ -113,6 +115,101 @@ static void reduction_tests() {
     for (auto& f : futures) require(f.get() == static_cast<double>(total), "concurrent reduction mismatch");
 }
 
+static void nullable_reduction_tests() {
+    auto column = Column::from_vector(std::vector<double>{1, 2, 3, 4}, DeviceType::CPU);
+    auto bitmap = Buffer::create(1, DeviceType::CPU);
+    bitmap->as<uint8_t>()[0] = 0x0f;
+    column->set_null_bitmap(bitmap);
+    require(Engine::sum(*column) == 10 && Engine::mean(*column) == 2.5, "all-valid bitmap changed reductions");
+    column->data<double>()[1] = std::numeric_limits<double>::max();
+    column->data<double>()[3] = NAN;
+    bitmap->as<uint8_t>()[0] = 0x05;
+    // A requested GPU reduction must safely fall back for masked payloads.
+    for (DeviceType device : {DeviceType::CPU, DeviceType::Metal, DeviceType::CUDA, DeviceType::HIP}) {
+        require(Engine::sum(*column, device) == 4 && Engine::mean(*column, device) == 2, "masked payload entered sum/mean");
+        require(Engine::min(*column, device) == 1 && Engine::max(*column, device) == 3, "masked payload entered extrema");
+        require(Engine::var(*column, 0, device) == 1 && Engine::var(*column, 1, device) == 2, "masked variance count or ddof is wrong");
+        require(std::abs(Engine::std(*column, 1, device) - std::sqrt(2.0)) < 1e-12, "masked std mismatch");
+        require(std::isnan(Engine::var(*column, 2, device)), "masked ddof >= valid count must be NaN");
+    }
+    bitmap->as<uint8_t>()[0] = 0x0d;
+    require(std::isnan(Engine::sum(*column)) && std::isnan(Engine::min(*column)) &&
+            std::isnan(Engine::max(*column)), "valid NaN was treated as a masked null");
+    bitmap->as<uint8_t>()[0] = 0;
+    require(Engine::sum(*column) == 0 && Engine::mean(*column) == 0, "all-null legacy empty sum/mean contract");
+    require(std::isnan(Engine::min(*column)) && std::isnan(Engine::max(*column)) &&
+            std::isnan(Engine::var(*column)) && std::isnan(Engine::std(*column)), "all-null extrema/statistics must be NaN");
+    auto invalid = Column::from_vector(std::vector<double>(9, 1), DeviceType::CPU);
+    invalid->set_null_bitmap(bitmap); // One byte cannot describe nine entries.
+    const std::vector<std::function<double()>> operations = {
+        [&] { return Engine::sum(*invalid); }, [&] { return Engine::mean(*invalid); },
+        [&] { return Engine::min(*invalid); }, [&] { return Engine::max(*invalid); },
+        [&] { return Engine::var(*invalid); }, [&] { return Engine::std(*invalid); },
+    };
+    for (const auto& operation : operations) {
+        bool rejected = false;
+        try { operation(); } catch (const std::invalid_argument&) { rejected = true; }
+        require(rejected, "short validity bitmap accepted");
+    }
+}
+
+class TestCompletion final : public Completion {
+    std::function<void()> wait_;
+    std::function<bool()> ready_;
+public:
+    TestCompletion(std::function<void()> wait, std::function<bool()> ready)
+        : wait_(std::move(wait)), ready_(std::move(ready)) {}
+    void wait() override { wait_(); }
+    bool ready() const override { return ready_(); }
+};
+
+static void buffer_completion_tests() {
+    auto buffer = Buffer::create(sizeof(int), DeviceType::CPU);
+    int* pointer = static_cast<int*>(buffer->device_data());
+    *pointer = 0;
+    std::promise<void> produced, entered;
+    auto producer = produced.get_future().share();
+    auto waiting = entered.get_future();
+    std::atomic<bool> notified{false};
+    auto fence = std::make_shared<TestCompletion>([&] {
+        if (!notified.exchange(true)) entered.set_value();
+        producer.get();
+    }, [&] { return producer.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
+    buffer->add_completion(fence);
+    buffer->add_completion(fence);
+    require(buffer->dependencies().size() == 1, "duplicate completion retained");
+    auto reader = std::async(std::launch::async, [buffer] { return buffer->as<int>()[0]; });
+    waiting.wait();
+    require(reader.wait_for(std::chrono::seconds(0)) == std::future_status::timeout, "host read exposed unfinished output");
+    *pointer = 42;
+    produced.set_value();
+    require(reader.get() == 42 && buffer->dependencies().empty(), "host read did not clear a completed fence");
+
+    Buffer source(sizeof(int), DeviceType::CPU);
+    int* moving = static_cast<int*>(source.device_data());
+    bool moved_waited = false;
+    source.add_completion(std::make_shared<TestCompletion>([&] { *moving = 7; moved_waited = true; }, [&] { return moved_waited; }));
+    Buffer moved(std::move(source));
+    require(source.data() == nullptr && moved.as<int>()[0] == 7 && moved_waited, "move construction lost a fence");
+    Buffer target(sizeof(int), DeviceType::CPU), incoming(sizeof(int), DeviceType::CPU);
+    bool old_drained = false, incoming_drained = false;
+    int* incoming_pointer = static_cast<int*>(incoming.device_data());
+    target.add_completion(std::make_shared<TestCompletion>([&] { old_drained = true; }, [&] { return old_drained; }));
+    incoming.add_completion(std::make_shared<TestCompletion>([&] { *incoming_pointer = 9; incoming_drained = true; }, [&] { return incoming_drained; }));
+    target = std::move(incoming);
+    require(old_drained && incoming.data() == nullptr && target.as<int>()[0] == 9, "move assignment freed pending storage or lost the incoming fence");
+
+    auto failed = Buffer::create(sizeof(int), DeviceType::CPU);
+    bool other_drained = false;
+    failed->add_completion(std::make_shared<TestCompletion>([] { throw std::runtime_error("expected completion failure"); }, [] { return true; }));
+    failed->add_completion(std::make_shared<TestCompletion>([&] { other_drained = true; }, [&] { return other_drained; }));
+    bool propagated = false;
+    try { failed->data(); } catch (const std::runtime_error&) { propagated = true; }
+    require(propagated && other_drained, "completion failure bypassed remaining users");
+    // Destroy while captured state is alive; failed fences remain observable.
+    failed.reset();
+}
+
 static void stream_tests() {
     auto first = Stream::create(), second = Stream::create();
     std::promise<void> entered, release;
@@ -160,7 +257,7 @@ static void profiler_tests() {
 
 int main() {
     try {
-        pool_tests(); dispatch_tests(); reduction_tests(); stream_tests(); profiler_tests();
+        pool_tests(); dispatch_tests(); reduction_tests(); nullable_reduction_tests(); buffer_completion_tests(); stream_tests(); profiler_tests();
         std::cout << "Pool, dispatch, reduction, stream, and profiler checks passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

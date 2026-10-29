@@ -77,10 +77,12 @@ public:
     std::shared_ptr<NDArray> base() const noexcept { return base_; }
 
     void* raw_data() {
-        return buffer_ ? static_cast<char*>(buffer_->data()) + offset_bytes_ : nullptr;
+        auto* data = buffer_ ? static_cast<char*>(buffer_->data()) : nullptr;
+        return data ? data + offset_bytes_ : nullptr;
     }
     const void* raw_data() const {
-        return buffer_ ? static_cast<const char*>(buffer_->data()) + offset_bytes_ : nullptr;
+        auto* data = buffer_ ? static_cast<const char*>(buffer_->data()) : nullptr;
+        return data ? data + offset_bytes_ : nullptr;
     }
 
     template<typename T>

@@ -45,6 +45,19 @@ def test_public_rectangular_matmul(backend):
     np.testing.assert_allclose((x @ y).to_numpy(), a @ b, rtol=2e-5, atol=1e-5)
 
 
+@pytest.mark.parametrize("shape", [(2, 0, 3), (0, 3, 2), (2, 3, 0)])
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+def test_public_empty_matrix_dimensions(backend, shape, dtype):
+    m, k, n = shape
+    a = np.empty((m, k), dtype=dtype)
+    b = np.empty((k, n), dtype=dtype)
+    x = okl.array(a, dtype=dtype, device=backend)
+    y = okl.array(b, dtype=dtype, device=backend)
+    result = (x @ y).to_numpy()
+    assert result.shape == (m, n)
+    np.testing.assert_array_equal(result, a @ b)
+
+
 def test_stream_python_failure_reaches_synchronize():
     stream = okl.Stream("cpu")
 

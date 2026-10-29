@@ -2909,6 +2909,7 @@ PYBIND11_MODULE(_openkl, m) {
         for (const auto& ev : DeviceProfiler::instance().events()) {
             py::dict d;
             d["op_name"] = ev.op_name;
+            d["dtype"] = data_type_name(ev.dtype);
             d["shape"] = ev.shape;
             d["duration_ns"] = ev.duration_ns;
             d["flops"] = ev.flops;

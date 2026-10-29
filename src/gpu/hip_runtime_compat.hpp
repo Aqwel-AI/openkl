@@ -42,6 +42,7 @@
 #define cudaMemsetAsync hipMemsetAsync
 #define __shfl_down_sync(mask, value, offset) __shfl_down(value, offset)
 #define CUDART_NAN_F NAN
+#define CUDART_INF_F INFINITY
 #define cudaGraph_t hipGraph_t
 #define cudaGraphExec_t hipGraphExec_t
 #define cudaGraphNode_t hipGraphNode_t

@@ -9,6 +9,7 @@
 #include "openkl/device/memory_pool.hpp"
 #include "openkl/device/stream.hpp"
 #include "openkl/device/profiler.hpp"
+#include "../core/cpu_engine.hpp"
 #include <unordered_map>
 #include <vector>
 #include <iostream>
@@ -881,6 +882,8 @@ public:
     }
     bool encode(const char* name, const std::shared_ptr<Buffer>& a,
                 const std::shared_ptr<Buffer>& b, const std::shared_ptr<Buffer>& out, size_t count) {
+        if (count > a->size() / sizeof(float) || count > b->size() / sizeof(float) || count > out->size() / sizeof(float))
+            throw std::invalid_argument("Metal batch kernel exceeds its buffer bounds");
         auto pipeline = MetalContext::instance().get_pipeline(name);
         if (!pipeline) throw std::runtime_error(std::string("Missing Metal kernel: ") + name);
         std::lock_guard<std::mutex> lock(mutex_);
@@ -1036,18 +1039,18 @@ double sum_int32(const void* data, size_t count, void* mtl_buf_handle) {
 
 double sum_double(const void* data, size_t count, void* mtl_buf_handle) {
     (void)mtl_buf_handle;
-    const double* p = static_cast<const double*>(data);
-    double total = 0.0;
-    for (size_t i = 0; i < count; ++i) total += p[i];
-    return total;
+    if (count > SIZE_MAX / sizeof(double)) throw std::overflow_error("Float64 sum byte count overflow");
+    auto buffer = Buffer::from_unowned(const_cast<void*>(data), count * sizeof(double), DeviceType::CPU);
+    Column column(DataType::Float64, count, std::move(buffer));
+    return cpu::sum(column);
 }
 
 double sum_int64(const void* data, size_t count, void* mtl_buf_handle) {
     (void)mtl_buf_handle;
-    const int64_t* p = static_cast<const int64_t*>(data);
-    int64_t total = 0;
-    for (size_t i = 0; i < count; ++i) total += p[i];
-    return static_cast<double>(total);
+    if (count > SIZE_MAX / sizeof(int64_t)) throw std::overflow_error("Int64 sum byte count overflow");
+    auto buffer = Buffer::from_unowned(const_cast<void*>(data), count * sizeof(int64_t), DeviceType::CPU);
+    Column column(DataType::Int64, count, std::move(buffer));
+    return cpu::sum(column);
 }
 
 double min_float(const void* data, size_t count, void* mtl_buf_handle) {
@@ -2106,7 +2109,24 @@ void vector_l2_distance(const void* vectors, const float* query,
 void matmul_float(const void* a, const void* b, void* out,
                   size_t M, size_t K, size_t N,
                   void* handle_a, void* handle_b, void* handle_out) {
-    if (M == 0 || K == 0 || N == 0 || !is_available()) return;
+    if (M == 0 || N == 0 || !is_available()) return;
+    if (M > SIZE_MAX / N / sizeof(float)) throw std::overflow_error("Metal GEMM output byte count overflow");
+    if (K == 0) {
+        @autoreleasepool {
+            // A nonempty product with an empty contraction dimension is zero.
+            // No GPU dispatch is necessary for host-visible shared storage.
+            size_t bytes = M * N * sizeof(float);
+            if (handle_out) {
+                id<MTLBuffer> buffer = (__bridge id<MTLBuffer>)handle_out;
+                if (buffer.length < bytes) throw std::invalid_argument("Metal GEMM output buffer is too small");
+                std::memset(buffer.contents, 0, bytes);
+            } else {
+                if (!out) throw std::invalid_argument("Metal GEMM output is null");
+                std::memset(out, 0, bytes);
+            }
+        }
+        return;
+    }
 
     @autoreleasepool {
         ScratchBuffers scratch(__func__);
