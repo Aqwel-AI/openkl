@@ -1,6 +1,5 @@
 """
-Phase 91: License & Dependency Audit Automated Verification Test.
-Verifies license files, NOTICE file, and ensures zero copyleft licenses in dependencies.
+License files and release inventory checks; these are not a transitive legal audit.
 """
 
 from pathlib import Path
@@ -33,23 +32,26 @@ def test_notice_file_exists_and_attributes_deps():
     assert "NumPy" in content
 
 
-def test_pyproject_toml_dependencies_permissive():
-    """Verify that dependencies in pyproject.toml have only permissive licenses."""
+def test_direct_runtime_dependencies_are_in_public_inventory():
+    """Keep declared direct dependency names visible without inferring licenses."""
     pyproject_path = REPO_ROOT / "pyproject.toml"
     assert pyproject_path.exists()
     content = pyproject_path.read_text(encoding="utf-8")
 
-    # Incompatible copyleft packages allowlist check (no GPL/AGPL packages allowed)
-    disallowed_packages = ["gpl", "agpl", "pygpl", "readline"]  # standalone GNU readline
-    for dis in disallowed_packages:
-        assert dis not in content.lower(), f"Copyleft package '{dis}' detected in pyproject.toml"
+    import ast
+    requirements = re.search(r"(?ms)^dependencies\s*=\s*(\[.*?\])", content)
+    assert requirements
+    inventory = (REPO_ROOT / "docs" / "licensing.rst").read_text().lower().replace("_", "-")
+    for requirement in ast.literal_eval(requirements.group(1)):
+        name = re.split(r"[\[<>=!~; ]", requirement, maxsplit=1)[0].lower().replace("_", "-")
+        assert name in inventory
 
 
 def test_license_audit_documentation_present():
-    """Verify docs/LICENSE_AUDIT.md exists and is complete."""
-    audit_doc = REPO_ROOT / "docs" / "LICENSE_AUDIT.md"
+    """Public inventory must describe its scope, rather than assert a blanket audit."""
+    audit_doc = REPO_ROOT / "docs" / "licensing.rst"
     assert audit_doc.exists()
     content = audit_doc.read_text(encoding="utf-8")
-    assert "Executive Summary" in content
-    assert "Zero (0) GPL" in content
+    assert "Dependency inventory" in content
+    assert "transitive" in content
     assert "pybind11" in content

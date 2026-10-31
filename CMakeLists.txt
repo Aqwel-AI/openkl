@@ -311,12 +311,18 @@ pybind11_add_module(_openkl python/bindings.cpp)
 target_link_libraries(_openkl PRIVATE openkl_core)
 target_include_directories(_openkl PRIVATE ${OPENKL_INCLUDE_DIRS})
 
-# Place the shared library directly inside python/openkl for in-tree imports
+# Direct CMake development builds retain in-tree imports. Packaging overrides
+# this directory; both Unix libraries and Windows .pyd runtime files go there.
+set(OPENKL_PYTHON_OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/python/openkl" CACHE PATH
+    "Output directory for the Python extension")
 set_target_properties(_openkl PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/python/openkl"
-    LIBRARY_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/python/openkl"
-    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/python/openkl"
-)
+    LIBRARY_OUTPUT_DIRECTORY "${OPENKL_PYTHON_OUTPUT_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${OPENKL_PYTHON_OUTPUT_DIR}")
+foreach(config DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+    set_target_properties(_openkl PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY_${config} "${OPENKL_PYTHON_OUTPUT_DIR}"
+        RUNTIME_OUTPUT_DIRECTORY_${config} "${OPENKL_PYTHON_OUTPUT_DIR}")
+endforeach()
 
 # ==============================================================================
 # Testing Targets

@@ -46,7 +46,7 @@ def test_flight_server_accepts_auth_token():
 
 def test_security_review_docs_exist():
     """Verify security documentation and policies exist."""
-    sec_doc = REPO_ROOT / "docs" / "SECURITY_REVIEW.md"
+    sec_doc = REPO_ROOT / "docs" / "security.rst"
     assert sec_doc.exists()
     content = sec_doc.read_text(encoding="utf-8")
     assert "Threat Model" in content
@@ -56,7 +56,7 @@ def test_security_review_docs_exist():
 
 def test_crypto_disclaimer_documented():
     """Verify crypto module documentation includes research/audit disclaimer."""
-    sec_doc = REPO_ROOT / "docs" / "SECURITY_REVIEW.md"
+    sec_doc = REPO_ROOT / "docs" / "security.rst"
     content = sec_doc.read_text(encoding="utf-8")
     assert "Homomorphic" in content
     assert "research-grade" in content

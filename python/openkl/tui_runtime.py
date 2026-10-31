@@ -28,14 +28,15 @@ SQL: select SQL mode (F3), then query a loaded dataset by its name.
 /datasets                         List dataset names and shapes
 /inspect name                     Preview a dataset and its schema
 /device auto|cpu|metal|cuda|hip    Change execution preference
-/mode python|sql                  Change editor mode
-/settings                         Keyboard settings panel
-/clear                            Clear the results panel
+/mode python|sql                  Change input mode
+/settings                         All preferences and available commands
+/info                             CLI version, system, backends, and preferences
+/clear                            Clear the conversation
 /reset                            Restart the code workspace
 /help                             Show this help
 /exit                             Close OpenKL
 
-F2 settings · F3 Python/SQL · F4 datasets · F6 results/editor
+F2 settings · F3 Python/SQL · F4 datasets · F6 conversation/prompt
 Enter run · Alt+Enter newline · Tab complete · Ctrl+C stop/clear · Ctrl+Q quit
 Changing devices applies to future OpenKL operations; existing data is not moved.
 Python is local code execution. input() and interactive subprocesses are unsupported.

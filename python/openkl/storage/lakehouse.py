@@ -38,8 +38,13 @@ def _get_pyiceberg():
     except Exception:
         return None
 
-import pyarrow as pa
-import pyarrow.parquet as pq
+def _arrow_modules():
+    try:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+    except ImportError as exc:
+        raise ImportError("Lakehouse operations require PyArrow. Install it with: pip install 'openkl[cloud]'") from exc
+    return pa, pq
 
 try:
     from .. import _openkl
@@ -78,6 +83,7 @@ def read_delta(table_uri: str,
     -------
     openkl.DataFrame
     """
+    pa, pq = _arrow_modules()
     col_list = list(columns) if columns is not None else None
 
     # 1. Preferred high-speed path using deltalake (delta-rs)
@@ -180,6 +186,8 @@ def read_iceberg(table_or_uri: Union[str, Any],
     openkl.DataFrame
     """
     col_list = list(columns) if columns is not None else None
+
+    pa, pq = _arrow_modules()
 
     # 1. PyIceberg Table Object
     pice = _get_pyiceberg()

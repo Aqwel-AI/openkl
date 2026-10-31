@@ -72,6 +72,36 @@
 namespace py = pybind11;
 using namespace openkl;
 
+static bool python_is_shutting_down() {
+    if (!Py_IsInitialized()) return true;
+#if PY_VERSION_HEX >= 0x030D0000
+    return Py_IsFinalizing();
+#else
+    return _Py_IsFinalizing();
+#endif
+}
+
+// Native owners can disappear on worker threads or during static teardown.
+// Keep raw Python references out of C++ closure copy/destruction operations.
+static std::shared_ptr<void> retain_python_owner(py::handle object) {
+    PyObject* pointer = object.ptr();
+    Py_INCREF(pointer);
+    return std::shared_ptr<void>(pointer, [](void* value) {
+        if (python_is_shutting_down()) return; // Interpreter teardown owns cleanup.
+        py::gil_scoped_acquire gil;
+        Py_DECREF(static_cast<PyObject*>(value));
+    });
+}
+
+static py::capsule numpy_buffer_owner(const std::shared_ptr<Buffer>& buffer) {
+    auto owner = std::make_unique<std::shared_ptr<Buffer>>(buffer);
+    py::capsule capsule(owner.get(), [](void* value) {
+        delete static_cast<std::shared_ptr<Buffer>*>(value);
+    });
+    owner.release();
+    return capsule;
+}
+
 static std::shared_ptr<Column> column_from_numpy(py::buffer b, DeviceType device, const std::string& name, bool copy = false) {
     py::buffer_info info = b.request();
     if (info.ndim == 2) {
@@ -111,11 +141,8 @@ static std::shared_ptr<Column> column_from_numpy(py::buffer b, DeviceType device
         auto buf = Buffer::from_data(info.ptr, byte_size, device);
         return std::make_shared<Column>(dt, length, std::move(buf), nullptr, name);
     } else {
-        py::object keep_alive = py::reinterpret_borrow<py::object>(b);
-        auto buf = Buffer::from_unowned(info.ptr, byte_size, device, [keep_alive]() mutable {
-            py::gil_scoped_acquire gil;
-            keep_alive = py::object();
-        });
+        auto owner = retain_python_owner(b);
+        auto buf = Buffer::from_unowned(info.ptr, byte_size, device, [owner]() {});
         return std::make_shared<Column>(dt, length, std::move(buf), nullptr, name);
     }
 }
@@ -129,7 +156,8 @@ static py::array column_to_numpy(const Column& col) {
             py::dtype(py::format_descriptor<float>::format()),
             {n, dim},
             {dim * sizeof(float), sizeof(float)},
-            ptr
+            ptr,
+            numpy_buffer_owner(col.buffer())
         );
     }
 
@@ -154,7 +182,8 @@ static py::array column_to_numpy(const Column& col) {
             py::dtype(py::format_descriptor<int64_t>::format()),
             {col.size()},
             {sizeof(int64_t)},
-            ptr
+            ptr,
+            numpy_buffer_owner(col.buffer())
         );
         return raw.attr("view")(np.attr("dtype")("datetime64[ns]"));
     }
@@ -175,7 +204,7 @@ static py::array column_to_numpy(const Column& col) {
     if (!ptr) {
         return py::array(py::dtype(format), {0}, {itemsize});
     }
-    py::capsule base(const_cast<void*>(ptr), [](void*) {});
+    py::capsule base = numpy_buffer_owner(col.buffer());
     return py::array(
         py::dtype(format),
         {col.size()},
@@ -2667,12 +2696,8 @@ PYBIND11_MODULE(_openkl, m) {
             }
             return arr;
         } else {
-            py::object py_obj = py::reinterpret_borrow<py::object>(b);
-            Py_INCREF(py_obj.ptr());
-            auto deleter = [py_ptr = py_obj.ptr()]() {
-                py::gil_scoped_acquire gil;
-                Py_DECREF(py_ptr);
-            };
+            auto owner = retain_python_owner(b);
+            auto deleter = [owner]() {};
             if (dev == DeviceType::Auto) {
                 size_t num_elems = 1;
                 for (auto d : shape) num_elems *= static_cast<size_t>(d);
@@ -2951,19 +2976,12 @@ PYBIND11_MODULE(_openkl, m) {
         })
         .def_property_readonly("stream_id", &Stream::stream_id)
         .def("launch", [](Stream& s, py::object func) {
-            struct PyTask {
-                py::object fn;
-                ~PyTask() {
-                    py::gil_scoped_acquire g;
-                    fn = py::object();
-                }
-            };
-            auto holder = std::make_shared<PyTask>();
-            holder->fn = func;
+            auto holder = retain_python_owner(func);
             s.launch([holder]() {
+                if (python_is_shutting_down()) throw std::runtime_error("Python is shutting down");
                 py::gil_scoped_acquire acquire;
                 try {
-                    holder->fn();
+                    py::reinterpret_borrow<py::object>(py::handle(static_cast<PyObject*>(holder.get())))();
                 } catch (py::error_already_set& e) {
                     throw std::runtime_error(e.what());
                 }

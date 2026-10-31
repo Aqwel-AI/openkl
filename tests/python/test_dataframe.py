@@ -262,7 +262,10 @@ def test_groupby():
     assert np.allclose(df_max["sales_max"].to_numpy(), [200.0, 150.0])
 
     # Column-specific groupby: df.groupby("dept")["sales"].sum()
-    sales_sum = df.groupby("dept")["sales"].sum()
+    sales_series = df.groupby("dept")["sales"].sum()
+    assert sales_series.shape == (2,)
+    assert np.allclose(sales_series.to_numpy(), [300.0, 300.0])
+    sales_sum = df.groupby("dept")["sales"].agg("sum")
     assert sales_sum.shape == (2, 2)
     assert np.allclose(sales_sum["sales_sum"].to_numpy(), [300.0, 300.0])
 
@@ -371,7 +374,10 @@ def test_string_relational():
     assert df_sorted["name"].to_list() == ["Alice", "Bob", "Charlie", "David"]
 
     # GroupBy on string column
-    dept_summary = df.groupby("dept")["salary"].mean()
+    dept_summary = df.groupby("dept")["salary"].agg("mean")
+    dept_series = df.groupby("dept")["salary"].mean()
+    assert dept_series.shape == (3,)
+    np.testing.assert_allclose(dept_series.to_numpy(), dept_summary["salary_mean"].to_numpy())
     assert dept_summary.shape == (3, 2)
     dept_names = dept_summary["dept"].to_list()
     assert "Eng" in dept_names
@@ -1247,7 +1253,11 @@ def test_benchmarks_and_packaging():
     import sys
     # 1. Packaging & Metadata Verification
     assert hasattr(okl, "__version__")
-    assert okl.__version__ in ("0.1.0", "1.0.0rc1", "1.0.0", "2.0.0")
+    import re
+    from pathlib import Path
+    metadata = (Path(__file__).resolve().parents[2] / "pyproject.toml").read_text()
+    package_version = re.search(r'^version\s*=\s*"([^"]+)"', metadata, re.MULTILINE)
+    assert package_version and okl.__version__ == package_version.group(1)
     assert os.path.exists("pyproject.toml")
     assert os.path.exists(".github/workflows/ci.yml")
     assert os.path.exists(".github/workflows/wheels.yml")

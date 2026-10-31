@@ -7,57 +7,121 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
-  release:
-    name: Create GitHub Release & Publish Artifacts
+  source:
+    name: Validate release and source distribution
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      prerelease: ${{ steps.metadata.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+      - uses: actions/setup-python@0a5c61591373683505ea898e09a6ea1c80f8c539 # v5.0.0
+        with:
+          python-version: '3.12'
+      - name: Install source build tools
+        run: python -m pip install --upgrade build packaging twine
+      - name: Validate package version and tag
+        id: metadata
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: python scripts/release_metadata.py --tag "$RELEASE_TAG"
+      - name: Build and inspect source archive
+        run: |
+          python -m build --sdist --outdir dist
+          python scripts/validate_distribution.py dist/*.tar.gz
+          python -m twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openkl-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  wheels:
+    name: Build and test installed wheels
+    needs: source
+    uses: ./.github/workflows/wheels.yml
+
+  source-install:
+    name: Build and test from the source archive
+    needs: source
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+      - name: Install native source-build prerequisites
+        run: sudo apt-get update && sudo apt-get install -y g++ make zlib1g-dev
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+      - uses: actions/setup-python@0a5c61591373683505ea898e09a6ea1c80f8c539 # v5.0.0
         with:
-          fetch-depth: 0
-
-      - name: Set up Python
-        uses: actions/setup-python@0a5c61591373683505ea898e09a6ea1c80f8c539 # v5.0.0
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
         with:
-          python-version: "3.12"
-
-      - name: Install Build & SBOM Tools
+          name: openkl-sdist
+          path: dist
+      - name: Build a wheel from the source archive
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: '4'
+        run: python -m pip wheel --no-deps dist/*.tar.gz --wheel-dir wheelhouse
+      - name: Install and smoke-test outside checkout
         run: |
-          python -m pip install --upgrade pip build cyclonedx-bom
-
-      - name: Build Source Distribution
+          python -m venv "$RUNNER_TEMP/openkl-smoke-venv"
+          "$RUNNER_TEMP/openkl-smoke-venv/bin/python" -m pip install wheelhouse/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/openkl-smoke-venv/bin/python" -I "$GITHUB_WORKSPACE/scripts/release_smoke.py" --source-root "$GITHUB_WORKSPACE"
+      - name: Generate installed-environment SBOM
         run: |
-          python -m build --sdist --outdir dist/
+          python -m venv "$RUNNER_TEMP/sbom-tools"
+          "$RUNNER_TEMP/sbom-tools/bin/python" -m pip install cyclonedx-bom
+          mkdir -p evidence
+          "$RUNNER_TEMP/sbom-tools/bin/cyclonedx-py" environment "$RUNNER_TEMP/openkl-smoke-venv/bin/python" --output-format JSON --output-file evidence/openkl-environment.cyclonedx.json
+          cp sbom/openkl-sbom.spdx.json evidence/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openkl-sbom
+          path: evidence/*.json
+          if-no-files-found: error
 
-      - name: Generate Software Bill of Materials (SBOM)
+  publish:
+    name: Publish verified artifacts
+    needs: [source, wheels, source-install]
+    # Manual runs validate builds only. Publishing remains tied to a version tag.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: openkl-wheels-*
+          merge-multiple: true
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: openkl-sdist
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: openkl-sbom
+          path: evidence
+      - uses: actions/setup-python@0a5c61591373683505ea898e09a6ea1c80f8c539 # v5.0.0
+        with:
+          python-version: '3.12'
+      - name: Check final package metadata
         run: |
-          mkdir -p dist/sbom
-          cyclonedx-py requirements pyproject.toml --output-format json --outfile dist/sbom/openkl-sbom.cyclonedx.json || true
-          cp sbom/openkl-sbom.spdx.json dist/sbom/ 2>/dev/null || true
-
-      - name: Generate Release Notes
-        id: release_notes
-        run: |
-          echo "## OpenKL Release ${{ github.ref_name }}" > RELEASE_BODY.md
-          cat CHANGELOG.md | sed -n '/## \[0.1.0\]/,/## \[/p' | head -n -1 >> RELEASE_BODY.md
-
-      - name: Create GitHub Release
+          python -m pip install twine
+          python -m twine check dist/*
+      - name: Publish to PyPI using trusted publishing
+        uses: pypa/gh-action-pypi-publish@f7600c8a42c4c9f53fcf00fb7d862d235d93088b # v1.10.3
+      - name: Create GitHub release from verified artifacts
         uses: softprops/action-gh-release@c062e08bd532815e2082a85e87e3ef299c7d8760 # v2.0.4
         with:
-          body_path: RELEASE_BODY.md
+          generate_release_notes: true
+          prerelease: ${{ needs.source.outputs.prerelease == 'true' }}
+          fail_on_unmatched_files: true
           files: |
-            dist/*
-            dist/sbom/*
-          draft: false
-          prerelease: false
-
-      - name: Publish to PyPI (Trusted Publishing via OIDC)
-        uses: pypa/gh-action-pypi-publish@f7600c8a42c4c9f53fcf00fb7d862d235d93088b # v1.10.3
-        with:
-          repository-url: https://upload.pypi.org/legacy/
-          skip-existing: true
-        continue-on-error: true
+            dist/*.whl
+            dist/*.tar.gz
+            evidence/*.json

@@ -10,6 +10,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <algorithm>
+#include <cerrno>
 
 #ifdef OPENKL_ENABLE_METAL
 #include "../metal/metal_engine.h"
@@ -21,12 +22,36 @@ namespace nvme {
 namespace {
 constexpr const char* NVME_MAGIC = "OKL_NVME";
 constexpr size_t PAGE_SIZE_BYTES = 4096;
+
+struct ScopedFile {
+    int fd;
+    explicit ScopedFile(int value) : fd(value) {}
+    ~ScopedFile() { if (fd >= 0) ::close(fd); }
+    ScopedFile(const ScopedFile&) = delete;
+};
+
+bool read_exact_at(int fd, void* data, size_t bytes, size_t offset) {
+    auto* destination = static_cast<char*>(data);
+    size_t completed = 0;
+    while (completed < bytes) {
+        ssize_t count = ::pread(fd, destination + completed, bytes - completed, offset + completed);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) {
+            if (count == 0) errno = EIO;
+            return false;
+        }
+        completed += static_cast<size_t>(count);
+    }
+    return true;
+}
 }
 
 NVMeDirectStreamer::NVMeDirectStreamer(const std::string& filepath, const NVMeStreamOptions& options)
     : filepath_(filepath), options_(options) {
+    if (options_.batch_size_rows == 0) throw std::invalid_argument("NVMe batch size must be positive");
     open_file();
-    read_header();
+    try { read_header(); }
+    catch (...) { close_file(); throw; }
 }
 
 NVMeDirectStreamer::~NVMeDirectStreamer() {
@@ -38,7 +63,6 @@ void NVMeDirectStreamer::open_file() {
 #if defined(__linux__) && defined(O_DIRECT)
     if (options_.direct_io) {
         flags |= O_DIRECT;
-        stats_.io_uring_used = true; // Direct asynchronous IO enabled
     }
 #endif
 
@@ -72,12 +96,27 @@ void NVMeDirectStreamer::close_file() {
 }
 
 void NVMeDirectStreamer::read_header() {
-    if (file_size_ < 16) {
+    if (file_size_ < 20) {
         throw std::runtime_error("NVMeDirectStreamer: File too small or corrupt: " + filepath_);
     }
 
+    // O_DIRECT requires aligned addresses, lengths, and offsets. Metadata has
+    // variable-length fields, so read it using a separate buffered descriptor.
+    ScopedFile metadata_fd(-1);
+#if defined(__linux__) && defined(O_DIRECT)
+    if (options_.direct_io) {
+        metadata_fd.fd = ::open(filepath_.c_str(), O_RDONLY);
+        if (metadata_fd.fd < 0) throw std::runtime_error("NVMeDirectStreamer: Cannot open metadata " + filepath_);
+    }
+#endif
+    int header_fd = metadata_fd.fd >= 0 ? metadata_fd.fd : fd_;
+    auto read_header_field = [&](void* destination, size_t bytes, size_t offset) {
+        if (offset > file_size_ || bytes > file_size_ - offset || !read_exact_at(header_fd, destination, bytes, offset))
+            throw std::runtime_error("NVMeDirectStreamer: Truncated or invalid header in " + filepath_);
+    };
     char magic[8];
-    if (::pread(fd_, magic, 8, 0) != 8 || std::memcmp(magic, NVME_MAGIC, 8) != 0) {
+    read_header_field(magic, 8, 0);
+    if (std::memcmp(magic, NVME_MAGIC, 8) != 0) {
         throw std::runtime_error("NVMeDirectStreamer: Invalid magic header in " + filepath_);
     }
 
@@ -85,12 +124,14 @@ void NVMeDirectStreamer::read_header() {
     uint32_t num_cols = 0;
     size_t offset = 8;
 
-    ::pread(fd_, &total_rows_u64, sizeof(uint64_t), offset);
+    read_header_field(&total_rows_u64, sizeof(uint64_t), offset);
     offset += sizeof(uint64_t);
     total_rows_ = static_cast<size_t>(total_rows_u64);
 
-    ::pread(fd_, &num_cols, sizeof(uint32_t), offset);
+    read_header_field(&num_cols, sizeof(uint32_t), offset);
     offset += sizeof(uint32_t);
+    if (num_cols > (file_size_ - offset) / 16)
+        throw std::runtime_error("NVMeDirectStreamer: Invalid column count in header");
 
     col_names_.resize(num_cols);
     col_types_.resize(num_cols);
@@ -98,21 +139,23 @@ void NVMeDirectStreamer::read_header() {
 
     for (uint32_t c = 0; c < num_cols; ++c) {
         uint32_t name_len = 0;
-        ::pread(fd_, &name_len, sizeof(uint32_t), offset);
+        read_header_field(&name_len, sizeof(uint32_t), offset);
         offset += sizeof(uint32_t);
+        if (offset > file_size_ || name_len > file_size_ - offset)
+            throw std::runtime_error("NVMeDirectStreamer: Invalid name length in header");
 
         std::string col_name(name_len, '\0');
-        ::pread(fd_, col_name.data(), name_len, offset);
+        read_header_field(col_name.data(), name_len, offset);
         offset += name_len;
         col_names_[c] = std::move(col_name);
 
         uint32_t dt_raw = 0;
-        ::pread(fd_, &dt_raw, sizeof(uint32_t), offset);
+        read_header_field(&dt_raw, sizeof(uint32_t), offset);
         offset += sizeof(uint32_t);
         col_types_[c] = static_cast<DataType>(dt_raw);
 
         uint64_t col_data_offset = 0;
-        ::pread(fd_, &col_data_offset, sizeof(uint64_t), offset);
+        read_header_field(&col_data_offset, sizeof(uint64_t), offset);
         offset += sizeof(uint64_t);
         col_offsets_[c] = static_cast<size_t>(col_data_offset);
     }
@@ -179,12 +222,20 @@ std::shared_ptr<Table> NVMeDirectStreamer::next_batch() {
 #endif
 
         auto buf = Buffer::create(chunk_bytes, dev);
-        ssize_t bytes_read = ::pread(fd_, buf->data(), chunk_bytes, file_col_offset);
-        if (bytes_read < 0) {
-            throw std::runtime_error("NVMeDirectStreamer: pread error reading column " + col_names_[c]);
+        bool complete = read_exact_at(fd_, buf->data(), chunk_bytes, file_col_offset);
+#if defined(__linux__) && defined(O_DIRECT)
+        if (!complete && errno == EINVAL && options_.direct_io) {
+            // An odd tail, batch offset, or CPU buffer may not meet the device's
+            // direct-I/O alignment. Retain direct reads for eligible requests.
+            ScopedFile fallback(::open(filepath_.c_str(), O_RDONLY));
+            complete = fallback.fd >= 0 && read_exact_at(fallback.fd, buf->data(), chunk_bytes, file_col_offset);
+        }
+#endif
+        if (!complete) {
+            throw std::runtime_error("NVMeDirectStreamer: Incomplete read of column " + col_names_[c]);
         }
 
-        stats_.total_bytes_read += static_cast<size_t>(bytes_read);
+        stats_.total_bytes_read += chunk_bytes;
         columns.push_back(std::make_shared<Column>(dt, batch_rows, std::move(buf), nullptr, col_names_[c]));
     }
 

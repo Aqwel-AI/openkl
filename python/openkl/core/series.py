@@ -553,9 +553,6 @@ class Series:
         return NotImplemented
 
     def __rsub__(self, other):
-        if isinstance(other, (int, float, np.number)):
-            other_s = Series(np.full(len(self), float(other), dtype=np.float32), device=self.device)
-            return other_s.__sub__(self)
         if self._col.is_decimal():
             from .decimal import Decimal
             d = other if isinstance(other, Decimal) else Decimal(other, self.decimal.precision)
@@ -566,6 +563,10 @@ class Series:
             res_col = _openkl.decimal_multiply_scalar(res_col, neg_one._native, res_col.decimal_scale(), _openkl.RoundingMode.HalfEven)
             return Series(res_col, name=self.name)
         elif isinstance(other, (int, float, np.number)):
+            from ..autograd import is_grad_enabled
+            if is_grad_enabled() and self.requires_grad:
+                other_s = Series(np.full(len(self), float(other), dtype=self.to_numpy().dtype), device=self.device)
+                return other_s.__sub__(self)
             res_col = _openkl.rsubtract_scalar(self._col, float(other), _openkl.DeviceType.Auto)
             return Series(res_col, name=self.name)
         return NotImplemented

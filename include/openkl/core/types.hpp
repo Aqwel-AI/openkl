@@ -10,8 +10,18 @@
 
 namespace openkl {
 
-#if defined(__FLT16_MANT_DIG__) || defined(__ARM_FP16_FORMAT_IEEE) || (defined(__clang__) && defined(__aarch64__))
+#if defined(__ARM_FP16_FORMAT_IEEE) && defined(__GNUC__) && !defined(__clang__) && !defined(__CUDACC__)
+// GCC's ARM format macros can exist even when its C++ front end does not
+// recognize the _Float16 spelling. __fp16 is its supported IEEE half type.
+typedef __fp16 fp16_t;
+#define OPENKL_HAS_NATIVE_FP16 1
+#elif defined(__FLT16_MANT_DIG__) || (defined(__clang__) && defined(__aarch64__))
 typedef _Float16 fp16_t;
+#define OPENKL_HAS_NATIVE_FP16 1
+#elif defined(__ARM_FP16_FORMAT_IEEE)
+// GCC 12 on AArch64 provides __fp16 but not the _Float16 spelling. The ARM
+// format macro describes its IEEE storage format, not _Float16 availability.
+typedef __fp16 fp16_t;
 #define OPENKL_HAS_NATIVE_FP16 1
 #else
 typedef uint16_t fp16_t;

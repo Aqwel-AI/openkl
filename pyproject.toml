@@ -1,13 +1,14 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel", "pybind11>=2.10.0"]
+requires = ["setuptools>=69", "wheel", "pybind11>=2.12", "cmake>=3.21", "ninja>=1.11"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "openkl"
 version = "3.0.0"
+requires-python = ">=3.10"
 description = "Hardware-accelerated columnar data engine"
-# Project Markdown is local-only; packaging must work without the ignored folder.
-readme = {text = "OpenKL: hardware-accelerated columnar analytical engine for CPU and GPU workloads.", content-type = "text/markdown"}
+# Public reStructuredText documentation ships independently of private Markdown.
+readme = {file = "README.rst", content-type = "text/x-rst"}
 authors = [{ name = "Aksel Aghajanyan" }]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -51,6 +52,11 @@ all = [
 
 [project.scripts]
 openkl = "openkl.cli:main"
+
+[project.urls]
+Source = "https://github.com/Aksel588/openkl"
+Documentation = "https://github.com/Aksel588/openkl/blob/main/README.rst"
+Issues = "https://github.com/Aksel588/openkl/issues"
 
 [tool.pytest.ini_options]
 filterwarnings = [

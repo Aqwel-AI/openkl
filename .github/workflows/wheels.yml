@@ -1,17 +1,30 @@
 name: Build Distribution Wheels
 
 on:
-  release:
-    types: [published]
+  workflow_call:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build_wheels:
-    name: Build wheels on ${{ matrix.os }}
+    name: Build and test ${{ matrix.os }} / ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-14, windows-latest]
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+          - os: macos-14
+            arch: arm64
+          - os: macos-15-intel
+            arch: x86_64
+          - os: windows-2022
+            arch: AMD64
 
     steps:
       - name: Checkout Code
@@ -22,30 +35,26 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install cibuildwheel and build tools
+      - name: Install build tools
         run: |
-          python -m pip install --upgrade pip build cibuildwheel
-
-      - name: Build sdist
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          python -m build --sdist --outdir dist/
+          python -m pip install --upgrade pip build
 
       - name: Build binary wheels with cibuildwheel
         uses: pypa/cibuildwheel@v2.21.0
         env:
-          CIBW_BUILD: "cp39-* cp310-* cp311-* cp312-* cp313-*"
-          CIBW_ARCHS_MACOS: "arm64 x86_64"
-          CIBW_ARCHS_LINUX: "x86_64 aarch64"
-          CIBW_ARCHS_WINDOWS: "AMD64"
-          CIBW_BEFORE_BUILD: "pip install pybind11 cmake ninja"
-          CIBW_TEST_REQUIRES: "pytest numpy"
-          CIBW_TEST_COMMAND: "pytest {package}/tests/python/test_openkl.py"
+          CIBW_BUILD: "cp310-* cp311-* cp312-* cp313-*"
+          CIBW_SKIP: "*-musllinux_*"
+          CIBW_ARCHS: ${{ matrix.arch }}
+          CIBW_TEST_COMMAND: "python -I {package}/scripts/release_smoke.py --source-root {package}"
+          CMAKE_BUILD_PARALLEL_LEVEL: "4"
+
+      - name: Validate wheel contents
+        shell: bash
+        run: python scripts/validate_distribution.py wheelhouse/*.whl
 
       - name: Upload Wheels as Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: openkl-wheels-${{ matrix.os }}
-          path: |
-            wheelhouse/*.whl
-            dist/*.tar.gz
+          path: wheelhouse/*.whl
+          if-no-files-found: error

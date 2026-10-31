@@ -1,4 +1,8 @@
 import os
+from pathlib import Path
+import re
+import shlex
+import shutil
 import subprocess
 import sys
 from setuptools import setup, Extension, find_packages
@@ -15,46 +19,42 @@ class CMakeBuild(build_ext):
             super().build_extension(ext)
             return
 
-        import glob
-        import shutil
+        import pybind11
 
-        extdir = os.path.abspath(os.path.dirname(self.get_ext_fullpath(ext.name)))
-        cfg = "Release"
-
-        # Copy built module if already exists (e.g. from cmake build step)
-        pattern = os.path.join(ext.sourcedir, "python", "openkl", "_openkl*.so")
-        built_modules = glob.glob(pattern)
-
-        if not built_modules:
-            cmake_args = [
-                f"-DCMAKE_BUILD_TYPE={cfg}",
-                f"-DPython3_EXECUTABLE={sys.executable}",
-            ]
-
-            build_temp = os.path.join(self.build_temp, ext.name)
-            os.makedirs(build_temp, exist_ok=True)
-
-            generator_args = ["-G", "Ninja"] if shutil.which("ninja") else []
-            subprocess.check_call(["cmake", ext.sourcedir] + generator_args + cmake_args, cwd=build_temp)
-            subprocess.check_call(["cmake", "--build", ".", "--config", cfg, "-j", str(os.cpu_count() or 2)], cwd=build_temp)
-
-            built_modules = glob.glob(pattern)
-
-        if built_modules:
-            os.makedirs(extdir, exist_ok=True)
-            for m in built_modules:
-                shutil.copy(m, extdir)
+        # Build for this interpreter into setuptools' staging directory. Never
+        # reuse a checkout's binaries: their ABI, architecture, or code may differ.
+        output = Path(self.get_ext_fullpath(ext.name)).resolve()
+        output.parent.mkdir(parents=True, exist_ok=True)
+        build_temp = Path(self.build_temp).resolve() / ext.name / sys.implementation.cache_tag
+        build_temp.mkdir(parents=True, exist_ok=True)
+        generator = (["-G", "Ninja"] if os.name != "nt" and shutil.which("ninja")
+                     and not os.environ.get("CMAKE_GENERATOR") else [])
+        cmake_args = shlex.split(os.environ.get("CMAKE_ARGS", "")) + [
+            "-DCMAKE_BUILD_TYPE=Release",
+            f"-DPython3_EXECUTABLE={sys.executable}",
+            f"-Dpybind11_DIR={pybind11.get_cmake_dir()}",
+            "-DPYBIND11_FINDPYTHON=ON",
+            f"-DOPENKL_PYTHON_OUTPUT_DIR={output.parent}",
+        ]
+        if sys.platform == "darwin":
+            architectures = re.findall(r"-arch\s+(\S+)", os.environ.get("ARCHFLAGS", ""))
+            if architectures:
+                cmake_args.append("-DCMAKE_OSX_ARCHITECTURES=" + ";".join(architectures))
+        parallel = int(self.parallel or os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL") or min(4, os.cpu_count() or 2))
+        if parallel < 1:
+            raise ValueError("Build parallelism must be at least 1")
+        subprocess.check_call(["cmake", "-S", ext.sourcedir, "-B", str(build_temp)] + generator + cmake_args)
+        subprocess.check_call(["cmake", "--build", str(build_temp), "--config", "Release",
+                               "--target", "_openkl", "--parallel", str(parallel)])
+        if not output.is_file():
+            raise RuntimeError(f"CMake did not produce the expected native extension: {output}")
 
 setup(
-    name="openkl",
-    version="3.0.0",
     package_dir={"": "python"},
     packages=find_packages(where="python"),
-    entry_points={
-        "console_scripts": [
-            "openkl=openkl.cli:main",
-        ],
-    },
+    include_package_data=False,
+    package_data={"openkl": ["py.typed", "__init__.pyi"]},
+    zip_safe=False,
     ext_modules=[CMakeExtension("openkl._openkl")],
     cmdclass={"build_ext": CMakeBuild},
 )

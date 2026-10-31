@@ -1,0 +1,16 @@
+include CMakeLists.txt LICENSE NOTICE README.rst
+recursive-include docs *.rst
+include python/bindings.cpp
+recursive-include include *.h *.hpp
+recursive-include src *.h *.hpp *.cpp *.cu *.hip *.mm *.metal
+recursive-include tests/cpp *.cpp *.h *.hpp
+recursive-include benchmarks *.cpp
+include scripts/release_smoke.py
+include scripts/validate_distribution.py
+include scripts/release_metadata.py
+include scripts/verify_clean_install.py scripts/verify_clean_install.sh
+recursive-include python/openkl *.pyi py.typed
+prune markdown
+prune build
+prune dist
+global-exclude *.so *.pyd *.dll *.dylib *.pyc .DS_Store

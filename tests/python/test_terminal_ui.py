@@ -158,7 +158,12 @@ def test_real_keyboard_settings_run_modes_and_quit(tmp_path):
             task = asyncio.create_task(ui.run_async())
             try:
                 await asyncio.sleep(0.1)
-                pipe.send_bytes(b"\x1bOQ")  # F2
+                assert ui.editor.window.render_info.window_height == 1
+                screen = ui.app.renderer._last_screen
+                prompt_rows = [y for y, row in screen.data_buffer.items()
+                               if any(cell.char == "❯" for cell in row.values())]
+                assert prompt_rows and min(prompt_rows) < 24
+                pipe.send_text("/settings\r")
                 await until(lambda: ui.settings_open)
                 pipe.send_bytes(b"\x1b[C\r")  # right: Auto -> CPU, then apply
                 await until(lambda: not ui.settings_open)
@@ -202,3 +207,33 @@ def test_unavailable_device_cannot_apply(tmp_path):
         assert ui.settings["device"] == "auto" and ui.settings_open
         assert "unavailable" in ui.status
         assert not (tmp_path / "settings.json").exists()
+
+
+def test_command_layout_banner_and_complete_settings(tmp_path):
+    from openkl import __version__
+    from openkl.tui import CLI_UI_VERSION, LARGE_TITLE, SETTING_KEYS
+    with create_pipe_input() as pipe:
+        ui = TerminalWorkspace(state_dir=tmp_path, input=pipe, output=DummyOutput())
+        assert not ui.app.full_screen
+        banner = "".join(text for _, text in ui._header())
+        assert f"OpenKL version {CLI_UI_VERSION}v" in banner
+        assert f"Engine {__version__}" in banner
+        assert LARGE_TITLE[0] in banner
+        assert "Welcome to OpenKL" in banner
+        assert "CPU & GPU analytics" in banner
+        assert "Apache-2.0" in banner and "Available backends:" in banner
+        assert "Kilo" in banner and "▄██▄" in banner
+        assert ui._header()[0][0] == "class:brand"
+        assert "Python" in "".join(text for _, text in ui._header())
+        ui._submit("/settings")
+        assert ui.settings_open
+        menu = "".join(text for _, text in ui._settings_text())
+        for label in ("Device", "Input mode", "CPU threads", "Preview rows", "Profiling", "/load", "/info", "/reset"):
+            assert label in menu
+        ui.settings_row = SETTING_KEYS.index("mode")
+        ui._change_setting(1)
+        ui._apply_settings()
+        assert ui.settings["mode"] == "sql"
+        assert ui.app.layout.has_focus(ui.editor)
+        ui._submit("/info")
+        assert __version__ in ui.results.text and "CPU threads" in ui.results.text

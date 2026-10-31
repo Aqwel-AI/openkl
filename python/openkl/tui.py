@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import platform
 from pathlib import Path
 import tempfile
 
@@ -13,16 +14,40 @@ from prompt_toolkit.document import Document
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.history import FileHistory, InMemoryHistory
 from prompt_toolkit.key_binding import KeyBindings
-from prompt_toolkit.layout import ConditionalContainer, HSplit, Layout, Window
+from prompt_toolkit.layout import ConditionalContainer, Float, FloatContainer, HSplit, Layout, Window
 from prompt_toolkit.layout.controls import FormattedTextControl
+from prompt_toolkit.layout.menus import CompletionsMenu
 from prompt_toolkit.lexers import DynamicLexer, SimpleLexer
 from prompt_toolkit.styles import Style
-from prompt_toolkit.widgets import Frame, TextArea
+from prompt_toolkit.utils import get_cwidth
+from prompt_toolkit.widgets import TextArea
 
+from . import __version__
 from .tui_runtime import DEVICES, HELP, Runtime, device_choices
 
-COMMANDS = ("/help", "/load", "/datasets", "/inspect", "/device", "/mode", "/settings", "/clear", "/reset", "/exit")
+COMMANDS = ("/help", "/info", "/load", "/datasets", "/inspect", "/device", "/mode", "/settings", "/clear", "/reset", "/exit")
+SETTING_KEYS = ("device", "mode", "threads", "rows", "profile")
 DEFAULTS = {"device": "auto", "threads": 4, "rows": 10, "profile": True, "mode": "python"}
+CLI_UI_VERSION = "0.1.0"
+_TITLE_LETTERS = (
+    (" ███ ", "█   █", "█   █", "█   █", " ███ "),
+    ("████ ", "█   █", "████ ", "█    ", "█    "),
+    ("█████", "█    ", "████ ", "█    ", "█████"),
+    ("█   █", "██  █", "█ █ █", "█  ██", "█   █"),
+    ("█   █", "█  █ ", "███  ", "█  █ ", "█   █"),
+    ("█    ", "█    ", "█    ", "█    ", "█████"),
+)
+LARGE_TITLE = tuple("  ".join(letter[row] for letter in _TITLE_LETTERS) for row in range(5))
+# Kilo: OpenKL's original little compute-chip character. These are terminal
+# cells, so the mascot stays sharp without image/font dependencies.
+MASCOT = (
+    "   ▄██▄   ",
+    " ▄█    █▄ ",
+    " █ ▀  ▀ █ ",
+    " █  ▄▄  █ ",
+    "  ▀█▄▄█▀  ",
+    "   ▌  ▐   ",
+)
 
 
 def state_directory():
@@ -110,34 +135,44 @@ class TerminalWorkspace:
             history = FileHistory(str(self.state_dir / "history"))
         except OSError:
             history = InMemoryHistory()
-        self.editor = TextArea(height=6, multiline=True, scrollbar=True,
-                               prompt=lambda: f"{self.settings['mode']}> ",
+        self.editor = TextArea(height=lambda: self._text_height(self.editor.text, 5, prefix=2),
+                               multiline=True, scrollbar=False,
+                               prompt=lambda: [("class:brand", "❯ ")],
                                history=history, completer=WorkspaceCompleter(self),
-                               complete_while_typing=False,
+                               complete_while_typing=Condition(lambda: self.editor.text.startswith("/")),
                                read_only=Condition(lambda: self.busy or self.settings_open), lexer=self._lexer())
-        self.results = TextArea(text="Welcome to OpenKL\n\n" + HELP, read_only=True,
-                                scrollbar=True, wrap_lines=False)
-        self.dataset_view = TextArea(text="No datasets loaded. Use /load path [name].", read_only=True, height=6, scrollbar=True, wrap_lines=False)
+        self.results = TextArea(text="",
+                                height=lambda: self._text_height(self.results.text, 12),
+                                read_only=True, scrollbar=False, wrap_lines=True)
+        self.dataset_view = TextArea(text="No datasets loaded. Use /load path [name].", read_only=True, height=4, scrollbar=False, wrap_lines=False)
+        self.settings_control = FormattedTextControl(self._settings_text, focusable=True)
         self.bindings = self._bindings()
         root = HSplit([
-            Window(FormattedTextControl(self._header), height=1, style="class:header"),
+            Window(FormattedTextControl(self._header), height=self._header_height),
             Window(FormattedTextControl(self._device_bar), height=1),
-            ConditionalContainer(Frame(Window(FormattedTextControl(self._settings_text)), title="Settings · ↑↓ row · ←→ select · Enter apply · Esc discard"),
+            ConditionalContainer(Window(self.settings_control, height=14),
                                  filter=Condition(lambda: self.settings_open)),
-            ConditionalContainer(Frame(self.dataset_view, title="Datasets · /load path [name] · /inspect name"),
-                                 filter=Condition(lambda: self.datasets_open)),
-            Frame(self.results, title="Results · F6 focus · arrows / PgUp / PgDn scroll"),
-            Frame(self.editor, title="Editor · Enter run · Alt+Enter newline · Tab complete"),
+            ConditionalContainer(self.dataset_view, filter=Condition(lambda: self.datasets_open and not self.settings_open)),
+            ConditionalContainer(self.results, filter=Condition(lambda: not self.settings_open and bool(self.results.text))),
+            ConditionalContainer(Window(height=1, char="─", style="class:rule"),
+                                 filter=Condition(lambda: not self.settings_open)),
+            ConditionalContainer(self.editor, filter=Condition(lambda: not self.settings_open)),
+            ConditionalContainer(Window(height=1, char="─", style="class:rule"),
+                                 filter=Condition(lambda: not self.settings_open)),
             Window(FormattedTextControl(lambda: [("class:status", self.status)]), height=1),
-            Window(FormattedTextControl(lambda: "F2 settings  F3 mode  F4 datasets  F6 results  Ctrl+C stop/clear  Ctrl+Q quit"), height=1, style="class:footer"),
+            Window(FormattedTextControl(lambda: [("class:status", "/settings · /help · Tab complete · Ctrl+C stop/clear · Ctrl+Q quit")]), height=1),
         ])
+        root = FloatContainer(content=root, floats=[Float(xcursor=True, ycursor=True,
+                              content=ConditionalContainer(CompletionsMenu(max_height=8, scroll_offset=1),
+                                                           filter=Condition(lambda: not self.settings_open)))])
         self.app = Application(layout=Layout(root, focused_element=self.editor),
-                               key_bindings=self.bindings, full_screen=True, mouse_support=True,
+                               key_bindings=self.bindings, full_screen=False, mouse_support=False,
                                input=input, output=output, style=Style.from_dict({
-                                   "header": "bold #65d28b", "brand": "bold #65d28b",
-                                   "selected": "reverse bold", "disabled": "#888888",
+                                   "header": "bold #74ef9b", "brand": "bold #74ef9b",
+                                   "selected": "bg:#123d28 #7fe7a0 bold", "disabled": "#888888",
                                    "status": "#aaaaaa", "footer": "reverse",
-                                   "frame.border": "#666666", "frame.label": "bold",
+                                   "rule": "#315f43",
+                                   "completion-menu.completion.current": "bg:#123d28 #7fe7a0 bold",
                                }))
 
     def _lexer(self):
@@ -148,28 +183,112 @@ class TerminalWorkspace:
         except ImportError:
             return SimpleLexer()
 
-    def _header(self):
-        return [("class:brand", " OpenKL "), ("", f" | {Path.cwd()} | {self.settings['mode'].upper()}")]
+    def _text_height(self, text, limit, prefix=0):
+        width = max(1, self.app.output.get_size().columns - prefix)
+        return min(limit, sum(max(1, (get_cwidth(line) + width - 1) // width)
+                              for line in text.split("\n")))
+
+    def _large_welcome(self):
+        if self.settings_open or self.results.text:
+            return False
+        if not hasattr(self, "app"):
+            return True
+        size = self.app.output.get_size()
+        return size.columns >= 60 and size.rows >= 24
+
+    def _header_height(self):
+        return 2 if self.settings_open else 14 if self._large_welcome() else 6
+
+    def _header(self, *, truncate=True):
+        if truncate and self.settings_open:
+            return [("class:brand", f" OpenKL version {CLI_UI_VERSION}v · Settings\n"),
+                    ("class:status", f" Engine {__version__} · All preferences and commands")]
+        if truncate and self._large_welcome():
+            return self._welcome_panel()
+        return self._character_header(truncate=truncate)
+
+    def _welcome_panel(self):
+        width = min(78, self.app.output.get_size().columns - 2) if hasattr(self, "app") else 78
+        backends = ", ".join(name.upper() for name in DEVICES[1:] if self.available[name])
+        fragments = [("class:brand", " " + line + "\n") for line in LARGE_TITLE]
+        fragments.append(("class:brand", f" OpenKL version {CLI_UI_VERSION}v · Aqwel AI · Apache-2.0\n"))
+        fragments.append(("class:brand", " ╭" + "─" * (width - 2) + "╮\n"))
+        menu = (
+            "Welcome to OpenKL · CPU & GPU analytics",
+            f"Kilo · Engine {__version__} · Python {platform.python_version()}",
+            "/settings   Preferences, devices, and input mode",
+            "/load       Open a CSV or Parquet dataset",
+            "/help       All commands · /info System details",
+            f"Available backends: {backends}",
+        )
+        for mascot, text in zip(MASCOT, menu):
+            prefix = " " + mascot + "  "
+            available = width - 2 - get_cwidth(prefix)
+            text = self._clip(text, available)
+            style = "class:brand" if text.startswith("/") else "class:status"
+            fragments.extend([("class:brand", " │" + prefix), (style, text),
+                              ("class:brand", " " * (available - get_cwidth(text)) + "│\n")])
+        fragments.append(("class:brand", " ╰" + "─" * (width - 2) + "╯"))
+        return fragments
+
+    @staticmethod
+    def _clip(text, width):
+        if get_cwidth(text) <= width:
+            return text
+        clipped = ""
+        for character in text:
+            if get_cwidth(clipped + character) > width - 1:
+                break
+            clipped += character
+        return clipped + "…"
+
+    def _character_header(self, *, truncate=True):
+        backends = ", ".join(name.upper() + (" (experimental)" if name == "hip" else "")
+                             for name in DEVICES[1:] if self.available[name])
+        details = [
+            ("class:brand", f"OpenKL version {CLI_UI_VERSION}v"),
+            ("class:brand", "CPU & GPU analytics · Python and SQL workspace"),
+            ("class:status", f"Kilo · Engine {__version__} · Aqwel AI · Apache-2.0"),
+            ("class:status", f"Python {platform.python_version()} · {platform.system()} {platform.machine()}"),
+            ("class:status", f"Workspace: {Path.cwd()}"),
+            ("class:status", f"Available backends: {backends}"),
+        ]
+        width = self.app.output.get_size().columns if hasattr(self, "app") else 80
+        fragments = []
+        for index, (mascot, (style, detail)) in enumerate(zip(MASCOT, details)):
+            if truncate:
+                remaining = max(1, width - get_cwidth(mascot) - 4)
+                if get_cwidth(detail) > remaining:
+                    clipped = ""
+                    for character in detail:
+                        if get_cwidth(clipped + character) > remaining - 1:
+                            break
+                        clipped += character
+                    detail = clipped + "…"
+            fragments.extend([("class:brand", " " + mascot + "   "),
+                              (style, detail + ("\n" if index < len(MASCOT) - 1 else ""))])
+        return fragments
 
     def _device_bar(self):
-        parts = [("", " Device: ")]
-        for device in DEVICES:
-            selected = device == self.settings["device"]
-            style = "class:selected" if selected else "" if self.available[device] else "class:disabled"
-            label = "HIP*" if device == "hip" else device.upper()
-            parts.append((style, f" [{label}{'' if self.available[device] else ' ×'}] "))
-        parts.append(("", " · F2 change · × unavailable · *experimental"))
-        return parts
+        return [("class:brand", f" {self.settings['mode'].upper()} · {self.settings['device'].upper()}"),
+                ("class:status", " · /settings to change preferences")]
 
     def _settings_text(self):
-        lines = []
-        for index, key in enumerate(("device", "threads", "rows", "profile")):
+        lines = [("class:brand", "\n OPENKL SETTINGS · ↑↓ choose · ←→ change · Enter save · Esc back\n\n")]
+        labels = {"device": "Device", "mode": "Input mode", "threads": "CPU threads", "rows": "Preview rows", "profile": "Profiling"}
+        for index, key in enumerate(SETTING_KEYS):
             style = "class:selected" if self.settings_row == index else ""
             value = self.pending[key]
             if key == "device":
-                value = "  ".join(f"[{d.upper()}]" if d == value else d.upper() for d in DEVICES)
-            lines.append((style, f" {'›' if index == self.settings_row else ' '} {key.title():10} {value}\n"))
-        lines.append(("class:status", " Unavailable GPUs cannot be applied. Changes affect future operations.\n"))
+                value = " ".join((f"[{d.upper()}]" if d == value else d.upper()) + ("×" if not self.available[d] else "") for d in DEVICES)
+            elif key == "profile":
+                value = "On" if value else "Off"
+            lines.append((style, f" {'›' if index == self.settings_row else ' '} {labels[key]:13} {value}\n"))
+        lines.extend([("class:status", " × unavailable · HIP experimental · Changes apply to future operations.\n"),
+                      ("class:brand", "\n Commands\n"),
+                      ("class:brand", " /load <path> [name] · /datasets · /inspect <name>\n"),
+                      ("class:brand", " /device <backend> · /mode python|sql · /info\n"),
+                      ("class:brand", " /help · /clear · /reset · /exit")])
         return lines
 
     def _persist(self):
@@ -188,13 +307,16 @@ class TerminalWorkspace:
             return
         self.settings_open = not self.settings_open
         self.pending = self.settings.copy()
+        self.app.layout.focus(self.settings_control if self.settings_open else self.editor)
 
     def _change_setting(self, step):
-        key = ("device", "threads", "rows", "profile")[self.settings_row]
+        key = SETTING_KEYS[self.settings_row]
         if key == "device":
             self.pending[key] = DEVICES[(DEVICES.index(self.pending[key]) + step) % len(DEVICES)]
         elif key == "profile":
             self.pending[key] = not self.pending[key]
+        elif key == "mode":
+            self.pending[key] = "sql" if self.pending[key] == "python" else "python"
         else:
             upper = 256 if key == "threads" else 1000
             self.pending[key] = min(upper, max(1, self.pending[key] + step))
@@ -206,6 +328,7 @@ class TerminalWorkspace:
             return
         self.settings = self.pending.copy()
         self.settings_open = False
+        self.app.layout.focus(self.editor)
         self.status = f"Settings applied · preferred device {device.upper()}"
         self._persist()
 
@@ -228,11 +351,11 @@ class TerminalWorkspace:
 
         @kb.add("up", filter=settings, eager=True)
         def up(event):
-            self.settings_row = (self.settings_row - 1) % 4
+            self.settings_row = (self.settings_row - 1) % len(SETTING_KEYS)
 
         @kb.add("down", filter=settings, eager=True)
         def down(event):
-            self.settings_row = (self.settings_row + 1) % 4
+            self.settings_row = (self.settings_row + 1) % len(SETTING_KEYS)
 
         @kb.add("enter", filter=settings, eager=True)
         def apply(event):
@@ -241,6 +364,7 @@ class TerminalWorkspace:
         @kb.add("escape", filter=settings, eager=True)
         def discard(event):
             self.settings_open = False
+            self.app.layout.focus(self.editor)
             self.status = "Settings changes discarded"
 
         @kb.add("f3", filter=~settings)
@@ -300,6 +424,10 @@ class TerminalWorkspace:
             self.app.create_background_task(self._quit())
         elif stripped == "/help":
             self._append(HELP)
+        elif stripped == "/info":
+            self._append("".join(text for _, text in self._header(truncate=False)) +
+                         f"\nPreference: {self.settings['device']} · Mode: {self.settings['mode']}\n"
+                         f"CPU threads: {self.settings['threads']} · Preview rows: {self.settings['rows']} · Profiling: {self.settings['profile']}")
         elif stripped == "/settings":
             self._toggle_settings()
         elif stripped == "/clear":
