@@ -39,6 +39,15 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
 
+      - name: Install Windows zlib
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install zlib:x64-windows-static-md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $toolchain = ($env:VCPKG_INSTALLATION_ROOT -replace '\\', '/') + '/scripts/buildsystems/vcpkg.cmake'
+          "CMAKE_ARGS=-DCMAKE_TOOLCHAIN_FILE=$toolchain -DVCPKG_TARGET_TRIPLET=x64-windows-static-md" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Build binary wheels with cibuildwheel
         uses: pypa/cibuildwheel@79b0dd328794e1180a7268444d46cdf12e1abd01
         env:
@@ -49,6 +58,7 @@ jobs:
           CIBW_MANYLINUX_AARCH64_IMAGE: manylinux_2_28
           CIBW_BEFORE_ALL_LINUX: "yum install -y openblas-devel"
           CIBW_ENVIRONMENT_LINUX: "CMAKE_ARGS='-DOPENKL_REQUIRE_LAPACK=ON'"
+          CIBW_ENVIRONMENT_MACOS: "MACOSX_DEPLOYMENT_TARGET=14.0"
           CIBW_TEST_COMMAND: "python -I {package}/scripts/release_smoke.py --source-root {package}"
           CMAKE_BUILD_PARALLEL_LEVEL: "4"
 

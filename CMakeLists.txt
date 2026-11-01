@@ -300,7 +300,7 @@ endif()
 # ==============================================================================
 # Python Bindings (pybind11)
 # ==============================================================================
-find_package(Python3 COMPONENTS Interpreter Development REQUIRED)
+find_package(Python3 COMPONENTS Interpreter Development.Module REQUIRED)
 
 # Attempt to locate pybind11 via CMake config or Python module
 find_package(pybind11 CONFIG QUIET)
