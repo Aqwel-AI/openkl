@@ -22,10 +22,16 @@
 #include <algorithm>
 #include <iostream>
 #include <thread>
+#include <limits>
 
 #ifdef __APPLE__
 #define ACCELERATE_NEW_LAPACK 1
 #include <Accelerate/Accelerate.h>
+#define OPENKL_LAPACK(name) name##_
+#elif defined(OPENKL_HAS_LAPACK)
+#include <lapack.h>
+static_assert(sizeof(lapack_int) == sizeof(int), "OpenKL requires LP64 LAPACK integers");
+#define OPENKL_LAPACK(name) LAPACK_##name
 #endif
 
 namespace openkl {
@@ -35,8 +41,19 @@ namespace {
 
 // Helper to check 2D square matrix
 void check_square_matrix(const NDArray& a, const std::string& func_name) {
-    if (a.ndim() < 2 || a.shape()[a.ndim() - 2] != a.shape()[a.ndim() - 1]) {
-        throw std::invalid_argument(func_name + ": Last 2 dimensions of the array must be square");
+    if (a.ndim() != 2 || a.shape()[0] != a.shape()[1]) {
+        throw std::invalid_argument(func_name + ": expected a 2D square matrix");
+    }
+    if (a.shape()[0] == 0 || a.shape()[0] > std::numeric_limits<int>::max()) {
+        throw std::invalid_argument(func_name + ": matrix dimension must fit a positive LAPACK integer");
+    }
+}
+
+void check_lapack_dimensions(const NDArray& a, const std::string& func_name) {
+    if (a.ndim() != 2) throw std::invalid_argument(func_name + ": expected a 2D matrix");
+    for (auto dimension : a.shape()) {
+        if (dimension <= 0 || dimension > std::numeric_limits<int>::max())
+            throw std::invalid_argument(func_name + ": dimensions must fit positive LAPACK integers");
     }
 }
 
@@ -370,7 +387,7 @@ std::shared_ptr<NDArray> cholesky(const NDArray& a, bool upper) {
     DataType dt = a_cast->dtype();
     auto out = NDArray::create(a.shape(), dt, a.device(), false);
 
-#ifdef __APPLE__
+#ifdef OPENKL_HAS_LAPACK
     char uplo = upper ? 'U' : 'L';
     int n_i = static_cast<int>(n);
     int info = 0;
@@ -378,7 +395,7 @@ std::shared_ptr<NDArray> cholesky(const NDArray& a, bool upper) {
     if (dt == DataType::Float64) {
         // Convert C row-major to Fortran col-major
         row_major_to_col_major(a_cast->data<double>(), out->data<double>(), n, n);
-        dpotrf_(&uplo, &n_i, out->data<double>(), &n_i, &info);
+        OPENKL_LAPACK(dpotrf)(&uplo, &n_i, out->data<double>(), &n_i, &info);
         if (info != 0) {
             throw std::runtime_error("cholesky: matrix is not positive-definite, dpotrf failed with info=" + std::to_string(info));
         }
@@ -403,7 +420,7 @@ std::shared_ptr<NDArray> cholesky(const NDArray& a, bool upper) {
         std::memcpy(p, temp.data(), n * n * sizeof(double));
     } else {
         row_major_to_col_major(a_cast->data<float>(), out->data<float>(), n, n);
-        spotrf_(&uplo, &n_i, out->data<float>(), &n_i, &info);
+        OPENKL_LAPACK(spotrf)(&uplo, &n_i, out->data<float>(), &n_i, &info);
         if (info != 0) {
             throw std::runtime_error("cholesky: matrix is not positive-definite, spotrf failed with info=" + std::to_string(info));
         }
@@ -428,7 +445,10 @@ std::shared_ptr<NDArray> cholesky(const NDArray& a, bool upper) {
 }
 
 std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> lu(const NDArray& a) {
-    if (a.ndim() != 2) throw std::invalid_argument("lu: expected 2D matrix");
+#ifndef OPENKL_HAS_LAPACK
+    throw std::runtime_error("lu: LAPACK backend is unavailable on this platform");
+#endif
+    check_lapack_dimensions(a, "lu");
     int64_t M = a.shape()[0];
     int64_t N = a.shape()[1];
     int64_t K = std::min(M, N);
@@ -442,8 +462,8 @@ std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<N
     std::vector<int> ipiv(K);
     int info = 0;
 
-#ifdef __APPLE__
-    dgetrf_(&m_i, &n_i, a_col.data(), &m_i, ipiv.data(), &info);
+#ifdef OPENKL_HAS_LAPACK
+    OPENKL_LAPACK(dgetrf)(&m_i, &n_i, a_col.data(), &m_i, ipiv.data(), &info);
     if (info < 0) {
         throw std::runtime_error("lu: dgetrf failed with info=" + std::to_string(info));
     }
@@ -493,7 +513,10 @@ std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<N
 // =============================================================================
 std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> svd(
     const NDArray& a, bool full_matrices, bool compute_uv) {
-    if (a.ndim() != 2) throw std::invalid_argument("svd: expected 2D matrix");
+#ifndef OPENKL_HAS_LAPACK
+    throw std::runtime_error("svd: LAPACK backend is unavailable on this platform");
+#endif
+    check_lapack_dimensions(a, "svd");
     int64_t M = a.shape()[0];
     int64_t N = a.shape()[1];
     int64_t K = std::min(M, N);
@@ -517,7 +540,7 @@ std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<N
     auto U = compute_uv ? NDArray::zeros({M, u_cols}, DataType::Float64, a.device()) : nullptr;
     auto Vh = compute_uv ? NDArray::zeros({vt_rows, N}, DataType::Float64, a.device()) : nullptr;
 
-#ifdef __APPLE__
+#ifdef OPENKL_HAS_LAPACK
     char jobz = compute_uv ? (full_matrices ? 'A' : 'S') : 'N';
 
     std::vector<double> u_col(M * u_cols);
@@ -528,12 +551,12 @@ std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<N
     int lwork = -1;
     int info = 0;
 
-    dgesdd_(&jobz, &m_i, &n_i, a_col.data(), &m_i, s_data,
+    OPENKL_LAPACK(dgesdd)(&jobz, &m_i, &n_i, a_col.data(), &m_i, s_data,
             u_col.data(), &m_i, vt_col.data(), &vt_rows_i, &work_query, &lwork, iwork.data(), &info);
     lwork = static_cast<int>(work_query);
     std::vector<double> work(std::max(1, lwork));
 
-    dgesdd_(&jobz, &m_i, &n_i, a_col.data(), &m_i, s_data,
+    OPENKL_LAPACK(dgesdd)(&jobz, &m_i, &n_i, a_col.data(), &m_i, s_data,
             u_col.data(), &m_i, vt_col.data(), &vt_rows_i, work.data(), &lwork, iwork.data(), &info);
     if (info != 0) {
         throw std::runtime_error("svd: dgesdd failed with info=" + std::to_string(info));
@@ -553,7 +576,10 @@ std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<N
 // =============================================================================
 std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> qr(
     const NDArray& a, const std::string& mode) {
-    if (a.ndim() != 2) throw std::invalid_argument("qr: expected 2D matrix");
+#ifndef OPENKL_HAS_LAPACK
+    throw std::runtime_error("qr: LAPACK backend is unavailable on this platform");
+#endif
+    check_lapack_dimensions(a, "qr");
     int64_t M = a.shape()[0];
     int64_t N = a.shape()[1];
     int64_t K = std::min(M, N);
@@ -569,7 +595,7 @@ std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> qr(
     auto Q = NDArray::zeros({M, q_cols}, DataType::Float64, a.device());
     auto R = NDArray::zeros({r_rows, N}, DataType::Float64, a.device());
 
-#ifdef __APPLE__
+#ifdef OPENKL_HAS_LAPACK
     int m_i = static_cast<int>(M);
     int n_i = static_cast<int>(N);
     int k_i = static_cast<int>(K);
@@ -578,10 +604,10 @@ std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> qr(
     int lwork = -1;
     int info = 0;
 
-    dgeqrf_(&m_i, &n_i, a_col.data(), &m_i, tau.data(), &work_query, &lwork, &info);
+    OPENKL_LAPACK(dgeqrf)(&m_i, &n_i, a_col.data(), &m_i, tau.data(), &work_query, &lwork, &info);
     lwork = static_cast<int>(work_query);
     std::vector<double> work(std::max(1, lwork));
-    dgeqrf_(&m_i, &n_i, a_col.data(), &m_i, tau.data(), work.data(), &lwork, &info);
+    OPENKL_LAPACK(dgeqrf)(&m_i, &n_i, a_col.data(), &m_i, tau.data(), work.data(), &lwork, &info);
     if (info != 0) throw std::runtime_error("qr: dgeqrf failed with info=" + std::to_string(info));
 
     // Extract R from upper triangle of a_col (col-major)
@@ -600,7 +626,15 @@ std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> qr(
         }
     }
     int q_cols_i = static_cast<int>(q_cols);
-    dorgqr_(&m_i, &q_cols_i, &k_i, q_col.data(), &m_i, tau.data(), work.data(), &lwork, &info);
+    // Complete Q may have many more columns than A. Query its workspace
+    // separately rather than reusing GEQRF's potentially smaller allocation.
+    int q_lwork = -1;
+    double q_work_query = 0.0;
+    OPENKL_LAPACK(dorgqr)(&m_i, &q_cols_i, &k_i, q_col.data(), &m_i, tau.data(), &q_work_query, &q_lwork, &info);
+    if (info != 0) throw std::runtime_error("qr: dorgqr workspace query failed");
+    lwork = std::max(1, static_cast<int>(q_work_query));
+    work.resize(lwork);
+    OPENKL_LAPACK(dorgqr)(&m_i, &q_cols_i, &k_i, q_col.data(), &m_i, tau.data(), work.data(), &lwork, &info);
     if (info != 0) throw std::runtime_error("qr: dorgqr failed with info=" + std::to_string(info));
 
     col_major_to_row_major(q_col.data(), Q->data<double>(), M, q_cols);
@@ -614,6 +648,9 @@ std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> qr(
 // =============================================================================
 std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> eigh(
     const NDArray& a, const std::string& uplo) {
+#ifndef OPENKL_HAS_LAPACK
+    throw std::runtime_error("eigh: LAPACK backend is unavailable on this platform");
+#endif
     check_square_matrix(a, "eigh");
     int64_t N = a.shape()[a.ndim() - 1];
 
@@ -624,7 +661,7 @@ std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> eigh(
     std::vector<double> a_col(N * N);
     row_major_to_col_major(a_cast->data<double>(), a_col.data(), N, N);
 
-#ifdef __APPLE__
+#ifdef OPENKL_HAS_LAPACK
     char jobz = 'V'; // Compute both eigenvalues and eigenvectors
     char uplo_c = (uplo == "U" || uplo == "u") ? 'U' : 'L';
     int n_i = static_cast<int>(N);
@@ -635,7 +672,7 @@ std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> eigh(
     int lwork = -1;
     int liwork = -1;
 
-    dsyevd_(&jobz, &uplo_c, &n_i, a_col.data(), &n_i, W->data<double>(),
+    OPENKL_LAPACK(dsyevd)(&jobz, &uplo_c, &n_i, a_col.data(), &n_i, W->data<double>(),
             &work_query, &lwork, &iwork_query, &liwork, &info);
     lwork = static_cast<int>(work_query);
     liwork = iwork_query;
@@ -643,7 +680,7 @@ std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> eigh(
     std::vector<double> work(std::max(1, lwork));
     std::vector<int> iwork(std::max(1, liwork));
 
-    dsyevd_(&jobz, &uplo_c, &n_i, a_col.data(), &n_i, W->data<double>(),
+    OPENKL_LAPACK(dsyevd)(&jobz, &uplo_c, &n_i, a_col.data(), &n_i, W->data<double>(),
             work.data(), &lwork, iwork.data(), &liwork, &info);
     if (info != 0) throw std::runtime_error("eigh: dsyevd failed with info=" + std::to_string(info));
 
@@ -655,7 +692,17 @@ std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> eigh(
 }
 
 std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> eig(const NDArray& a) {
-    // For symmetric matrices, eigh is optimal; for general matrices eigh is safe fallback
+    check_square_matrix(a, "eig");
+    auto values = a.astype(DataType::Float64, false)->ascontiguousarray();
+    const auto* data = values->data<double>();
+    const int64_t n = a.shape()[0];
+    for (int64_t i = 0; i < n; ++i) {
+        for (int64_t j = i + 1; j < n; ++j) {
+            if (data[i * n + j] != data[j * n + i]) {
+                throw std::invalid_argument("eig: general nonsymmetric matrices are not supported; real symmetric matrices only");
+            }
+        }
+    }
     return eigh(a, "L");
 }
 
@@ -663,6 +710,9 @@ std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> eig(const NDArray&
 // Phase 127: Matrix Inversion & Pseudo-Inverse
 // =============================================================================
 std::shared_ptr<NDArray> inv(const NDArray& a) {
+#ifndef OPENKL_HAS_LAPACK
+    throw std::runtime_error("inv: LAPACK backend is unavailable on this platform");
+#endif
     check_square_matrix(a, "inv");
     int64_t N = a.shape()[a.ndim() - 1];
 
@@ -670,22 +720,22 @@ std::shared_ptr<NDArray> inv(const NDArray& a) {
     auto out = NDArray::create({N, N}, DataType::Float64, a.device(), false);
     std::memcpy(out->raw_data(), a_cast->raw_data(), N * N * sizeof(double));
 
-#ifdef __APPLE__
+#ifdef OPENKL_HAS_LAPACK
     int n_i = static_cast<int>(N);
     std::vector<int> ipiv(N);
     int info = 0;
 
-    dgetrf_(&n_i, &n_i, out->data<double>(), &n_i, ipiv.data(), &info);
+    OPENKL_LAPACK(dgetrf)(&n_i, &n_i, out->data<double>(), &n_i, ipiv.data(), &info);
     if (info != 0) {
         throw std::runtime_error("inv: singular matrix, cannot invert (dgetrf info=" + std::to_string(info) + ")");
     }
 
     double work_query = 0.0;
     int lwork = -1;
-    dgetri_(&n_i, out->data<double>(), &n_i, ipiv.data(), &work_query, &lwork, &info);
+    OPENKL_LAPACK(dgetri)(&n_i, out->data<double>(), &n_i, ipiv.data(), &work_query, &lwork, &info);
     lwork = static_cast<int>(work_query);
     std::vector<double> work(std::max(1, lwork));
-    dgetri_(&n_i, out->data<double>(), &n_i, ipiv.data(), work.data(), &lwork, &info);
+    OPENKL_LAPACK(dgetri)(&n_i, out->data<double>(), &n_i, ipiv.data(), work.data(), &lwork, &info);
     if (info != 0) {
         throw std::runtime_error("inv: dgetri failed with info=" + std::to_string(info));
     }
@@ -730,11 +780,11 @@ double det(const NDArray& a) {
     std::vector<double> a_col(N * N);
     row_major_to_col_major(a_cast->data<double>(), a_col.data(), N, N);
 
-#ifdef __APPLE__
+#ifdef OPENKL_HAS_LAPACK
     int n_i = static_cast<int>(N);
     std::vector<int> ipiv(N);
     int info = 0;
-    dgetrf_(&n_i, &n_i, a_col.data(), &n_i, ipiv.data(), &info);
+    OPENKL_LAPACK(dgetrf)(&n_i, &n_i, a_col.data(), &n_i, ipiv.data(), &info);
     if (info > 0) return 0.0; // singular
 
     double d = 1.0;
@@ -744,7 +794,7 @@ double det(const NDArray& a) {
     }
     return d;
 #else
-    return 1.0;
+    throw std::runtime_error("det: LAPACK backend is unavailable on this platform");
 #endif
 }
 
@@ -778,6 +828,10 @@ double cond(const NDArray& a, const std::string& p) {
 // =============================================================================
 std::shared_ptr<NDArray> solve(const NDArray& a, const NDArray& b) {
     check_square_matrix(a, "solve");
+    if (b.ndim() != 1 && b.ndim() != 2)
+        throw std::invalid_argument("solve: right-hand side must be 1D or 2D");
+    if (b.ndim() == 2 && (b.shape()[1] <= 0 || b.shape()[1] > std::numeric_limits<int>::max()))
+        throw std::invalid_argument("solve: right-hand-side columns must fit a positive LAPACK integer");
     int64_t N = a.shape()[a.ndim() - 1];
 
     if (b.shape()[0] != N) {
@@ -796,19 +850,19 @@ std::shared_ptr<NDArray> solve(const NDArray& a, const NDArray& b) {
     row_major_to_col_major(a_cast->data<double>(), a_col.data(), N, N);
     row_major_to_col_major(b_cast->data<double>(), b_col.data(), N, nrhs);
 
-#ifdef __APPLE__
+#ifdef OPENKL_HAS_LAPACK
     int n_i = static_cast<int>(N);
     int nrhs_i = static_cast<int>(nrhs);
     std::vector<int> ipiv(N);
     int info = 0;
 
-    dgetrf_(&n_i, &n_i, a_col.data(), &n_i, ipiv.data(), &info);
+    OPENKL_LAPACK(dgetrf)(&n_i, &n_i, a_col.data(), &n_i, ipiv.data(), &info);
     if (info != 0) {
         throw std::runtime_error("solve: singular matrix (dgetrf info=" + std::to_string(info) + ")");
     }
 
     char trans = 'N';
-    dgetrs_(&trans, &n_i, &nrhs_i, a_col.data(), &n_i, ipiv.data(), b_col.data(), &n_i, &info);
+    OPENKL_LAPACK(dgetrs)(&trans, &n_i, &nrhs_i, a_col.data(), &n_i, ipiv.data(), b_col.data(), &n_i, &info);
     if (info != 0) {
         throw std::runtime_error("solve: dgetrs failed with info=" + std::to_string(info));
     }

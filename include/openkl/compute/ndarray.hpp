@@ -32,6 +32,13 @@ public:
             size_t offset_bytes = 0,
             std::shared_ptr<NDArray> base = nullptr);
 
+    NDArray(std::vector<int64_t>&& shape,
+            std::vector<int64_t>&& strides,
+            DataType dtype,
+            std::shared_ptr<Buffer> buffer,
+            size_t offset_bytes = 0,
+            std::shared_ptr<NDArray> base = nullptr);
+
     ~NDArray() = default;
 
     // Factory methods

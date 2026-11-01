@@ -240,7 +240,8 @@ def to_file_direct(filepath, tensor, offset=0, bypass_cache=True):
 class DirectTensorStream:
     """
     Asynchronous NVMe Direct-I/O chunk streaming iterator with hardware queue-depth prefetching.
-    Bypasses OS page cache completely.
+    Requests OS page-cache bypass; unsupported or unaligned direct reads use
+    buffered I/O. Inspect ``get_stats()['direct_io_active']`` for actual status.
     """
     def __init__(self, filepath, chunk_shape, dtype='float32', offset=0, queue_depth=16, total_chunks=-1, bypass_cache=True):
         self.filepath = str(filepath)

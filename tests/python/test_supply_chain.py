@@ -5,6 +5,7 @@ Verifies pinned action SHAs, OIDC publishing permissions, and SPDX SBOM validity
 
 from pathlib import Path
 import json
+import re
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -15,13 +16,14 @@ def test_github_actions_pinned_to_shas():
     workflows_dir = REPO_ROOT / ".github" / "workflows"
     assert workflows_dir.exists()
 
-    ci_content = (workflows_dir / "ci.yml").read_text(encoding="utf-8")
-    assert "actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11" in ci_content
-    assert "actions/setup-python@0a5c61591373683505ea898e09a6ea1c80f8c539" in ci_content
-
-    release_content = (workflows_dir / "release.yml").read_text(encoding="utf-8")
-    assert "actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11" in release_content
-    assert "pypa/gh-action-pypi-publish@f7600c8a42c4c9f53fcf00fb7d862d235d93088b" in release_content
+    external_actions = set()
+    for workflow in workflows_dir.glob("*.yml"):
+        for action in re.findall(r"^\s*(?:-\s*)?uses:\s*(\S+)", workflow.read_text(), re.MULTILINE):
+            if action.startswith("./"):
+                continue
+            assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", action), (workflow.name, action)
+            external_actions.add(action.split("@")[0])
+    assert {"actions/checkout", "actions/setup-python", "pypa/gh-action-pypi-publish", "pypa/cibuildwheel"} <= external_actions
 
 
 def test_oidc_trusted_publishing_permissions():

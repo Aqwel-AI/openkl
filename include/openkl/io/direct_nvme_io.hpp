@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstdint>
 #include <thread>
+#include <exception>
 
 namespace openkl {
 namespace io {
@@ -55,9 +56,9 @@ public:
     void stop_stream();
 
     uint64_t file_size() const { return file_size_; }
-    const DirectIOStats& get_stats() const { return stats_; }
-    void reset_stats() { stats_ = DirectIOStats(); }
-    bool is_direct_active() const { return direct_active_; }
+    DirectIOStats get_stats() const { std::lock_guard<std::mutex> lock(io_mutex_); return stats_; }
+    void reset_stats() { std::lock_guard<std::mutex> lock(io_mutex_); stats_ = DirectIOStats(); stats_.direct_io_active = direct_active_; }
+    bool is_direct_active() const { std::lock_guard<std::mutex> lock(io_mutex_); return direct_active_; }
 
 private:
     void open_file();
@@ -70,6 +71,7 @@ private:
     int fd_ = -1;
     uint64_t file_size_ = 0;
     bool direct_active_ = false;
+    mutable std::mutex io_mutex_;
 
     // Streaming state
     bool is_streaming_ = false;
@@ -83,6 +85,7 @@ private:
     std::thread prefetch_thread_;
     std::atomic<bool> stop_prefetch_{false};
     bool prefetch_finished_ = false;
+    std::exception_ptr prefetch_error_;
     std::queue<std::shared_ptr<NDArray>> prefetch_queue_;
     mutable std::mutex queue_mutex_;
     std::condition_variable queue_cv_;
@@ -100,8 +103,8 @@ public:
     // Write tensor asynchronously returning a future
     std::future<bool> write_tensor_async(std::shared_ptr<NDArray> tensor, uint64_t offset_bytes = 0);
 
-    const DirectIOStats& get_stats() const { return stats_; }
-    bool is_direct_active() const { return direct_active_; }
+    DirectIOStats get_stats() const { std::lock_guard<std::mutex> lock(io_mutex_); return stats_; }
+    bool is_direct_active() const { std::lock_guard<std::mutex> lock(io_mutex_); return direct_active_; }
 
 private:
     void open_file(bool truncate = true);
@@ -112,6 +115,7 @@ private:
     DirectIOStats stats_;
     int fd_ = -1;
     bool direct_active_ = false;
+    mutable std::mutex io_mutex_;
 };
 
 // Convenience helpers

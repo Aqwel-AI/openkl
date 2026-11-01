@@ -57,8 +57,17 @@ NDArray::NDArray(const std::vector<int64_t>& shape,
                  std::shared_ptr<Buffer> buffer,
                  size_t offset_bytes,
                  std::shared_ptr<NDArray> base)
-    : shape_(shape),
-      strides_(strides),
+    : NDArray(std::vector<int64_t>(shape), std::vector<int64_t>(strides), dtype,
+              std::move(buffer), offset_bytes, std::move(base)) {}
+
+NDArray::NDArray(std::vector<int64_t>&& shape,
+                 std::vector<int64_t>&& strides,
+                 DataType dtype,
+                 std::shared_ptr<Buffer> buffer,
+                 size_t offset_bytes,
+                 std::shared_ptr<NDArray> base)
+    : shape_(std::move(shape)),
+      strides_(std::move(strides)),
       dtype_(dtype),
       buffer_(std::move(buffer)),
       offset_bytes_(offset_bytes),
@@ -443,7 +452,8 @@ std::shared_ptr<NDArray> NDArray::slice(const std::vector<Slice>& slices) const 
     size_t new_offset = static_cast<size_t>(static_cast<int64_t>(offset_bytes_) + offset_delta);
     auto self_base = base_ ? base_ : std::const_pointer_cast<NDArray>(shared_from_this());
 
-    return std::make_shared<NDArray>(new_shape, new_strides, dtype_, buffer_, new_offset, self_base);
+    return std::make_shared<NDArray>(std::move(new_shape), std::move(new_strides),
+                                     dtype_, buffer_, new_offset, std::move(self_base));
 }
 
 std::string NDArray::format_descriptor() const {

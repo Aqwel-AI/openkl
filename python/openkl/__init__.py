@@ -1653,6 +1653,8 @@ __all__.extend([
 ])
 
 from .calibration import calibrate_devices
+from .storage.dataset import DiskDataset
+__all__.append("DiskDataset")
 from ._openkl import (
     get_dispatch_cost_model, set_dispatch_cost_model, reset_dispatch_cost_models,
     set_pinned_transfers_enabled, pinned_transfer_pool_stats,

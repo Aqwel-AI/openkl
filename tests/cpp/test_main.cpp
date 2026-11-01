@@ -4725,7 +4725,7 @@ int main() {
     {
         // 68.1 Phase 104: Apple Metal Unified Memory Pinning (< 50 ns latency)
         auto arr_cpu = openkl::NDArray::zeros({1000, 1000}, openkl::DataType::Float32, openkl::DeviceType::CPU);
-        
+        if (openkl::Engine::is_metal_available()) {
         const int N_WARMUP = 10000;
         for (int i = 0; i < N_WARMUP; ++i) {
             auto w = arr_cpu->to_device(openkl::DeviceType::Metal);
@@ -4745,6 +4745,9 @@ int main() {
         ASSERT_TRUE(dev_arr->raw_data() == arr_cpu->raw_data(), "UMA pointer identity failed");
         ASSERT_TRUE(avg_uma_ns < 100.0, "UMA roundtrip latency exceeded 100 ns limit: " + std::to_string(avg_uma_ns) + " ns");
         std::cout << "  -> Phase 104: Apple Metal UMA transition latency: " << avg_uma_ns << " ns (< 100 ns target), Pointer Identity: YES" << std::endl;
+        } else {
+            std::cout << "[SKIP] Phase 104 Metal UMA: no available Metal backend" << std::endl;
+        }
 
         // 68.2 Phase 105: CUDA UVA / Device Diagnostics & Fallback
         auto dev_cuda = arr_cpu->to_device(openkl::DeviceType::CUDA);
@@ -5184,7 +5187,11 @@ int main() {
     {
         // 73.1 Phase 171: Apple AMX Coprocessor Instructions & Accelerate GEMM
         bool amx_avail = openkl::linalg::amx_is_available();
+#if defined(__APPLE__) && defined(__aarch64__)
         ASSERT_TRUE(amx_avail, "Apple Silicon AMX must be available on macOS arm64");
+#else
+        ASSERT_TRUE(!amx_avail, "AMX must be unavailable outside Apple Silicon");
+#endif
 
         auto a_amx = openkl::NDArray::zeros({4, 4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
         auto b_amx = openkl::NDArray::zeros({4, 4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
@@ -5194,7 +5201,7 @@ int main() {
         }
         auto c_amx = openkl::linalg::amx_matmul(*a_amx, *b_amx);
         ASSERT_FLOAT_NEAR(c_amx->data<float>()[0], 8.0f, 1e-5, "AMX matmul mismatch");
-        std::cout << "  -> Phase 171: Apple AMX coprocessor & Accelerate GEMM: PASS" << std::endl;
+        std::cout << "  -> Phase 171: " << (amx_avail ? "Apple Accelerate GEMM" : "portable GEMM fallback") << ": PASS" << std::endl;
 
         // 73.2 Phase 172: NVIDIA CUDA WMMA Tensor Core Kernels
         auto a_wmma = openkl::NDArray::zeros({16, 16}, openkl::DataType::Float32, openkl::DeviceType::CPU);

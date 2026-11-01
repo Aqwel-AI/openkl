@@ -1,4 +1,5 @@
 include CMakeLists.txt LICENSE NOTICE README.rst
+recursive-include licenses *.txt
 recursive-include docs *.rst
 include python/bindings.cpp
 recursive-include include *.h *.hpp
@@ -8,6 +9,8 @@ recursive-include benchmarks *.cpp
 include scripts/release_smoke.py
 include scripts/validate_distribution.py
 include scripts/release_metadata.py
+include scripts/qualify_disk_dataset.py
+include scripts/Dockerfile.disk-qualification
 include scripts/verify_clean_install.py scripts/verify_clean_install.sh
 recursive-include python/openkl *.pyi py.typed
 prune markdown

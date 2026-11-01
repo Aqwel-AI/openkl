@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [ main, master ]
 
+concurrency:
+  group: openkl-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     name: Build & Test (${{ matrix.os }})
@@ -13,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, ubuntu-latest]
+        os: [macos-15, ubuntu-latest]
         python-version: ["3.11", "3.12"]
 
     steps:
@@ -21,7 +25,7 @@ jobs:
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@0a5c61591373683505ea898e09a6ea1c80f8c539 # v5.0.0
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6 (verified upstream)
         with:
           python-version: ${{ matrix.python-version }}
           cache: "pip"
@@ -30,7 +34,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build build-essential
+          sudo apt-get install -y cmake ninja-build build-essential liblapacke-dev zlib1g-dev
 
       - name: Install System Dependencies (macOS)
         if: runner.os == 'macOS'
@@ -49,7 +53,7 @@ jobs:
 
       - name: Build C++ Core and Test Executable
         run: |
-          cmake --build build --config Release -j
+          cmake --build build --config Release --parallel 4
 
       - name: Run C++ Test Suite
         run: |
@@ -80,7 +84,7 @@ jobs:
       - name: Install System Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build build-essential clang
+          sudo apt-get install -y cmake ninja-build build-essential clang liblapacke-dev zlib1g-dev
 
       - name: Configure CMake with ASan
         run: |
@@ -90,7 +94,7 @@ jobs:
 
       - name: Build with ASan
         run: |
-          cmake --build build_asan -j
+          cmake --build build_asan --parallel 2
 
       - name: Run ASan C++ Test Suite
         run: |
