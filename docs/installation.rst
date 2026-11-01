@@ -20,6 +20,14 @@ require a compatible MSVC C++ toolchain, Windows SDK, and discoverable zlib.
 Python build isolation supplies CMake, Ninja, and pybind11; it does not install
 the OS compiler or a GPU vendor SDK.
 
+Native decompositions on Linux can use an LP64 system LAPACK. On Debian/Ubuntu,
+also install ``liblapacke-dev`` (including ``lapack.h`` and LAPACK libraries).
+Configure with ``-DOPENKL_REQUIRE_LAPACK=ON`` to make missing dependencies a build
+error, or ``-DOPENKL_USE_SYSTEM_LAPACK=OFF`` to disable system discovery. For pip
+builds pass these through ``CMAKE_ARGS``. CMake 3.22 or newer is required.
+macOS uses Accelerate. A build without LAPACK raises explicit errors for
+decompositions; it still supports the basic CPU array and disk-dataset paths.
+
 Set ``CMAKE_BUILD_PARALLEL_LEVEL`` to bound compilation parallelism. The default
 packaging build uses up to four jobs. Packaging builds into a private staging
 directory; binaries from another Python installation are not reused.

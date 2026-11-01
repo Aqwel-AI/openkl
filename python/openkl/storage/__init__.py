@@ -2,6 +2,7 @@
 OpenKL Storage Subpackage: File I/O, Lakehouse, Streaming & IPC.
 """
 from .io import *
+from .dataset import DiskDataset
 from .lakehouse import *
 from .cloud import *
 from .flight import *
@@ -22,6 +23,7 @@ from .tensor_storage import (
 )
 
 __all__ = [
+    'DiskDataset',
     'read_csv', 'read_parquet', 'read_feather', 'read_json', 'read_sql',
     'read_delta', 'read_iceberg', 'StreamingDataFrame',
     'save_h5', 'load_h5', 'load_h5_slice', 'inspect_h5',

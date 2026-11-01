@@ -8,21 +8,26 @@ compiler check, or logical device label is not an all-features support promise.
 Recorded validation baseline
 -----------------------------
 
-As of 2026-10-31, a CPython 3.12/macOS ARM64 wheel has been built from a source
+As of 2026-11-02, a CPython 3.12/macOS ARM64 wheel has been built from a source
 archive and installed into a fresh environment with only declared dependencies.
 Its smoke checks cover CPU arrays, GEMM, Series sum, a basic DataFrame/SQL
 aggregation, CLI commands, and the terminal execution worker. Selected native
 Metal conformance and public API tests have also passed on an Apple M4 Pro.
 
 The complete repository Python run on that development environment recorded
-738 passed, 28 skipped, and 3 strict expected failures, with 40 warnings. The
+769 passed, 28 skipped, and 3 strict expected failures, with 46 warnings. The
 expected failures are the pandas deviations listed below. The native CTest run
 recorded four passes and two unavailable GPU skips. These results describe the
 tested inputs/environment, not every optional integration or deployment.
 
 A Debian 12/Linux ARM64 CPython 3.12 wheel also built and passed fresh installed
-CPU/SQL/CLI/UI-worker smoke checks. Linux native-suite qualification is still
-being completed. This native Linux wheel is not yet a manylinux-repaired wheel.
+CPU/SQL/CLI/UI-worker, LAPACK, and disk-dataset smoke checks. Its final
+LAPACK-enabled native suite records three passes and three unavailable-GPU
+skips. Installed-wheel numerical/storage regressions record 32 passes. This
+native Linux wheel is not yet a manylinux-repaired wheel.
+
+The locally built macOS wheel targets macOS 27.0/ARM64 and CPython 3.12. This
+does not qualify older macOS versions or other Python versions.
 
 CUDA 13.4.3 and ROCm 7.2.3 compilation checks exist, but there is no NVIDIA/AMD
 hardware-execution qualification from that work. Windows filename-handling
@@ -33,6 +38,27 @@ The full library test suite contains substantially more functionality than
 the selected artifact smoke/parity suites. A passing subset must not be
 reported as a full-suite pass. Additional platform results must state their
 exact environment and scope.
+
+The comprehensive native executable includes absolute slicing/UMA timing
+assertions. Concurrent local workloads can fail these targets even when
+correctness/parity checks pass; retain those failures when reporting results.
+
+LAPACK-dependent linear algebra uses macOS Accelerate or an optional LP64
+system LAPACK outside macOS. Check ``openkl.numpy.linalg.has_lapack()`` for the
+installed build. Cholesky, LU, SVD, QR, symmetric eigenvalue decomposition,
+inversion, and solves require this backend; missing-backend calls raise errors.
+The release Linux build requires LAPACK headers/libraries at configuration.
+
+Native decompositions currently accept nonempty 2D matrices within LAPACK's
+32-bit integer dimension range. Batched decompositions are not implemented.
+``eig`` supports real symmetric matrices and rejects general nonsymmetric
+inputs instead of silently applying a symmetric eigensolver. The native
+``eigh`` path supports triangle selection. This is not full NumPy linalg parity.
+
+Direct tensor I/O requests cache bypass where supported. Linux alignment or
+filesystem restrictions can cause a buffered fallback; telemetry reports the
+actual status. Short reads raise errors, and prefetch failures propagate to
+the consumer rather than returning uninitialized data.
 
 Column reductions and arithmetic
 --------------------------------
@@ -136,6 +162,12 @@ with group keys is needed.
 
 Experimental areas
 ------------------
+
+For beyond-RAM CSV workflows, see ``big_data.rst`` for the explicit
+``DiskDataset`` CPU/SQLite path and its qualification limits. Eager DataFrames
+and ``LazyFrame.collect`` are not guaranteed to fit within a memory budget.
+Native external sort/join currently materialize intermediates; they do not
+establish a general beyond-RAM execution guarantee.
 
 Research/advanced modules include distributed computing, neural-network and
 generative-model components, sparse/vector extensions, quantitative computing,

@@ -7,6 +7,7 @@
 #include <chrono>
 #include <stdexcept>
 #include <iostream>
+#include <limits>
 
 namespace openkl {
 namespace io {
@@ -26,8 +27,18 @@ static size_t get_element_size(DataType dt) {
         case DataType::BFloat16:return 2;
         case DataType::UInt32:  return 4;
         case DataType::UInt64:  return 8;
-        default: return 4;
+        default: throw std::invalid_argument("Direct tensor I/O: unsupported dtype");
     }
+}
+
+static size_t checked_bytes(const std::vector<int64_t>& shape, DataType dtype) {
+    size_t bytes = get_element_size(dtype);
+    for (auto dimension : shape) {
+        if (dimension < 0 || (dimension && bytes > std::numeric_limits<size_t>::max() / static_cast<size_t>(dimension)))
+            throw std::invalid_argument("Direct tensor I/O: invalid or overflowing shape");
+        bytes *= static_cast<size_t>(dimension);
+    }
+    return bytes;
 }
 
 // ============================================================================
@@ -52,6 +63,12 @@ void DirectAsyncTensorReader::open_file() {
     }
 #endif
     fd_ = ::open(filepath_.c_str(), flags);
+#if defined(__linux__) && defined(O_DIRECT)
+    if (fd_ < 0 && (flags & O_DIRECT) && (errno == EINVAL || errno == EOPNOTSUPP)) {
+        flags &= ~O_DIRECT;
+        fd_ = ::open(filepath_.c_str(), flags);
+    }
+#endif
     if (fd_ < 0) {
         throw std::runtime_error("DirectAsyncTensorReader: failed to open file " + filepath_ + " (" + std::strerror(errno) + ")");
     }
@@ -82,16 +99,14 @@ void DirectAsyncTensorReader::close_file() {
 
 std::shared_ptr<NDArray> DirectAsyncTensorReader::read_tensor(
     const std::vector<int64_t>& shape, DataType dtype, uint64_t offset_bytes) {
+    std::lock_guard<std::mutex> io_lock(io_mutex_);
     if (fd_ < 0) {
         throw std::runtime_error("DirectAsyncTensorReader: file is not open");
     }
 
-    int64_t total_elements = 1;
-    for (int64_t d : shape) {
-        total_elements *= d;
-    }
-    size_t elem_size = get_element_size(dtype);
-    size_t total_bytes = static_cast<size_t>(total_elements) * elem_size;
+    size_t total_bytes = checked_bytes(shape, dtype);
+    if (offset_bytes > file_size_ || total_bytes > file_size_ - offset_bytes)
+        throw std::runtime_error("Direct tensor read extends beyond end of file");
 
     auto tensor = NDArray::create(shape, dtype, DeviceType::CPU);
     char* dst = reinterpret_cast<char*>(tensor->raw_data());
@@ -102,10 +117,20 @@ std::shared_ptr<NDArray> DirectAsyncTensorReader::read_tensor(
     while (bytes_read < total_bytes) {
         ssize_t n = ::pread(fd_, dst + bytes_read, total_bytes - bytes_read, offset_bytes + bytes_read);
         if (n <= 0) {
+#if defined(__linux__) && defined(O_DIRECT)
+            if (n < 0 && errno == EINVAL && direct_active_) {
+                int buffered = ::open(filepath_.c_str(), O_RDONLY);
+                if (buffered < 0) throw std::runtime_error("Direct tensor read: buffered fallback failed");
+                ::close(fd_);
+                fd_ = buffered;
+                direct_active_ = stats_.direct_io_active = false;
+                continue;
+            }
+#endif
             if (n < 0 && (errno == EAGAIN || errno == EINTR)) {
                 continue;
             }
-            break;
+            throw std::runtime_error(n == 0 ? "Direct tensor read: unexpected EOF" : std::string("Direct tensor read failed: ") + std::strerror(errno));
         }
         bytes_read += static_cast<size_t>(n);
     }
@@ -140,9 +165,8 @@ void DirectAsyncTensorReader::start_stream(
     stream_chunk_shape_ = chunk_shape;
     stream_dtype_ = dtype;
 
-    int64_t elems = 1;
-    for (int64_t d : chunk_shape) elems *= d;
-    stream_chunk_bytes_ = static_cast<size_t>(elems) * get_element_size(dtype);
+    stream_chunk_bytes_ = checked_bytes(chunk_shape, dtype);
+    if (!stream_chunk_bytes_) throw std::invalid_argument("Direct tensor stream requires nonempty chunks");
     stream_offset_ = start_offset;
     stream_chunks_remaining_ = total_chunks;
 
@@ -156,6 +180,7 @@ void DirectAsyncTensorReader::start_stream(
 
     stop_prefetch_.store(false);
     prefetch_finished_ = false;
+    prefetch_error_ = nullptr;
     prefetch_thread_ = std::thread(&DirectAsyncTensorReader::prefetch_worker_loop, this);
 }
 
@@ -178,7 +203,14 @@ void DirectAsyncTensorReader::prefetch_worker_loop() {
         lock.unlock();
 
         // Read chunk directly from NVMe
-        auto chunk = read_tensor(stream_chunk_shape_, stream_dtype_, current_offset);
+        std::shared_ptr<NDArray> chunk;
+        try {
+            chunk = read_tensor(stream_chunk_shape_, stream_dtype_, current_offset);
+        } catch (...) {
+            std::lock_guard<std::mutex> error_lock(queue_mutex_);
+            prefetch_error_ = std::current_exception();
+            break;
+        }
 
         lock.lock();
         prefetch_queue_.push(chunk);
@@ -199,12 +231,16 @@ std::shared_ptr<NDArray> DirectAsyncTensorReader::next_chunk() {
     });
 
     if (prefetch_queue_.empty()) {
+        if (prefetch_error_) std::rethrow_exception(prefetch_error_);
         return nullptr;
     }
 
     auto item = prefetch_queue_.front();
     prefetch_queue_.pop();
-    stats_.prefetch_hits++;
+    {
+        std::lock_guard<std::mutex> io_lock(io_mutex_);
+        stats_.prefetch_hits++;
+    }
 
     lock.unlock();
     space_cv_.notify_one();
@@ -214,7 +250,7 @@ std::shared_ptr<NDArray> DirectAsyncTensorReader::next_chunk() {
 
 bool DirectAsyncTensorReader::has_next_chunk() const {
     std::lock_guard<std::mutex> lock(queue_mutex_);
-    return !prefetch_queue_.empty() || (!prefetch_finished_ && !stop_prefetch_.load());
+    return !prefetch_queue_.empty() || prefetch_error_ || (!prefetch_finished_ && !stop_prefetch_.load());
 }
 
 void DirectAsyncTensorReader::stop_stream() {
@@ -230,6 +266,8 @@ void DirectAsyncTensorReader::stop_stream() {
         while (!prefetch_queue_.empty()) {
             prefetch_queue_.pop();
         }
+        prefetch_error_ = nullptr;
+        prefetch_finished_ = true;
         is_streaming_ = false;
     }
 }
@@ -258,6 +296,12 @@ void DirectAsyncTensorWriter::open_file(bool truncate) {
     }
 #endif
     fd_ = ::open(filepath_.c_str(), flags, 0666);
+#if defined(__linux__) && defined(O_DIRECT)
+    if (fd_ < 0 && (flags & O_DIRECT) && (errno == EINVAL || errno == EOPNOTSUPP)) {
+        flags &= ~O_DIRECT;
+        fd_ = ::open(filepath_.c_str(), flags, 0666);
+    }
+#endif
     if (fd_ < 0) {
         throw std::runtime_error("DirectAsyncTensorWriter: failed to open file " + filepath_ + " (" + std::strerror(errno) + ")");
     }
@@ -283,13 +327,16 @@ void DirectAsyncTensorWriter::close_file() {
 }
 
 bool DirectAsyncTensorWriter::write_tensor(const NDArray& tensor, uint64_t offset_bytes) {
+    std::lock_guard<std::mutex> io_lock(io_mutex_);
     if (fd_ < 0) {
         open_file(false);
     }
 
-    size_t elem_size = get_element_size(tensor.dtype());
-    size_t total_bytes = static_cast<size_t>(tensor.size()) * elem_size;
-    const char* src = reinterpret_cast<const char*>(tensor.raw_data());
+    auto contiguous = tensor.to_device(DeviceType::CPU)->ascontiguousarray();
+    size_t total_bytes = checked_bytes(contiguous->shape(), contiguous->dtype());
+    if (offset_bytes > static_cast<uint64_t>(std::numeric_limits<off_t>::max()) || total_bytes > static_cast<uint64_t>(std::numeric_limits<off_t>::max()) - offset_bytes)
+        throw std::invalid_argument("Direct tensor write offset overflows file range");
+    const char* src = reinterpret_cast<const char*>(contiguous->raw_data());
 
     auto t_start = std::chrono::high_resolution_clock::now();
 
@@ -297,6 +344,16 @@ bool DirectAsyncTensorWriter::write_tensor(const NDArray& tensor, uint64_t offse
     while (written < total_bytes) {
         ssize_t n = ::pwrite(fd_, src + written, total_bytes - written, offset_bytes + written);
         if (n <= 0) {
+#if defined(__linux__) && defined(O_DIRECT)
+            if (n < 0 && errno == EINVAL && direct_active_) {
+                int buffered = ::open(filepath_.c_str(), O_RDWR);
+                if (buffered < 0) return false;
+                ::close(fd_);
+                fd_ = buffered;
+                direct_active_ = stats_.direct_io_active = false;
+                continue;
+            }
+#endif
             if (n < 0 && (errno == EAGAIN || errno == EINTR)) {
                 continue;
             }

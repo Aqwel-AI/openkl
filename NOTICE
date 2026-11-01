@@ -28,3 +28,9 @@ Third-Party Software Acknowledgments and Notices
    Code of Conduct adapted from Contributor Covenant v2.1.
    Copyright (c) 2014-2026 Coraline Ada Ehmke.
    License: CC BY 4.0 (https://www.contributor-covenant.org)
+
+6. LAPACK and OpenBLAS (when enabled in a build)
+   Native linear algebra can link to system LAPACK or OpenBLAS.
+   Upstream BSD redistribution notices are included in licenses/LAPACK.txt
+   and licenses/OpenBLAS.txt. Binary dependency inventories must also account
+   for the exact linked compiler runtimes and their redistribution terms.

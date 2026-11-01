@@ -14,13 +14,15 @@ def validate(path):
         extensions = [name for name in names if name.startswith("openkl/_openkl") and name.endswith((".so", ".pyd"))]
         if len(extensions) != 1:
             raise ValueError(f"Wheel must contain exactly one native extension: {extensions}")
-        for required in ("openkl/__init__.py", "openkl/py.typed", "openkl/__init__.pyi", "openkl/tui.py"):
+        for required in ("openkl/__init__.py", "openkl/py.typed", "openkl/__init__.pyi", "openkl/tui.py",
+                         "openkl/storage/dataset.py", "openkl/storage/_dataset_worker.py"):
             if required not in names:
                 raise ValueError(f"Wheel missing {required}")
     else:
         with tarfile.open(path, "r:gz") as archive:
             names = [str(PurePosixPath(name).relative_to(PurePosixPath(name).parts[0])) for name in archive.getnames()]
-        for required in ("CMakeLists.txt", "setup.py", "pyproject.toml", "LICENSE", "NOTICE", "README.rst", "docs/support.rst", "python/bindings.cpp",
+        for required in ("CMakeLists.txt", "setup.py", "pyproject.toml", "LICENSE", "NOTICE", "README.rst", "docs/support.rst", "docs/big_data.rst", "python/bindings.cpp",
+                         "scripts/qualify_disk_dataset.py", "scripts/Dockerfile.disk-qualification",
                          "include/openkl/compute/ndarray.hpp", "src/core/cpu_engine.cpp", "src/metal/metal_engine.mm",
                          "src/cuda/cuda_engine.cu", "src/hip/hip_engine.hip", "tests/cpp/test_device_runtime.cpp",
                          "tests/cpp/test_backend_parity.cpp", "benchmarks/bench_cpu_reductions.cpp"):

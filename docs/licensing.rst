@@ -14,6 +14,11 @@ The declared core Python runtime dependencies are ``numpy`` and
 within the declared constraints. Build dependencies include setuptools, wheel,
 pybind11, CMake, and Ninja; native source builds require zlib. Optional extras
 include PyArrow, Delta Lake, Iceberg, Ray, PyTorch, and scikit-learn integrations.
+LP64 LAPACK/OpenBLAS is an optional native dependency outside macOS; macOS uses
+Accelerate. Upstream LAPACK/OpenBLAS BSD notices ship under ``licenses/`` and in
+wheel license metadata. Repaired Linux wheels can also bundle compiler runtime
+libraries, including libgfortran; inspect their exact notices and runtime
+exceptions as part of artifact qualification.
 
 Release automation creates a CycloneDX inventory from a minimal installed Python
 environment and attaches the existing native SPDX inventory. The Python report

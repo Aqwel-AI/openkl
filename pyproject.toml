@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69", "wheel", "pybind11>=2.12", "cmake>=3.21", "ninja>=1.11"]
+requires = ["setuptools>=69", "wheel", "pybind11>=2.12", "cmake>=3.22", "ninja>=1.11"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -63,4 +63,7 @@ filterwarnings = [
     "ignore::DeprecationWarning:google._upb._message",
     "ignore:.*Type google\\._upb\\._message.*:DeprecationWarning",
 ]
+
+[tool.setuptools]
+license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
 

@@ -31,7 +31,7 @@ jobs:
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
 
       - name: Set up Python
-        uses: actions/setup-python@0a5c61591373683505ea898e09a6ea1c80f8c539 # v5.0.0
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6 (verified upstream)
         with:
           python-version: "3.12"
 
@@ -40,11 +40,15 @@ jobs:
           python -m pip install --upgrade pip build
 
       - name: Build binary wheels with cibuildwheel
-        uses: pypa/cibuildwheel@v2.21.0
+        uses: pypa/cibuildwheel@79b0dd328794e1180a7268444d46cdf12e1abd01
         env:
           CIBW_BUILD: "cp310-* cp311-* cp312-* cp313-*"
           CIBW_SKIP: "*-musllinux_*"
           CIBW_ARCHS: ${{ matrix.arch }}
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
+          CIBW_MANYLINUX_AARCH64_IMAGE: manylinux_2_28
+          CIBW_BEFORE_ALL_LINUX: "yum install -y openblas-devel"
+          CIBW_ENVIRONMENT_LINUX: "CMAKE_ARGS='-DOPENKL_REQUIRE_LAPACK=ON'"
           CIBW_TEST_COMMAND: "python -I {package}/scripts/release_smoke.py --source-root {package}"
           CMAKE_BUILD_PARALLEL_LEVEL: "4"
 
@@ -53,7 +57,7 @@ jobs:
         run: python scripts/validate_distribution.py wheelhouse/*.whl
 
       - name: Upload Wheels as Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: openkl-wheels-${{ matrix.os }}
           path: wheelhouse/*.whl

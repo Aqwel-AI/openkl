@@ -3087,6 +3087,13 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("linalg_dot", &linalg::dot, py::arg("a"), py::arg("b"));
     m.def("linalg_bmm", &linalg::bmm, py::arg("a"), py::arg("b"));
     m.def("linalg_cholesky", &linalg::cholesky, py::arg("a"), py::arg("upper") = false);
+    m.def("linalg_has_lapack", []() {
+#ifdef OPENKL_HAS_LAPACK
+        return true;
+#else
+        return false;
+#endif
+    });
     m.def("linalg_lu", &linalg::lu, py::arg("a"));
     m.def("linalg_svd", &linalg::svd, py::arg("a"), py::arg("full_matrices") = true, py::arg("compute_uv") = true);
     m.def("linalg_qr", &linalg::qr, py::arg("a"), py::arg("mode") = "reduced");

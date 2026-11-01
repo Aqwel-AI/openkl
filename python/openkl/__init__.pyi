@@ -4,6 +4,7 @@ PEP 484 / PEP 561 compliance for IDE autocompletion and static type checkers.
 """
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union, overload
 import numpy as np
+from .storage.dataset import DiskDataset as DiskDataset
 
 from .dataframe import DataFrame as DataFrame
 from .series import Series as Series

@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@0a5c61591373683505ea898e09a6ea1c80f8c539 # v5.0.0
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6 (verified upstream)
         with:
           python-version: ${{ matrix.python-version }}
           cache: "pip"
@@ -30,7 +30,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build build-essential
+          sudo apt-get install -y cmake ninja-build build-essential liblapacke-dev zlib1g-dev
 
       - name: Install System Dependencies (macOS)
         if: runner.os == 'macOS'
@@ -80,7 +80,7 @@ jobs:
       - name: Install System Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build build-essential clang
+          sudo apt-get install -y cmake ninja-build build-essential clang liblapacke-dev zlib1g-dev
 
       - name: Configure CMake with ASan
         run: |

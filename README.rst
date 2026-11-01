@@ -13,6 +13,7 @@ Start here
 * `Installation and first steps <https://github.com/Aksel588/openkl/blob/main/docs/installation.rst>`_
 * `Operations, dtypes, backends, and qualification status <https://github.com/Aksel588/openkl/blob/main/docs/support.rst>`_
 * `Terminal workspace <https://github.com/Aksel588/openkl/blob/main/docs/terminal.rst>`_
+* `Disk-backed CSV analytics and memory limits <https://github.com/Aksel588/openkl/blob/main/docs/big_data.rst>`_
 * `Contributing and running checks <https://github.com/Aksel588/openkl/blob/main/docs/contributing.rst>`_
 * `Licensing and dependency inventory <https://github.com/Aksel588/openkl/blob/main/docs/licensing.rst>`_
 * `Security boundaries and reporting <https://github.com/Aksel588/openkl/blob/main/docs/security.rst>`_

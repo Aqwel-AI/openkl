@@ -131,17 +131,17 @@ class TestPhase309DirectNVMeIO:
         opts.bypass_cache = True
 
         writer = okl._openkl.DirectAsyncTensorWriter(path, opts)
-        assert writer.is_direct_active is True
+        assert isinstance(writer.is_direct_active, bool)
 
         tensor = ka(np.ones((100, 100), dtype=np.float32) * 7.5)
         writer.write_tensor(getattr(tensor, "_handle", tensor), 0)
         w_stats = writer.get_stats()
         assert w_stats["total_bytes_written"] == 100 * 100 * 4
         assert w_stats["write_ops"] == 1
-        assert w_stats["direct_io_active"] is True
+        assert w_stats["direct_io_active"] == writer.is_direct_active
 
         reader = okl._openkl.DirectAsyncTensorReader(path, opts)
-        assert reader.is_direct_active is True
+        assert isinstance(reader.is_direct_active, bool)
         assert reader.file_size == 100 * 100 * 4
 
         raw = reader.read_tensor([100, 100], okl._openkl.DataType.Float32, 0)
@@ -151,4 +151,4 @@ class TestPhase309DirectNVMeIO:
         r_stats = reader.get_stats()
         assert r_stats["total_bytes_read"] == 100 * 100 * 4
         assert r_stats["read_ops"] == 1
-        assert r_stats["direct_io_active"] is True
+        assert r_stats["direct_io_active"] == reader.is_direct_active

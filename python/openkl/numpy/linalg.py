@@ -1,7 +1,6 @@
 """
-openkl.numpy.linalg: Hardware-Accelerated Linear Algebra Engine.
-Written from scratch in C++20 with hardware BLAS (Apple Accelerate / MPS, cuBLAS)
-and zero runtime dependency on NumPy.
+Native linear algebra with macOS Accelerate or optional LP64 system LAPACK.
+Use has_lapack() to check decomposition availability in the installed build.
 """
 
 from typing import Any, Tuple, Optional, Union, List
@@ -10,6 +9,11 @@ from . import asarray
 
 def _get_handle(arr: Any) -> Any:
     return asarray(arr)._handle
+
+def has_lapack() -> bool:
+    """Whether this installed build has a native LAPACK decomposition backend."""
+    from .. import _openkl
+    return _openkl.linalg_has_lapack()
 
 def matmul(a: Any, b: Any) -> NDArray:
     from .. import _openkl
@@ -67,7 +71,8 @@ def eigh(a: Any, UPLO: str = "L") -> Tuple[NDArray, NDArray]:
 
 def eig(a: Any) -> Tuple[NDArray, NDArray]:
     """
-    Phase 126: Compute the eigenvalues and right eigenvectors of a square array.
+    Compute eigenpairs of a real symmetric matrix.
+    General nonsymmetric inputs raise ValueError; use eigh for triangle selection.
     """
     from .. import _openkl
     w, v = _openkl.linalg_eig(_get_handle(a))
@@ -226,6 +231,7 @@ def matmul_act(a: Any, b: Any, bias: Optional[Any] = None, activation: str = "id
     return NDArray(_openkl.linalg_matmul_act(_get_handle(a), _get_handle(b), bias_h, activation, float(alpha)))
 
 __all__ = [
+    "has_lapack",
     "matmul",
     "dot",
     "bmm",
