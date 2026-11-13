@@ -192,7 +192,7 @@ def to_parquet(df, filepath, compression='snappy'):
 
 
 # ==============================================================================
-# Phase 309: Direct NVMe Asynchronous Bypass-I/O Streaming Tensors
+# Direct NVMe Asynchronous Bypass-I/O Streaming Tensors
 # ==============================================================================
 
 def _parse_dtype(dtype):
@@ -273,7 +273,7 @@ class DirectTensorStream:
 
 class FastModelLoader:
     """
-    Phase 313: Pure C++ Zero-Copy GGUF (v1-v3) & Safetensors Fast Direct Loader.
+     Pure C++ Zero-Copy GGUF (v1-v3) & Safetensors Fast Direct Loader.
     Memory-maps model weights directly into virtual memory pages without Python overhead or allocation spikes.
     """
     def __init__(self, filepath=None):
@@ -364,14 +364,14 @@ class FastModelLoader:
 
 def load_gguf(filepath: str) -> FastModelLoader:
     """
-    Phase 313: Memory-map and load a GGUF (v1, v2, v3) model with zero memory copies.
+     Memory-map and load a GGUF (v1, v2, v3) model with zero memory copies.
     """
     return FastModelLoader.load_gguf(filepath)
 
 
 def load_safetensors_fast(filepath: str) -> FastModelLoader:
     """
-    Phase 313: Pure C++ Zero-Copy Safetensors Direct Loader.
+     Pure C++ Zero-Copy Safetensors Direct Loader.
     """
     return FastModelLoader.load_safetensors(filepath)
 

@@ -1,17 +1,23 @@
 [build-system]
-requires = ["setuptools>=69", "wheel", "pybind11>=2.12", "cmake>=3.22", "ninja>=1.11"]
+requires = ["setuptools>=77.0.3", "wheel", "pybind11>=2.12", "cmake>=3.22", "ninja>=1.11"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "openkl"
-version = "3.0.0"
+version = "3.2.0"
 requires-python = ">=3.10"
 description = "Hardware-accelerated columnar data engine"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
 # Public reStructuredText documentation ships independently of private Markdown.
 readme = {file = "README.rst", content-type = "text/x-rst"}
 authors = [{ name = "Aksel Aghajanyan" }]
 classifiers = [
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: C++",
     "Operating System :: MacOS",
     "Operating System :: POSIX :: Linux"
@@ -63,7 +69,3 @@ filterwarnings = [
     "ignore::DeprecationWarning:google._upb._message",
     "ignore:.*Type google\\._upb\\._message.*:DeprecationWarning",
 ]
-
-[tool.setuptools]
-license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
-

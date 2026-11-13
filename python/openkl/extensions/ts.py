@@ -1,5 +1,5 @@
 """
-GPU Time-Series Forecasting & Anomaly Detection (Phase 32).
+GPU Time-Series Forecasting & Anomaly Detection .
 
 Provides:
 - Vectorized Holt-Winters Triple Exponential Smoothing (Additive).

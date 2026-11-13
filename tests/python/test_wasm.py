@@ -1,4 +1,4 @@
-"""Tests for Phase 28 / Phase 87: WebAssembly & WebGPU Columnar Engine."""
+"""Tests for WebAssembly & WebGPU Columnar Engine."""
 
 import pytest
 import openkl as okl

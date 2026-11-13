@@ -1,5 +1,5 @@
 """
-Unit tests for Phase 308: Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC (Track T, TSK-308).
+Unit tests for Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC.
 Validates lock-free ring-buffer queues over POSIX shared memory, zero-copy producer acquisition,
 zero-copy consumer views, context management, and multi-process high-throughput streaming.
 """

@@ -25,7 +25,7 @@ from openkl.sparse import (
 
 
 def test_phase236_sparse_compressed_formats():
-    """Phase 236: Sparse Compressed Formats (CSR, CSC, COO, BSR)."""
+    """Sparse Compressed Formats (CSR, CSC, COO, BSR)."""
     np_dense = np.array([
         [5.0, 0.0, 2.0, 0.0],
         [0.0, 8.0, 0.0, 0.0],
@@ -89,7 +89,7 @@ def test_phase236_sparse_compressed_formats():
 
 
 def test_phase237_spmv_spmm_bsr():
-    """Phase 237: Hardware Sparse-Dense Matrix & Vector Multiply (SpMM, SpMV)."""
+    """Hardware Sparse-Dense Matrix & Vector Multiply (SpMM, SpMV)."""
     np_A = np.array([
         [0.0, 2.0, 0.0, 1.0],
         [4.0, 0.0, 3.0, 0.0],
@@ -140,7 +140,7 @@ def test_phase237_spmv_spmm_bsr():
 
 
 def test_phase238_spgemm():
-    """Phase 238: Sparse-Sparse SpGEMM & Sparse Addition."""
+    """Sparse-Sparse SpGEMM & Sparse Addition."""
     np_A = np.array([
         [0.0, 2.0, 0.0],
         [0.0, 0.0, 3.0],
@@ -167,7 +167,7 @@ def test_phase238_spgemm():
 
 
 def test_phase239_krylov_solvers():
-    """Phase 239: Iterative Krylov Subspace Solvers (CG & BiCGSTAB)."""
+    """Iterative Krylov Subspace Solvers (CG & BiCGSTAB)."""
     # 1D Tridiagonal Laplacian (symmetric positive-definite)
     n = 10
     diag_main = 2.0 * np.ones(n)
@@ -198,7 +198,7 @@ def test_phase239_krylov_solvers():
 
 
 def test_phase240_graph_neural_algebra():
-    """Phase 240: Graph Neural Network Algebra & GCNConv Layer."""
+    """Graph Neural Network Algebra & GCNConv Layer."""
     # 1. Graph Laplacian on 4-node cycle
     src = [0, 1, 2, 3]
     dst = [1, 2, 3, 0]

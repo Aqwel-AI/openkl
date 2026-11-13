@@ -1,6 +1,6 @@
 """
 OpenKL High-Performance Bare-Metal Tokenization Engine (openkl.text).
-Phase 314: Multi-Threaded C++ BPE & WordPiece Tokenizer with direct NDArray tensor emission.
+ Multi-Threaded C++ BPE & WordPiece Tokenizer with direct NDArray tensor emission.
 """
 
 from typing import List, Union, Optional, Dict, Any

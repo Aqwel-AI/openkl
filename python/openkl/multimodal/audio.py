@@ -1,5 +1,5 @@
 """
-OpenKL Audio Tensor Pipeline (Phases 256–257).
+OpenKL Audio Tensor Pipeline .
 Provides Short-Time Fourier Transform (STFT), Inverse STFT (ISTFT),
 Audio Windowing Functions, Mel-Scale Filterbanks, Log-Mel Spectrograms,
 and Mel-Frequency Cepstral Coefficients (MFCC).
@@ -43,7 +43,7 @@ def _parse_pad_mode(mode: Union[str, _openkl.PadMode]) -> _openkl.PadMode:
 
 
 # =========================================================================
-# Phase 256: Windowing Functions & STFT / ISTFT
+# Windowing Functions & STFT / ISTFT
 # =========================================================================
 
 def hann_window(window_length: int, periodic: bool = True) -> NDArray:
@@ -148,7 +148,7 @@ def power_spectrogram(stft_tensor: Any) -> NDArray:
 
 
 # =========================================================================
-# Phase 257: Mel-Scale Filterbanks, Log-Mel & MFCC Features
+# Mel-Scale Filterbanks, Log-Mel & MFCC Features
 # =========================================================================
 
 def mel_filterbank(

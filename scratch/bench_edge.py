@@ -20,7 +20,7 @@ from openkl.edge import (
 
 def benchmark_ane_mil_gen():
     print("================================================================================")
-    print("1. Apple Neural Engine (ANE) MIL Generator Benchmark (Phase 286)")
+    print("1. Apple Neural Engine (ANE) MIL Generator Benchmark ")
     print("================================================================================")
     # Build a representative multi-layer network graph: 8 layers of Linear + Gelu + Add
     graph = GraphIR()
@@ -59,7 +59,7 @@ def benchmark_ane_mil_gen():
 
 def benchmark_coreml_export():
     print("\n================================================================================")
-    print("2. CoreML Package (.mlpackage) Zero-Copy Exporter Benchmark (Phase 287)")
+    print("2. CoreML Package (.mlpackage) Zero-Copy Exporter Benchmark ")
     print("================================================================================")
     cfg = CoreMLPackageConfig()
     cfg.model_name = "openkl_bench_model"
@@ -101,7 +101,7 @@ def benchmark_coreml_export():
 
 def benchmark_ethos_fixed_point():
     print("\n================================================================================")
-    print("3. Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer Benchmark (Phase 288)")
+    print("3. Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer Benchmark ")
     print("================================================================================")
     lowerer = EthosLowerer(symmetric=True, use_int8=True)
 
@@ -140,7 +140,7 @@ def benchmark_ethos_fixed_point():
 
 def benchmark_nnapi_gen():
     print("\n================================================================================")
-    print("4. Android NNAPI & Qualcomm Hexagon NPU Code Generator Benchmark (Phase 289)")
+    print("4. Android NNAPI & Qualcomm Hexagon NPU Code Generator Benchmark ")
     print("================================================================================")
     graph = GraphIR()
     in0 = graph.add_input("x", [1, 64], okl.DataType.Float32)
@@ -164,7 +164,7 @@ def benchmark_nnapi_gen():
 
 def benchmark_edge_runtime():
     print("\n================================================================================")
-    print("5. Standalone Minimal C++ Edge Runtime (openkl-edge) Benchmark (Phase 290)")
+    print("5. Standalone Minimal C++ Edge Runtime (openkl-edge) Benchmark ")
     print("================================================================================")
     # Build a 2-layer MLP model: Linear(128 -> 256) -> Relu -> Linear(256 -> 64) -> Softmax
     model = CompactEdgeModel()

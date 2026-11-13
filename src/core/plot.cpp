@@ -12,7 +12,7 @@ namespace openkl {
 namespace plot {
 
 // =============================================================================
-// Phase 155 & 156: Colors & Colormaps
+// Colors & Colormaps
 // =============================================================================
 Color Color::from_hex(const std::string& hex) {
     std::string h = hex;

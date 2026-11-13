@@ -1,6 +1,6 @@
 """
-OpenKL Track F: Scientific Storage & Enterprise I/O Acceleration
-Phases 186, 188, 231–235
+OpenKL: Scientific Storage & Enterprise I/O Acceleration
+
 """
 
 from typing import Dict, List, Optional, Tuple, Union, Any
@@ -50,7 +50,7 @@ def _parse_dtype(dtype: Union[str, Any]) -> _openkl.DataType:
     return _openkl.DataType.Float32
 
 # ==============================================================================
-# Phase 186: Zero-Copy Scientific HDF5 Connector
+# Zero-Copy Scientific HDF5 Connector
 # ==============================================================================
 
 def save_h5(filepath: str, datasets: Dict[str, Any]) -> None:
@@ -85,7 +85,7 @@ def load_h5_slice(filepath: str, dataset_name: str, row_start: int, row_end: int
     return _from_handle(h)
 
 # ==============================================================================
-# Phase 188: SIMD Zstandard-Compressed Tensor Archives
+# SIMD Zstandard-Compressed Tensor Archives
 # ==============================================================================
 
 def save_zstd(filepath: str, arr: Any, compression_level: int = 3, byte_shuffle: bool = True) -> None:
@@ -120,7 +120,7 @@ def decompress_zstd_bytes(data: bytes) -> NDArray:
     return _from_handle(h)
 
 # ==============================================================================
-# Phase 231: Cloud Storage Direct Streaming Tensor I/O
+# Cloud Storage Direct Streaming Tensor I/O
 # ==============================================================================
 
 def cloud_save_tensor(uri: str, arr: Any, chunk_size: int = 4 * 1024 * 1024) -> None:
@@ -156,7 +156,7 @@ def cloud_tensor_reset_stats() -> None:
     _openkl.cloud_tensor_reset_stats()
 
 # ==============================================================================
-# Phase 232: High-Performance Memory-Mapped Disk Array (mmap_array)
+# High-Performance Memory-Mapped Disk Array (mmap_array)
 # ==============================================================================
 
 class MMapArray:
@@ -236,7 +236,7 @@ def mmap_array(filepath: str, dtype: str = "float32", mode: str = "r+", shape: O
     return MMapArray(filepath=filepath, shape=shape, dtype=dtype, mode=mode)
 
 # ==============================================================================
-# Phase 233: Apache Arrow Tensor IPC Stream Bridge
+# Apache Arrow Tensor IPC Stream Bridge
 # ==============================================================================
 
 def to_arrow_ipc(arr: Any, dim_names: Optional[List[str]] = None) -> bytes:
@@ -296,7 +296,7 @@ def from_arrow_tensor(arrow_obj: Any) -> NDArray:
     raise TypeError(f"Unsupported Arrow object type: {type(arrow_obj)}")
 
 # ==============================================================================
-# Phase 234: Parquet Multi-Dimensional Tensor Column I/O
+# Parquet Multi-Dimensional Tensor Column I/O
 # ==============================================================================
 
 def save_parquet_tensors(filepath: str, tensors: Dict[str, Any]) -> None:
@@ -326,7 +326,7 @@ def inspect_parquet_tensors(filepath: str) -> List[Dict[str, Any]]:
     return res
 
 # ==============================================================================
-# Phase 235: Shared-Memory Tensor Ring-Buffer for IPC (< 200 ns)
+# Shared-Memory Tensor Ring-Buffer for IPC (< 200 ns)
 # ==============================================================================
 
 class SharedTensorRingBuffer:

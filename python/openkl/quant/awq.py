@@ -1,5 +1,5 @@
 """
-OpenKL Activation-Aware Weight Quantization (AWQ) (Track N, Phase 271).
+OpenKL Activation-Aware Weight Quantization (AWQ) .
 
 AWQ protects the salient 1% of weight channels identified by activation magnitude,
 enabling low-bit quantization (INT4/INT3/INT2) with minimal perplexity degradation.

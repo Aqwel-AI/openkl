@@ -5,7 +5,7 @@ import openkl.numpy as knp
 from openkl.ndarray import NDArray
 
 def test_phase_171_amx_coprocessor_kernels():
-    """Phase 171: Apple Matrix Coprocessor (AMX) ISA and Accelerate GEMM."""
+    """Apple Matrix Coprocessor (AMX) ISA and Accelerate GEMM."""
     is_avail = knp.linalg.amx_is_available()
     assert isinstance(is_avail, bool)
 
@@ -21,7 +21,7 @@ def test_phase_171_amx_coprocessor_kernels():
     np.testing.assert_allclose(c.to_numpy(), c_np, rtol=1e-4, atol=1e-4)
 
 def test_phase_172_wmma_tensor_core_kernels():
-    """Phase 172: NVIDIA CUDA WMMA Tensor Core 16x16x16 tile fragments."""
+    """NVIDIA CUDA WMMA Tensor Core 16x16x16 tile fragments."""
     is_avail = knp.linalg.wmma_is_available()
     assert isinstance(is_avail, bool)
 
@@ -39,7 +39,7 @@ def test_phase_172_wmma_tensor_core_kernels():
         np.testing.assert_allclose(c.to_numpy(), c_np, rtol=1e-4, atol=1e-4)
 
 def test_phase_173_fma_register_tiled_gemm():
-    """Phase 173: Fused Multiply-Add (FMA) register-tiled CPU micro-kernels."""
+    """Fused Multiply-Add (FMA) register-tiled CPU micro-kernels."""
     for M, K, N in [(64, 64, 64), (73, 51, 67)]:
         a_np = np.random.randn(M, K).astype(np.float32)
         b_np = np.random.randn(K, N).astype(np.float32)
@@ -55,7 +55,7 @@ def test_phase_173_fma_register_tiled_gemm():
         np.testing.assert_allclose(c2.to_numpy(), c_np, rtol=1e-4, atol=1e-4)
 
 def test_phase_174_cache_oblivious_morton_tiling():
-    """Phase 174: Cache-Oblivious Morton (Z-order space-filling curve) recursive GEMM."""
+    """Cache-Oblivious Morton (Z-order space-filling curve) recursive GEMM."""
     for M, K, N in [(64, 64, 64), (50, 40, 30)]:
         a_np = np.random.randn(M, K).astype(np.float32)
         b_np = np.random.randn(K, N).astype(np.float32)
@@ -71,7 +71,7 @@ def test_phase_174_cache_oblivious_morton_tiling():
         np.testing.assert_allclose(c2.to_numpy(), c_np, rtol=1e-4, atol=1e-4)
 
 def test_phase_175_quantized_q_gemm():
-    """Phase 175: Quantized GEMM (Q-GEMM) with 8-bit integer dot products & INT32 accumulation."""
+    """Quantized GEMM (Q-GEMM) with 8-bit integer dot products & INT32 accumulation."""
     a_int = np.random.randint(-120, 120, size=(16, 24), dtype=np.int8)
     b_int = np.random.randint(-120, 120, size=(24, 16), dtype=np.int8)
     bias_np = np.random.randn(16).astype(np.float32)
@@ -91,7 +91,7 @@ def test_phase_175_quantized_q_gemm():
     np.testing.assert_allclose(c.to_numpy(), expected, rtol=1e-4, atol=1e-4)
 
 def test_phase_176_async_double_buffered_gemm():
-    """Phase 176: Asynchronous double-buffered pipelined GEMM."""
+    """Asynchronous double-buffered pipelined GEMM."""
     M, K, N = 128, 64, 128
     a_np = np.random.randn(M, K).astype(np.float32)
     b_np = np.random.randn(K, N).astype(np.float32)
@@ -105,7 +105,7 @@ def test_phase_176_async_double_buffered_gemm():
     np.testing.assert_allclose(c.to_numpy(), c_np, rtol=1e-4, atol=1e-4)
 
 def test_phase_177_randomized_svd_and_fast_pca():
-    """Phase 177: Batched Randomized SVD & Fast PCA."""
+    """Batched Randomized SVD & Fast PCA."""
     M, N, k = 60, 40, 6
     # Construct rank-k dominant matrix
     u_true, _ = np.linalg.qr(np.random.randn(M, k))
@@ -138,7 +138,7 @@ def test_phase_177_randomized_svd_and_fast_pca():
     assert np.all(ev_np[:-1] >= ev_np[1:])
 
 def test_phase_178_im2col_and_col2im_convolution():
-    """Phase 178: High-performance im2col & col2im convolution lowerers."""
+    """High-performance im2col & col2im convolution lowerers."""
     N, C, H, W = 2, 3, 8, 8
     kh, kw = 3, 3
     stride = 1
@@ -166,7 +166,7 @@ def test_phase_178_im2col_and_col2im_convolution():
     assert reconstructed.shape == (N, C, H, W)
 
 def test_phase_179_tensordot_arbitrary_contractions():
-    """Phase 179: Arbitrary rank tensor contraction engine."""
+    """Arbitrary rank tensor contraction engine."""
     # 1. 2D x 2D default axes=2 (equivalent to Frobenius inner product)
     a_np = np.random.randn(3, 4).astype(np.float32)
     b_np = np.random.randn(3, 4).astype(np.float32)
@@ -200,7 +200,7 @@ def test_phase_179_tensordot_arbitrary_contractions():
     np.testing.assert_allclose(res_custom.to_numpy(), res_custom_np, rtol=1e-4, atol=1e-4)
 
 def test_phase_180_fused_epilogue_activation_gemm():
-    """Phase 180: Fused bias-add and activation GEMMs (ReLU, GELU, SiLU, Sigmoid, Tanh, LeakyReLU)."""
+    """Fused bias-add and activation GEMMs (ReLU, GELU, SiLU, Sigmoid, Tanh, LeakyReLU)."""
     M, K, N = 16, 20, 16
     a_np = np.random.randn(M, K).astype(np.float32)
     b_np = np.random.randn(K, N).astype(np.float32)

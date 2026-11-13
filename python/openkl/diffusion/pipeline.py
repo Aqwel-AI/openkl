@@ -1,5 +1,5 @@
 """
-OpenKL High-Level Diffusion Pipeline & Generative Samplers (Track M, Phase 270).
+OpenKL High-Level Diffusion Pipeline & Generative Samplers .
 
 Provides end-to-end generative inference workflows:
 - FlowMatchingSampler with high-order ODE integrators and Classifier-Free Guidance (CFG)

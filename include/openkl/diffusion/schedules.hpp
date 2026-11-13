@@ -56,7 +56,7 @@ DiffusionSchedule make_scaled_linear_schedule(int64_t num_timesteps = 1000,
                                               float beta_end = 0.012f);
 
 // ============================================================================
-// Phase 267: Forward Diffusion & SDE / ODE Step Integrators
+// Forward Diffusion & SDE / ODE Step Integrators
 // ============================================================================
 
 // Forward diffusion q_sample:

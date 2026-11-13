@@ -22,7 +22,7 @@ class Optimizer:
         raise NotImplementedError
 
 class SGD(Optimizer):
-    """Phase 204: Stochastic Gradient Descent with Momentum & Weight Decay."""
+    """Stochastic Gradient Descent with Momentum & Weight Decay."""
     def __init__(self, params: List[NDArray], lr: float = 0.01, momentum: float = 0.9, weight_decay: float = 0.0):
         super().__init__(params)
         self.lr = float(lr)
@@ -57,7 +57,7 @@ class SGD(Optimizer):
             p._handle = updated_arr._handle
 
 class AdamW(Optimizer):
-    """Phase 204: AdamW Optimizer with Decoupled Weight Decay."""
+    """AdamW Optimizer with Decoupled Weight Decay."""
     def __init__(self, params: List[NDArray], lr: float = 1e-3, betas: Tuple[float, float] = (0.9, 0.999), eps: float = 1e-8, weight_decay: float = 0.01):
         super().__init__(params)
         self.lr = float(lr)
@@ -109,7 +109,7 @@ class AdamW(Optimizer):
             p._handle = updated_arr._handle
 
 class Lion(Optimizer):
-    """Phase 204: Lion Optimizer (EvoLved Sign Momentum from Google Brain)."""
+    """Lion Optimizer (EvoLved Sign Momentum from Google Brain)."""
     def __init__(self, params: List[NDArray], lr: float = 1e-4, betas: Tuple[float, float] = (0.9, 0.99), weight_decay: float = 0.01):
         super().__init__(params)
         self.lr = float(lr)

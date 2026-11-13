@@ -819,7 +819,7 @@ def test_temporal_and_time_series_analytics():
     print("[PASS] Temporal Engine & Time-Series Analytics (merge_asof, .dt Accessors, Resampling)")
 
 def test_partitioning_engine():
-    """Phase 12A: Core Partitioning Engine – no Ray required."""
+    """Core Partitioning Engine – no Ray required."""
 
     df = okl.DataFrame({
         "id": list(range(20)),
@@ -909,7 +909,7 @@ def test_partitioning_engine():
 
 
 def test_distributed_execution():
-    """Phase 12B-D: Distributed Execution with Ray."""
+    """D: Distributed Execution with Ray."""
     try:
         import ray
     except (ImportError, Exception):
@@ -1065,7 +1065,7 @@ def test_distributed_execution():
 
 
 def test_jit_compilation_and_udfs():
-    """Verify Phase 13: JIT Compilation for Custom Python UDFs (Numba LLVM, Metal GPU runtime JIT, @okl.jit)."""
+    """Verify JIT Compilation for Custom Python UDFs (Numba LLVM, Metal GPU runtime JIT, @okl.jit)."""
     # 1. Series apply with Numba JIT
     s = okl.Series([1.0, 2.0, 3.0, 4.0, 5.0])
     res_numba = s.apply(lambda x: x * 2.0 + 3.0, engine="numba")
@@ -1118,7 +1118,7 @@ def test_jit_compilation_and_udfs():
 
 
 def test_lakehouse_connectors():
-    """Verify Phase 14: Modern Cloud Lakehouse Connectors (Delta Lake & Apache Iceberg)."""
+    """Verify Modern Cloud Lakehouse Connectors (Delta Lake & Apache Iceberg)."""
     import tempfile
     import shutil
 
@@ -1191,7 +1191,7 @@ def test_lakehouse_connectors():
 
 
 def test_multi_gpu_and_device_orchestration():
-    """Verify Phase 15: Multi-GPU Parallelism & Hardware Device Orchestration."""
+    """Verify Multi-GPU Parallelism & Hardware Device Orchestration."""
     # 1. Device discovery & enumeration
     devices = okl.get_available_devices()
     assert len(devices) >= 1
@@ -1249,7 +1249,7 @@ def test_multi_gpu_and_device_orchestration():
 
 
 def test_benchmarks_and_packaging():
-    """Verify Phase 16: Automated Packaging & Benchmark Suite vs Pandas & Polars."""
+    """Verify Automated Packaging & Benchmark Suite vs Pandas & Polars."""
     import sys
     # 1. Packaging & Metadata Verification
     assert hasattr(okl, "__version__")
@@ -1287,7 +1287,7 @@ def test_benchmarks_and_packaging():
 
 
 def test_nvme_streaming_phase18():
-    """Verify Phase 18: GPUDirect Storage (GDS) & NVMe Direct Streaming (Bounded RAM < 4 GB)."""
+    """Verify GPUDirect Storage (GDS) & NVMe Direct Streaming (Bounded RAM < 4 GB)."""
     import tempfile
     test_file = os.path.join(tempfile.gettempdir(), "test_phase18_nvme.okls")
     try:
@@ -1354,7 +1354,7 @@ def test_nvme_streaming_phase18():
 
 
 def test_vector_analytics_phase19():
-    """Verify Phase 19: AI & LLM Native Vector Analytics (Hardware-Accelerated Embeddings & Search)."""
+    """Verify AI & LLM Native Vector Analytics (Hardware-Accelerated Embeddings & Search)."""
     np.random.seed(42)
     NUM_VECS = 1000
     DIM = 128
@@ -1444,11 +1444,11 @@ def test_vector_analytics_phase19():
 
 def test_pandas_compatibility_phase17():
     """
-    Phase 17 Verification: Enterprise Drop-In Pandas API Compatibility.
+    Verification: Enterprise Drop-In Pandas API Compatibility.
     Validates .iloc, .loc, data cleaning (fillna, dropna, isna, notna, replace, astype),
     transparent fallback engine, and drop-in openkl.pandas namespace.
     """
-    print("\n--- Testing Phase 17: Enterprise Drop-In Pandas API Compatibility ---")
+    print("\n--- Testing Enterprise Drop-In Pandas API Compatibility ---")
 
     # 1. Coordinate & Label Slicing (.iloc and .loc)
     df = okl.DataFrame({
@@ -1548,16 +1548,16 @@ def test_pandas_compatibility_phase17():
     assert len(cat_df) == 6
     print("  [✓] Drop-in 'import openkl.pandas as pd' verified with 100% parity")
 
-    print("[PASS] Enterprise Drop-In Pandas API Compatibility (Phase 17)")
+    print("[PASS] Enterprise Drop-In Pandas API Compatibility ")
 
 
 def test_enterprise_lakehouse_catalogs_phase20():
     """
-    Phase 20 Verification: Enterprise Lakehouse Catalogs & ACID Table Merge.
+    Verification: Enterprise Lakehouse Catalogs & ACID Table Merge.
     Validates UnityCatalog, AWSGlueCatalog, PolarisCatalog, metadata-layer partition pruning,
     and ACID MERGE INTO (upsert) queries.
     """
-    print("\n--- Testing Phase 20: Enterprise Lakehouse Catalogs & ACID Merge ---")
+    print("\n--- Testing Enterprise Lakehouse Catalogs & ACID Merge ---")
 
     # 1. Databricks Unity Catalog Connector
     unity = okl.UnityCatalog(endpoint="https://adb.cloud.databricks.com/api/2.1/unity-catalog")
@@ -1658,12 +1658,12 @@ def test_enterprise_lakehouse_catalogs_phase20():
     assert 101 in del_ids and 103 in del_ids
     print("  [✓] ACID MERGE INTO when_matched_delete executed successfully")
 
-    print("[PASS] Enterprise Lakehouse Catalogs & ACID Table Merge (Phase 20)")
+    print("[PASS] Enterprise Lakehouse Catalogs & ACID Table Merge ")
 
 
 def test_flight_sql_server_phase21():
-    """Phase 21: Test Apache Arrow Flight SQL Remote Server & Memory Governance."""
-    print("\n--- Testing Apache Arrow Flight SQL Server (Phase 21) ---")
+    """Test Apache Arrow Flight SQL Remote Server & Memory Governance."""
+    print("\n--- Testing Apache Arrow Flight SQL Server ---")
     from openkl.flight import FlightSQLServer, FlightSQLClient, MemoryGovernor, flight_connect
 
     # 1. Initialize Server & Memory Governor
@@ -1732,12 +1732,12 @@ def test_flight_sql_server_phase21():
     print("  [✓] Memory governance & query kill switch verified")
 
     client.close()
-    print("[PASS] Apache Arrow Flight SQL Remote Server (Phase 21)")
+    print("[PASS] Apache Arrow Flight SQL Remote Server ")
 
 
 def test_event_streaming_phase22():
-    """Phase 22: Test Real-Time Event Streaming & Kafka Micro-Batching."""
-    print("\n--- Testing Real-Time Event Streaming & Micro-Batching (Phase 22) ---")
+    """Test Real-Time Event Streaming & Kafka Micro-Batching."""
+    print("\n--- Testing Real-Time Event Streaming & Micro-Batching ---")
     import time
     from openkl.streaming import StreamingTable, StreamEvent, parse_time_duration_ns
 
@@ -1832,12 +1832,12 @@ def test_event_streaming_phase22():
     assert isinstance(kafka_table, StreamingTable)
     print("  [✓] Kafka streaming connector fallback verified")
 
-    print("[PASS] Real-Time Event Streaming & Kafka Micro-Batching (Phase 22)")
+    print("[PASS] Real-Time Event Streaming & Kafka Micro-Batching ")
 
 
 def test_geospatial_engine_phase23():
-    """Phase 23: High-Performance GeoSpatial & GIS Columnar Engine Verification."""
-    print("\n--- Testing Phase 23: High-Performance GeoSpatial & GIS Engine ---")
+    """High-Performance GeoSpatial & GIS Columnar Engine Verification."""
+    print("\n--- Testing High-Performance GeoSpatial & GIS Engine ---")
 
     # 1. points_from_xy constructor
     lons = [-74.0060, -0.1278, 139.6917]
@@ -1936,12 +1936,12 @@ def test_geospatial_engine_phase23():
     assert all(d <= 2.0 for d in joined["distance_km"].to_numpy())
     print(f"  [✓] Spatial join matched {len(joined)} customer-store pairs within 2.0 km")
 
-    print("[PASS] High-Performance GeoSpatial & GIS Columnar Engine (Phase 23)")
+    print("[PASS] High-Performance GeoSpatial & GIS Columnar Engine ")
 
 
 def test_ml_engine_phase24():
-    """Phase 24: GPU-Accelerated Machine Learning & Feature Engineering Verification."""
-    print("\n--- Testing Phase 24: GPU-Accelerated ML & Feature Engineering ---")
+    """GPU-Accelerated Machine Learning & Feature Engineering Verification."""
+    print("\n--- Testing GPU-Accelerated ML & Feature Engineering ---")
 
     # 1. Feature Preprocessing
     df = okl.DataFrame({
@@ -2055,12 +2055,12 @@ def test_ml_engine_phase24():
     assert kmeans.inertia_ < 200.0
     print(f"  [✓] KMeans clustered 90 points into 3 clusters (inertia: {kmeans.inertia_:.2f})")
 
-    print("[PASS] GPU-Accelerated Machine Learning & Feature Engineering (Phase 24)")
+    print("[PASS] GPU-Accelerated Machine Learning & Feature Engineering ")
 
 
 def test_graph_engine_phase25():
-    """Phase 25: Columnar Graph Analytics Verification."""
-    print("\n--- Testing Phase 25: Columnar Graph Analytics ---")
+    """Columnar Graph Analytics Verification."""
+    print("\n--- Testing Columnar Graph Analytics ---")
 
     # Edge list: Directed graph
     edges_df = okl.DataFrame({
@@ -2112,12 +2112,12 @@ def test_graph_engine_phase25():
     assert path == [1, 2, 3]
     print(f"  [✓] Dijkstra shortest path 1 -> 3 found optimal path {path} with distance {dist}")
 
-    print("[PASS] Columnar Graph Analytics (Phase 25)")
+    print("[PASS] Columnar Graph Analytics ")
 
 
 def test_federated_query_engine_phase26():
-    """Phase 26: Federated Query Engine (Cross-Lakehouse & Streaming Joins) Verification."""
-    print("\n--- Testing Phase 26: Federated Query Engine ---")
+    """Federated Query Engine (Cross-Lakehouse & Streaming Joins) Verification."""
+    print("\n--- Testing Federated Query Engine ---")
 
     # 1. Live Kafka Event Stream micro-batch
     kafka_ticks = okl.DataFrame({
@@ -2180,11 +2180,11 @@ def test_federated_query_engine_phase26():
     assert len(quick_res) == 3
     print("  [✓] Top-level okl.federated_sql() executed successfully")
 
-    print("[PASS] Federated Query Engine (Cross-Lakehouse & Streaming Joins) (Phase 26)")
+    print("[PASS] Federated Query Engine (Cross-Lakehouse & Streaming Joins) ")
 
 
 def test_ipc_shared_memory_phase27():
-    print("\n--- Testing Phase 27: Zero-Copy Shared Memory IPC & Ring Buffers ---")
+    print("\n--- Testing Zero-Copy Shared Memory IPC & Ring Buffers ---")
     df = okl.DataFrame({
         "a": [1.0, 2.0, 3.0, 4.0, 5.0],
         "b": [10.0, 20.0, 30.0, 40.0, 50.0]
@@ -2220,11 +2220,11 @@ def test_ipc_shared_memory_phase27():
 
     ring_r.close()
     ring_w.close()
-    print("[PASS] Zero-Copy Inter-Process Shared Memory & Ring Buffers (Phase 27)")
+    print("[PASS] Zero-Copy Inter-Process Shared Memory & Ring Buffers ")
 
 
 def test_wasm_engine_phase28():
-    print("\n--- Testing Phase 28: WebAssembly (Wasm) & In-Browser Columnar Engine ---")
+    print("\n--- Testing WebAssembly (Wasm) & In-Browser Columnar Engine ---")
     # 1. WGSL Compute Shader Generation
     wgsl_add = okl.WasmEngine.generate_wgsl("vector_add")
     assert "@compute" in wgsl_add
@@ -2250,11 +2250,11 @@ def test_wasm_engine_phase28():
     assert "Test Dashboard" in html
     print("  [✓] df.to_wasm() generated self-contained interactive browser bundle")
 
-    print("[PASS] WebAssembly (Wasm) & In-Browser Columnar Engine (Phase 28)")
+    print("[PASS] WebAssembly (Wasm) & In-Browser Columnar Engine ")
 
 
 def test_distributed_shuffle_phase29():
-    print("\n--- Testing Phase 29: Distributed Fault-Tolerant Dynamic Shuffling ---")
+    print("\n--- Testing Distributed Fault-Tolerant Dynamic Shuffling ---")
     # 1. Shuffle Partitioning
     df = okl.DataFrame({
         "key": [1, 2, 3, 4, 5, 6, 7, 8],
@@ -2306,11 +2306,11 @@ def test_distributed_shuffle_phase29():
     assert len(rebalanced) > len(skewed_parts)
     print(f"  [✓] Dynamic rebalance mitigated stragglers: {len(skewed_parts)} -> {len(rebalanced)} partitions")
 
-    print("[PASS] Distributed Fault-Tolerant Dynamic Shuffling & Lineage Recovery (Phase 29)")
+    print("[PASS] Distributed Fault-Tolerant Dynamic Shuffling & Lineage Recovery ")
 
 
 def test_adaptive_opt_phase30():
-    print("\n--- Testing Phase 30: Native GPU Adaptive Query Optimization & CBO ---")
+    print("\n--- Testing Native GPU Adaptive Query Optimization & CBO ---")
     # 1. HyperLogLog Cardinality Estimation
     hll = okl.HyperLogLog(precision=10)
     for i in range(2000):
@@ -2353,11 +2353,11 @@ def test_adaptive_opt_phase30():
     assert len(pushed_df) == 3
     print("  [✓] CBO join strategy, dynamic reordering, and Bloom filter pushdown verified")
 
-    print("[PASS] Native GPU Adaptive Query Optimization & CBO (Phase 30)")
+    print("[PASS] Native GPU Adaptive Query Optimization & CBO ")
 
 
 def test_crypto_phase31():
-    print("\n--- Testing Phase 31: Hardware-Accelerated Encrypted & Differential Privacy Analytics ---")
+    print("\n--- Testing Hardware-Accelerated Encrypted & Differential Privacy Analytics ---")
     # 1. Column-Level AES-256-GCM Encryption & Decryption
     df = okl.DataFrame({
         "employee_id": [101, 102, 103, 104],
@@ -2403,11 +2403,11 @@ def test_crypto_phase31():
     assert 950 <= dp_count_val <= 1050
     print("  [✓] (epsilon, delta)-Differential Privacy Laplace & Gaussian aggregations verified")
 
-    print("[PASS] Hardware-Accelerated Encrypted & Differential Privacy Analytics (Phase 31)")
+    print("[PASS] Hardware-Accelerated Encrypted & Differential Privacy Analytics ")
 
 
 def test_timeseries_phase32():
-    print("\n--- Testing Phase 32: GPU Time-Series Forecasting & Anomaly Detection ---")
+    print("\n--- Testing GPU Time-Series Forecasting & Anomaly Detection ---")
     # 1. Holt-Winters Triple Exponential Smoothing
     ts_data = [
         10.0, 20.0, 15.0, 30.0,
@@ -2456,11 +2456,11 @@ def test_timeseries_phase32():
     assert len(decomp) == 64
     print("  [✓] FFT dominant periodicity detection and additive decomposition verified")
 
-    print("[PASS] GPU Time-Series Forecasting & Anomaly Detection (Phase 32)")
+    print("[PASS] GPU Time-Series Forecasting & Anomaly Detection ")
 
 
 def test_media_phase33():
-    print("\n--- Testing Phase 33: Multi-Modal Columnar Engine ---")
+    print("\n--- Testing Multi-Modal Columnar Engine ---")
     # 1. Metadata Parsing (BMP & WAV)
     bmp_header = (
         b'BM' + (0).to_bytes(16, 'little') +
@@ -2503,11 +2503,11 @@ def test_media_phase33():
     assert len(feats_df.columns) == 8
     print("  [✓] df.media accessor operations verified on multi-modal Column")
 
-    print("[PASS] Multi-Modal Columnar Engine (Images, Audio & Blobs) (Phase 33)")
+    print("[PASS] Multi-Modal Columnar Engine (Images, Audio & Blobs) ")
 
 
 def test_nlq_phase34():
-    print("\n--- Testing Phase 34: LLM Natural Language to GPU SQL (Text-to-SQL & NLQ) ---")
+    print("\n--- Testing LLM Natural Language to GPU SQL (Text-to-SQL & NLQ) ---")
 
     # 1. Setup DataFrame with tabular employee data
     df = okl.DataFrame({
@@ -2556,11 +2556,11 @@ def test_nlq_phase34():
     assert len(res_multi) == 3
     print("  [✓] Top-level okl.nlq() multi-table execution verified")
 
-    print("[PASS] LLM Natural Language to GPU SQL (Text-to-SQL & NLQ) (Phase 34)")
+    print("[PASS] LLM Natural Language to GPU SQL (Text-to-SQL & NLQ) ")
 
 
 def test_ivm_phase35():
-    print("\n--- Testing Phase 35: Continuous Real-Time Materialized Views & Incremental View Maintenance (IVM) ---")
+    print("\n--- Testing Continuous Real-Time Materialized Views & Incremental View Maintenance (IVM) ---")
 
     # 1. Base table creation & Materialized View instantiation
     base_df = okl.DataFrame({
@@ -2682,11 +2682,11 @@ def test_ivm_phase35():
     assert stats["avg_refresh_duration_us"] < 200.0  # Well under sub-millisecond
     print("  [✓] Operational telemetry and microsecond refresh efficiency verified")
 
-    print("[PASS] Continuous Real-Time Materialized Views & Incremental View Maintenance (IVM) (Phase 35)")
+    print("[PASS] Continuous Real-Time Materialized Views & Incremental View Maintenance (IVM) ")
 
 
 def test_dataloader_phase36():
-    print("\n--- Testing Phase 36: Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader ---")
+    print("\n--- Testing Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader ---")
 
     # 1. Create dataset with 1,000 samples, 4 features and 1 label
     N = 1000
@@ -2778,11 +2778,11 @@ def test_dataloader_phase36():
     assert stats["throughput_samples_per_sec"] > 0
     print("  [✓] DataLoader telemetry metrics verified")
 
-    print("[PASS] Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader (Phase 36)")
+    print("[PASS] Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader ")
 
 
 def test_cloud_storage_phase37():
-    print("\n--- Testing Phase 37: Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader) ---")
+    print("\n--- Testing Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader) ---")
 
     # 1. ObjectStoreURI Parsing
     uri_s3 = okl.ObjectStoreURI.parse("s3://prod-lakehouse/datasets/events.parquet")
@@ -2851,7 +2851,7 @@ def test_cloud_storage_phase37():
     assert float(loaded_df["amount"][3]) == 999.00
     print("  [✓] Direct cloud Parquet projection reader (bypassing disk cache) verified")
 
-    print("[PASS] Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader) (Phase 37)")
+    print("[PASS] Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader) ")
 
 
 if __name__ == "__main__":

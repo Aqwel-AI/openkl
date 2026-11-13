@@ -1,12 +1,12 @@
 """
-Test Suite for OpenKL Track O: Reinforcement Learning from Human Feedback (RLHF), DPO & Alignment (Phases 276–280).
+Test Suite for OpenKL: Reinforcement Learning from Human Feedback (RLHF), DPO & Alignment .
 
 Validates:
-- Phase 276: Sequence Log-Likelihood & Logit Cross-Entropy with Masking
-- Phase 277: Direct Preference Optimization (DPO) Loss & Reward Margins
-- Phase 278: Generalized Advantage Estimation (GAE-lambda)
-- Phase 279: Proximal Policy Optimization (PPO) Clipped Surrogate Loss & KL Divergence
-- Phase 280: RLHF Pipeline Coordinator & Trainer Engine
+- Sequence Log-Likelihood & Logit Cross-Entropy with Masking
+- Direct Preference Optimization (DPO) Loss & Reward Margins
+- Generalized Advantage Estimation (GAE-lambda)
+- Proximal Policy Optimization (PPO) Clipped Surrogate Loss & KL Divergence
+- RLHF Pipeline Coordinator & Trainer Engine
 """
 
 import pytest
@@ -18,7 +18,7 @@ import openkl.rlhf as rlhf
 
 
 # ============================================================================
-# Phase 276: Sequence Log-Likelihood & Token Cross-Entropy with Masking
+# Sequence Log-Likelihood & Token Cross-Entropy with Masking
 # ============================================================================
 
 def test_sequence_log_probs():
@@ -67,7 +67,7 @@ def test_sequence_log_probs():
 
 
 # ============================================================================
-# Phase 277: Direct Preference Optimization (DPO) Loss & Reward Margins
+# Direct Preference Optimization (DPO) Loss & Reward Margins
 # ============================================================================
 
 def test_dpo_loss_and_metrics():
@@ -117,7 +117,7 @@ def test_dpo_loss_and_metrics():
 
 
 # ============================================================================
-# Phase 278: Generalized Advantage Estimation (GAE-lambda)
+# Generalized Advantage Estimation (GAE-lambda)
 # ============================================================================
 
 def test_gae_computation():
@@ -159,7 +159,7 @@ def test_gae_computation():
 
 
 # ============================================================================
-# Phase 279: Proximal Policy Optimization (PPO) Clipped Surrogate Loss
+# Proximal Policy Optimization (PPO) Clipped Surrogate Loss
 # ============================================================================
 
 def test_ppo_loss_and_kl():
@@ -206,7 +206,7 @@ def test_ppo_loss_and_kl():
 
 
 # ============================================================================
-# Phase 280: RLHF Trainer & Coordinator
+# RLHF Trainer & Coordinator
 # ============================================================================
 
 def test_rlhf_coordinator():

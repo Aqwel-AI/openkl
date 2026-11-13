@@ -373,7 +373,7 @@ std::shared_ptr<NDArray> NDArray::ascontiguousarray() const {
     return out;
 }
 
-// Phase 102: Strided Slicing (Sub-microsecond, Zero-Copy View)
+// Strided Slicing (Sub-microsecond, Zero-Copy View)
 std::shared_ptr<NDArray> NDArray::slice(const std::vector<Slice>& slices) const {
     size_t n = ndim();
     std::vector<int64_t> new_shape;
@@ -514,7 +514,7 @@ std::string NDArray::to_string(size_t max_elements) const {
     return ss.str();
 }
 
-// Phase 104 & 105: Unified Memory Architecture (UMA) Apple Metal Pinning & CUDA UVA
+// Unified Memory Architecture (UMA) Apple Metal Pinning & CUDA UVA
 std::shared_ptr<NDArray> NDArray::to_device(DeviceType dev) const {
     if (dev == device()) {
         return std::const_pointer_cast<NDArray>(shared_from_this());
@@ -538,7 +538,7 @@ std::shared_ptr<NDArray> NDArray::to_device(DeviceType dev) const {
     return std::make_shared<NDArray>(shape_, strides_, dtype_, new_buf, offset_bytes_, self_base);
 }
 
-// Phase 106: Type Promotion & Automatic Casting Rules
+// Type Promotion & Automatic Casting Rules
 DataType NDArray::promote_types(DataType t1, DataType t2) {
     if (t1 == t2) return t1;
 
@@ -746,7 +746,7 @@ std::shared_ptr<NDArray> NDArray::astype(DataType new_dtype, bool copy, const st
     return contig->astype(new_dtype, copy, casting);
 }
 
-// Phase 107: Memory Order Transformations
+// Memory Order Transformations
 std::shared_ptr<NDArray> NDArray::swapaxes(int64_t axis1, int64_t axis2) const {
     size_t n = ndim();
     if (axis1 < 0) axis1 += n;
@@ -791,7 +791,7 @@ std::shared_ptr<NDArray> NDArray::asfortranarray() const {
     return out;
 }
 
-// Phase 109: OpenKL Column <-> NDArray Interop
+// OpenKL Column <-> NDArray Interop
 std::shared_ptr<NDArray> NDArray::from_column(const std::shared_ptr<Buffer>& buffer,
                                             size_t length,
                                             DataType dtype,
@@ -805,7 +805,7 @@ std::shared_ptr<NDArray> NDArray::from_column(const std::shared_ptr<Buffer>& buf
     return std::make_shared<NDArray>(shape, strides, dtype, buffer, 0, nullptr);
 }
 
-// Phase 108: Array Serialization & Fast Binary I/O (.npy)
+// Array Serialization & Fast Binary I/O (.npy)
 void NDArray::save_npy(const std::string& filepath, const NDArray& arr) {
     std::ofstream out(filepath, std::ios::binary);
     if (!out.is_open()) {
@@ -953,7 +953,7 @@ std::shared_ptr<NDArray> NDArray::load_npy(const std::string& filepath, bool use
     }
 }
 
-// Phase 111: Generalized N-Dimensional Broadcasting Iterator
+// Generalized N-Dimensional Broadcasting Iterator
 std::vector<int64_t> NDArray::broadcast_shapes(const std::vector<int64_t>& s1, const std::vector<int64_t>& s2) {
     size_t n1 = s1.size();
     size_t n2 = s2.size();
@@ -1015,7 +1015,7 @@ std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> NDArray::broadcast
     return {a.broadcast_to(common_shape), b.broadcast_to(common_shape)};
 }
 
-// Phase 112–114: Arithmetic Operations and Kernels
+// Arithmetic Operations and Kernels
 namespace {
 
 template<typename T>
@@ -1510,7 +1510,7 @@ std::shared_ptr<NDArray> NDArray::rpower_scalar(double scalar) const {
     return sc_arr->power(*this);
 }
 
-// Phase 115: Transcendental & Special Mathematical Functions
+// Transcendental & Special Mathematical Functions
 namespace {
 
 template<typename Op>
@@ -1598,7 +1598,7 @@ std::shared_ptr<NDArray> NDArray::tanh() const {
     return apply_unary_math(*this, [](auto x) { return std::tanh(x); });
 }
 
-// Phase 116: Bitwise, Logical & Comparison Operators
+// Bitwise, Logical & Comparison Operators
 namespace {
 
 template<typename Op>
@@ -1821,7 +1821,7 @@ std::shared_ptr<NDArray> NDArray::where(const NDArray& condition, const NDArray&
     return out;
 }
 
-// Phase 118: Floating-Point Rounding & Clipping Kernels
+// Floating-Point Rounding & Clipping Kernels
 std::shared_ptr<NDArray> NDArray::floor() const {
     return apply_unary_math(*this, [](auto x) { return std::floor(x); });
 }
@@ -1875,7 +1875,7 @@ std::shared_ptr<NDArray> NDArray::copysign(const NDArray& other) const {
     return out;
 }
 
-// Phase 119: In-Place Arithmetic & Aliasing Detection
+// In-Place Arithmetic & Aliasing Detection
 bool NDArray::shares_memory_with(const NDArray& other) const {
     if (!buffer_ || !other.buffer_) return false;
     if (buffer_->data() == other.buffer_->data()) return true;
@@ -2014,7 +2014,7 @@ void NDArray::divide_inplace(const NDArray& other) {
     std::memcpy(raw_data(), contig->raw_data(), nbytes());
 }
 
-// Phase 120: Generalized Reduction Engine
+// Generalized Reduction Engine
 std::shared_ptr<NDArray> NDArray::sum(const std::vector<int64_t>& axes, bool keepdims) const {
     size_t n = ndim();
     if (axes.empty() || axes.size() == n) {
@@ -2232,7 +2232,7 @@ std::shared_ptr<NDArray> NDArray::outer(const NDArray& a, const NDArray& b) {
 }
 
 // =============================================================================
-// Phase 131: Advanced Integer Array Indexing ("Fancy Indexing")
+// Advanced Integer Array Indexing ("Fancy Indexing")
 // =============================================================================
 std::shared_ptr<NDArray> NDArray::take(const NDArray& indices, int64_t axis) const {
     auto idx_cast = indices.astype(DataType::Int64, false)->ascontiguousarray();
@@ -2382,7 +2382,7 @@ void NDArray::fancy_assign(const std::vector<std::shared_ptr<NDArray>>& index_ar
 }
 
 // =============================================================================
-// Phase 132: Boolean Array Masking & Compact Allocation
+// Boolean Array Masking & Compact Allocation
 // =============================================================================
 std::shared_ptr<NDArray> NDArray::boolean_mask(const NDArray& mask) const {
     auto mask_b = mask.astype(DataType::Bool, false)->ascontiguousarray();
@@ -2476,7 +2476,7 @@ void NDArray::boolean_assign_scalar(const NDArray& mask, double value) {
 }
 
 // =============================================================================
-// Phase 133: Multi-Axis Reductions (var, std)
+// Multi-Axis Reductions (var, std)
 // =============================================================================
 std::shared_ptr<NDArray> NDArray::var(const std::vector<int64_t>& axes, int64_t ddof, bool keepdims) const {
     auto mu = mean(axes, true);
@@ -2500,7 +2500,7 @@ std::shared_ptr<NDArray> NDArray::std_dev(const std::vector<int64_t>& axes, int6
 }
 
 // =============================================================================
-// Phase 134: Extremum & Search Kernels (argmin, argmax, nanmin, etc.)
+// Extremum & Search Kernels (argmin, argmax, nanmin, etc.)
 // =============================================================================
 std::shared_ptr<NDArray> NDArray::argmin(int64_t axis, bool keepdims) const {
     auto contig = is_c_contiguous() ? std::const_pointer_cast<NDArray>(shared_from_this()) : ascontiguousarray();
@@ -2636,7 +2636,7 @@ std::shared_ptr<NDArray> NDArray::nanargmax(int64_t axis, bool keepdims) const {
 }
 
 // =============================================================================
-// Phase 135: Sorting Algorithms (sort, argsort)
+// Sorting Algorithms (sort, argsort)
 // =============================================================================
 std::shared_ptr<NDArray> NDArray::sort(int64_t axis, const std::string& kind) const {
     (void)kind;
@@ -2722,7 +2722,7 @@ std::shared_ptr<NDArray> NDArray::argsort(int64_t axis, const std::string& kind)
 }
 
 // =============================================================================
-// Phase 136: Quantile, Median & Percentile Kernels
+// Quantile, Median & Percentile Kernels
 // =============================================================================
 std::shared_ptr<NDArray> NDArray::quantile(double q, const std::vector<int64_t>& axes, bool keepdims) const {
     if (q < 0.0 || q > 1.0) throw std::invalid_argument("quantile: q must be between 0 and 1");
@@ -2758,7 +2758,7 @@ std::shared_ptr<NDArray> NDArray::median(const std::vector<int64_t>& axes, bool 
 }
 
 // =============================================================================
-// Phase 137: Cumulative Reductions (cumprod, cummin, cummax)
+// Cumulative Reductions (cumprod, cummin, cummax)
 // =============================================================================
 std::shared_ptr<NDArray> NDArray::cumprod(int64_t axis) const {
     (void)axis;
@@ -2830,7 +2830,7 @@ std::shared_ptr<NDArray> NDArray::cummax(int64_t axis) const {
 }
 
 // =============================================================================
-// Phase 138: Array Reshaping, Flattening & Ravel
+// Array Reshaping, Flattening & Ravel
 // =============================================================================
 std::shared_ptr<NDArray> NDArray::ravel() const {
     return is_c_contiguous() ? reshape({static_cast<int64_t>(size())}) : flatten();
@@ -2882,7 +2882,7 @@ std::shared_ptr<NDArray> NDArray::expand_dims(const std::vector<int64_t>& axes) 
 }
 
 // =============================================================================
-// Phase 139: Array Concatenation, Stacking & Splitting
+// Array Concatenation, Stacking & Splitting
 // =============================================================================
 std::shared_ptr<NDArray> NDArray::concatenate(const std::vector<std::shared_ptr<NDArray>>& arrays, int64_t axis) {
     if (arrays.empty()) throw std::invalid_argument("concatenate: need at least one array to concatenate");
@@ -2998,7 +2998,7 @@ std::vector<std::shared_ptr<NDArray>> NDArray::split(const std::vector<int64_t>&
 }
 
 // =============================================================================
-// Phase 140: Set Operations on 1D Arrays
+// Set Operations on 1D Arrays
 // =============================================================================
 std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<NDArray>>
 NDArray::unique(bool return_index, bool return_inverse, bool return_counts) const {

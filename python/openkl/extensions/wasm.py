@@ -1,5 +1,5 @@
 """
-WebAssembly (Wasm) & In-Browser Columnar Engine (Phase 28).
+WebAssembly (Wasm) & In-Browser Columnar Engine .
 
 Provides:
 - WebGPU compute shader compilation (WGSL)

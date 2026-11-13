@@ -1,6 +1,6 @@
 """
-Benchmark Suite for Phase 307: Simultaneous Heterogeneous CPU + GPU Split-Execution Grid
-Track T: Heterogeneous Memory Resilience & Co-Execution.
+Benchmark Suite for Simultaneous Heterogeneous CPU + GPU Split-Execution Grid
+: Heterogeneous Memory Resilience & Co-Execution.
 """
 
 import time
@@ -10,8 +10,8 @@ from openkl import array as ka
 
 def run_benchmarks():
     print("=" * 78)
-    print("  OpenKL Phase 307: Simultaneous Heterogeneous CPU + GPU Split-Execution Grid")
-    print("      Track T: Heterogeneous Memory Resilience & Co-Execution                 ")
+    print("  OpenKL Simultaneous Heterogeneous CPU + GPU Split-Execution Grid")
+    print(": Heterogeneous Memory Resilience & Co-Execution                 ")
     print("=" * 78)
 
     # Benchmark 1: Matrix Multiplication (GEMM) Co-Execution Speedup

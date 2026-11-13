@@ -1,5 +1,5 @@
 """
-Approximate Cardinality & Frequency Sketches (Phase 281).
+Approximate Cardinality & Frequency Sketches .
 Provides 64-bit HyperLogLog and Count-Min Sketch with Heavy Hitters.
 """
 

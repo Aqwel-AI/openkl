@@ -1,5 +1,5 @@
 """
-OpenKL Multi-Modal Dataset & DataLoader (Phase 260).
+OpenKL Multi-Modal Dataset & DataLoader .
 Provides Zero-Copy TensorDataset, multi-modal collation,
 and asynchronous multi-threaded background prefetching DataLoader.
 """

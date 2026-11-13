@@ -8,7 +8,7 @@
 namespace openkl {
 namespace transformer {
 
-// Phase 245: Speculative decoding verification output
+// Speculative decoding verification output
 struct SpeculativeResult {
     int64_t num_accepted = 0;              // Number of draft tokens accepted by target model (0..K)
     std::vector<int64_t> accepted_tokens;  // Tokens verified and accepted
@@ -17,7 +17,7 @@ struct SpeculativeResult {
 };
 
 /**
- * Phase 245: Fused SwiGLU Feed-Forward Network Kernel.
+ * Fused SwiGLU Feed-Forward Network Kernel.
  * Computes Y = (Linear_gate(X) * silu(Linear_up(X))) @ W_down.T + b_down
  * in a cache-blocked single memory pass without materializing intermediate gate/up buffers.
  *
@@ -37,7 +37,7 @@ std::shared_ptr<NDArray> fused_swiglu(
 );
 
 /**
- * Phase 245: Fused GeGLU Feed-Forward Network Kernel.
+ * Fused GeGLU Feed-Forward Network Kernel.
  * Computes Y = (Linear_gate(X) * gelu(Linear_up(X))) @ W_down.T + b_down
  *
  * @param x Input activations, shape [..., in_features]
@@ -56,7 +56,7 @@ std::shared_ptr<NDArray> fused_geglu(
 );
 
 /**
- * Phase 245: Vectorized Speculative Decoding Verification Kernel.
+ * Vectorized Speculative Decoding Verification Kernel.
  * Evaluates target model logits for K candidate tokens proposed by draft model.
  * Performs parallel rejection sampling:
  * accepts token k with probability min(1, P(token_k) / Q(token_k)).

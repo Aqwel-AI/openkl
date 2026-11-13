@@ -1,5 +1,5 @@
 """
-OpenKL Phase 294: Hardware Telemetry, Execution Tracer & Auto-Placement Micro-Profiler.
+OpenKL Hardware Telemetry, Execution Tracer & Auto-Placement Micro-Profiler.
 """
 
 from __future__ import annotations

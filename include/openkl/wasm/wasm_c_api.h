@@ -18,7 +18,7 @@ extern "C" {
 OPENKL_WASM_EXPORT void* openkl_wasm_alloc(size_t size);
 OPENKL_WASM_EXPORT void openkl_wasm_free_mem(void* ptr);
 
-// SIMD128 Vectorized Vector Arithmetic (Phase 226)
+// SIMD128 Vectorized Vector Arithmetic
 OPENKL_WASM_EXPORT void openkl_wasm_simd_add_f32(const float* a, const float* b, float* out, size_t n);
 OPENKL_WASM_EXPORT void openkl_wasm_simd_sub_f32(const float* a, const float* b, float* out, size_t n);
 OPENKL_WASM_EXPORT void openkl_wasm_simd_mul_f32(const float* a, const float* b, float* out, size_t n);
@@ -36,7 +36,7 @@ OPENKL_WASM_EXPORT void openkl_wasm_simd_gemm_f32(const float* A, const float* B
                                                  size_t M, size_t N, size_t K,
                                                  float alpha, float beta);
 
-// WebGPU WGSL Shaders Accessors (Phase 227)
+// WebGPU WGSL Shaders Accessors
 OPENKL_WASM_EXPORT const char* openkl_wasm_get_wgsl_gemm(size_t tile_size);
 OPENKL_WASM_EXPORT const char* openkl_wasm_get_wgsl_elementwise(const char* op);
 OPENKL_WASM_EXPORT const char* openkl_wasm_get_wgsl_reduction(const char* op);

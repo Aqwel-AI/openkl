@@ -1,5 +1,5 @@
 """
-OpenKL Zero-Copy JavaScript TypedArray Bridge (Phase 228).
+OpenKL Zero-Copy JavaScript TypedArray Bridge .
 Direct view protocol between OpenKL NDArray buffers and JavaScript TypedArrays (Float32Array, Int32Array, etc.).
 """
 

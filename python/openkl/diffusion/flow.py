@@ -1,5 +1,5 @@
 """
-OpenKL Continuous Flow Matching ODE Solvers & OT Displacement Interpolants (Track M, Phase 266).
+OpenKL Continuous Flow Matching ODE Solvers & OT Displacement Interpolants .
 
 Provides high-order ODE numerical solvers (Euler, Midpoint, Heun, RK4) and
 Optimal Transport (OT) velocity fields for generative modeling (Flux, SD3).

@@ -1,5 +1,5 @@
 """
-Phase 68: Performance Regression Gate.
+ Performance Regression Gate.
 Enforces performance budgets on critical OpenKL operations:
 - Reductions must exceed 100 Million rows / sec.
 - Custom JIT UDF must execute under 5.0 ms for 100k rows.

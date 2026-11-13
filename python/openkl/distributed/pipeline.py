@@ -1,5 +1,5 @@
 """
-OpenKL Pipeline Parallelism (Phase 214).
+OpenKL Pipeline Parallelism .
 Implements inter-stage activation/gradient queues and 1F1B (One-Forward-One-Backward)
 memory-bounded execution schedules across pipeline device stages.
 """
@@ -10,7 +10,7 @@ from openkl.nn import Module
 
 class PipelineStage:
     """
-    Phase 214: Individual stage in a Pipeline Parallel execution graph.
+     Individual stage in a Pipeline Parallel execution graph.
     """
     def __init__(self, module: Module, stage_id: int, num_stages: int, device_id: int):
         self.module = module
@@ -25,7 +25,7 @@ class PipelineStage:
 
 class PipelineParallel:
     """
-    Phase 214: Orchestrator executing the 1F1B (One-Forward-One-Backward) schedule.
+     Orchestrator executing the 1F1B (One-Forward-One-Backward) schedule.
     Splits input batch into microbatches and routes activations and gradients between stages.
     """
     def __init__(self, stages: Sequence[PipelineStage], num_microbatches: int = 4):

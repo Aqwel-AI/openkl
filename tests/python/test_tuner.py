@@ -1,5 +1,5 @@
 """
-Tests for Phase 43: Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices (openkl.tuner).
+Tests for Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices (openkl.tuner).
 """
 
 import pytest

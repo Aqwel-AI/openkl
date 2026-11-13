@@ -269,7 +269,7 @@ std::shared_ptr<NDArray> ifftshift(const NDArray& x, const std::vector<int64_t>&
 } // namespace fft
 
 // =============================================================================
-// Phase 146: Signal & Image Convolution
+// Signal & Image Convolution
 // =============================================================================
 std::shared_ptr<NDArray> convolve(const NDArray& a, const NDArray& v, const std::string& mode) {
     auto a_c = a.astype(DataType::Float64, false)->ascontiguousarray();
@@ -314,7 +314,7 @@ std::shared_ptr<NDArray> correlate(const NDArray& a, const NDArray& v, const std
 }
 
 // =============================================================================
-// Phase 147: Polynomial Arithmetic & Fitting
+// Polynomial Arithmetic & Fitting
 // =============================================================================
 std::shared_ptr<NDArray> polyval(const NDArray& p, const NDArray& x) {
     auto p_c = p.astype(DataType::Float64, false)->ascontiguousarray();
@@ -394,7 +394,7 @@ std::shared_ptr<NDArray> roots(const NDArray& p) {
 }
 
 // =============================================================================
-// Phase 148: Stencil Computing & Finite Differences
+// Stencil Computing & Finite Differences
 // =============================================================================
 std::shared_ptr<NDArray> diff(const NDArray& a, int64_t n, int64_t axis) {
     (void)axis;
@@ -446,7 +446,7 @@ std::vector<std::shared_ptr<NDArray>> gradient(const NDArray& f) {
 }
 
 // =============================================================================
-// Phase 149: 1D Piecewise Linear Interpolation
+// 1D Piecewise Linear Interpolation
 // =============================================================================
 std::shared_ptr<NDArray> interp(const NDArray& x, const NDArray& xp, const NDArray& fp, double left, double right) {
     auto x_c = x.astype(DataType::Float64, false)->ascontiguousarray();

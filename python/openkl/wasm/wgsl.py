@@ -1,5 +1,5 @@
 """
-OpenKL In-Browser WebGPU (WGSL) Compute Shaders & Pipeline Engine (Phase 227).
+OpenKL In-Browser WebGPU (WGSL) Compute Shaders & Pipeline Engine .
 Generates WebGPU WGSL compute shaders, inspects pipeline layout reflection, and executes software simulation.
 """
 

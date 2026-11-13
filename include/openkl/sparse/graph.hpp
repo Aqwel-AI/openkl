@@ -7,7 +7,7 @@ namespace openkl {
 namespace sparse {
 
 // ============================================================================
-// Phase 240: Graph Neural Network Algebra & Sparse Graph Convolutions
+// Graph Neural Network Algebra & Sparse Graph Convolutions
 // ============================================================================
 
 /// Computes Graph Laplacian matrix L.

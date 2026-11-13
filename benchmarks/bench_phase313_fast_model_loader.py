@@ -1,5 +1,5 @@
 """
-Microbenchmark for Phase 313: Pure C++ Zero-Copy GGUF (v1-v3) & Safetensors Fast Direct Loader.
+Microbenchmark for Pure C++ Zero-Copy GGUF (v1-v3) & Safetensors Fast Direct Loader.
 Measures model file opening latency, metadata parsing throughput,
 and zero-copy tensor acquisition latency across large model checkpoints.
 Target: < 50 ms load time; instant memory availability with zero allocation spikes.
@@ -14,7 +14,7 @@ import openkl as okl
 
 def bench_fast_model_loader():
     print("================================================================================")
-    print("Phase 313: Pure C++ Zero-Copy GGUF & Safetensors Fast Direct Loader Benchmark")
+    print(" Pure C++ Zero-Copy GGUF & Safetensors Fast Direct Loader Benchmark")
     print("================================================================================")
 
     with tempfile.TemporaryDirectory() as tmpdir:

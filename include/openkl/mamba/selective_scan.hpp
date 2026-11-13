@@ -9,7 +9,7 @@
 namespace openkl {
 namespace mamba {
 
-// Phase 263: Hardware-Fused Selective Scan Kernel (Mamba S6 Engine)
+// Hardware-Fused Selective Scan Kernel (Mamba S6 Engine)
 //
 // Arguments:
 // - u: input sequence [B, D, L]

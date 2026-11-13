@@ -1,5 +1,5 @@
 """
-GPU-Accelerated Machine Learning & Feature Engineering Engine (Phase 24).
+GPU-Accelerated Machine Learning & Feature Engineering Engine .
 
 Provides:
 - Direct zero-copy tensor export: df.to_torch(), df.to_jax(), df.to_dlpack()

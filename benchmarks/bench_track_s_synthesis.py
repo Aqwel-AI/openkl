@@ -7,7 +7,7 @@ from openkl import array as ka
 
 def run_synthesis_benchmark():
     print("=" * 78)
-    print("      OpenKL Track S Synthesis & Stress Benchmark (Phase 305)       ")
+    print("      OpenKLSynthesis & Stress Benchmark ")
     print("   Unified Tabular <-> Tensor, SIMD Vector Search & Relational Autograd   ")
     print("=" * 78)
 
@@ -111,7 +111,7 @@ def run_synthesis_benchmark():
     pipeline_total_ms = (t1 - t0) * 1000.0
 
     print(f"  -> Total End-to-End Composite Pipeline Latency: {pipeline_total_ms:.3f} ms")
-    print(f"  -> All Track S subsystems verified and fully operational in zero-copy harmony.")
+    print(f"  -> Allsubsystems verified and fully operational in zero-copy harmony.")
 
     print("\n" + "=" * 78)
     print("                     TRACK S SYNTHESIS VERIFIED                      ")

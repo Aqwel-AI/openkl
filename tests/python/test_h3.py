@@ -1,5 +1,5 @@
 """
-Tests for Phase 41: Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing (openkl.h3).
+Tests for Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing (openkl.h3).
 """
 
 import math

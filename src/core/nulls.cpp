@@ -45,7 +45,10 @@ bool is_null(const Column& col, size_t index) {
         }
     }
 
-    if (col.type() == DataType::Float32) {
+    if (col.type() == DataType::Float16) {
+        const uint16_t* d = col.data<uint16_t>();
+        if (d && (d[index] & 0x7c00u) == 0x7c00u && (d[index] & 0x03ffu)) return true;
+    } else if (col.type() == DataType::Float32) {
         const float* d = col.data<float>();
         if (d && std::isnan(d[index])) return true;
     } else if (col.type() == DataType::Float64) {
@@ -478,7 +481,7 @@ std::shared_ptr<Column> set_null_mask(const Column& col, const Column& mask) {
     }
 
     std::shared_ptr<Column> res;
-    if (col.type() == DataType::String || col.type() == DataType::Categorical) {
+    if (col.type() == DataType::String) {
         std::vector<std::string> str_vals;
         str_vals.reserve(len);
         for (size_t i = 0; i < len; ++i) {
@@ -486,10 +489,15 @@ std::shared_ptr<Column> set_null_mask(const Column& col, const Column& mask) {
         }
         res = Column::from_strings(str_vals, col.device(), col.name());
     } else {
-        res = Column::create(col.type(), len, col.device(), col.name());
-        size_t bytes = len * data_type_size(col.type());
+        const size_t bytes = col.buffer() ? col.buffer()->size : 0;
+        res = std::make_shared<Column>(col.type(), len,
+            Buffer::create(bytes, col.device()), nullptr, col.name());
+        res->set_categories(col.categories);
+        res->set_ordered(col.is_ordered);
+        res->set_dimension(col.dimension);
+        res->set_decimal_metadata(col.decimal_precision, col.decimal_scale);
         if (col.buffer() && res->buffer()) {
-            std::memcpy(res->buffer()->data(), col.buffer()->data(), bytes);
+            std::memcpy(res->buffer()->data, col.buffer()->data(), bytes);
         }
     }
 

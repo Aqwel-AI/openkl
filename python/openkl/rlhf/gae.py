@@ -1,5 +1,5 @@
 """
-OpenKL Generalized Advantage Estimation (GAE-lambda) (Track O, Phase 278).
+OpenKL Generalized Advantage Estimation (GAE-lambda) .
 
 Evaluates temporal difference residuals and discounted advantage estimates:
     A_t = delta_t + (gamma * lambda) * (1 - done_t) * A_{t+1}

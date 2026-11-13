@@ -1,5 +1,5 @@
 """
-Test Suite for Module 10: Interactive Canvas, WebGPU & Ecosystem Integration (Phases 191–200).
+Test Suite for Module 10: Interactive Canvas, WebGPU & Ecosystem Integration .
 Validates 3D plots, hit testing, streaming, WebGPU canvas export, linked brushing, zero-copy pipeline, and v2.0 release milestone.
 """
 

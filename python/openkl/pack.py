@@ -1,6 +1,6 @@
 """
 OpenKL Sub-2MB Self-Contained Deployment Packager (openkl.pack).
-Phase 316: Compiles computational graphs directly into stripped bare-metal standalone executables (< 2MB).
+ Compiles computational graphs directly into stripped bare-metal standalone executables (< 2MB).
 """
 
 from typing import List, Dict, Any, Optional, Union
@@ -78,7 +78,7 @@ def export_standalone(
     model_name: str = "openkl_model",
 ) -> Dict[str, Any]:
     """
-    Phase 316: Compile an OpenKL neural model into a sub-2MB self-contained executable.
+     Compile an OpenKL neural model into a sub-2MB self-contained executable.
     
     Parameters
     ----------

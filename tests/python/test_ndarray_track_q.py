@@ -7,31 +7,26 @@ import pytest
 import openkl as okl
 from openkl.jit import GraphIR, JITOpCode
 from openkl.edge import (
-    # Phase 286
     MILDataType,
     MILTensorType,
     MILOp,
     MILFunction,
     MILProgram,
     ANECodeGenerator,
-    # Phase 287
     CoreMLPackageConfig,
     CoreMLWeightMetadata,
     CoreMLExporter,
-    # Phase 288
     QuantizationParams,
     EthosOpCode,
     EthosQuantizedOp,
     EthosQuantizedGraph,
     EthosLowerer,
-    # Phase 289
     NNAPIDevicePreference,
     NNAPIOperandType,
     NNAPIOperand,
     NNAPIOperation,
     NNAPIModelDescription,
     NNAPICodeGenerator,
-    # Phase 290
     EdgeArenaAllocator,
     CompactEdgeOpType,
     CompactTensorDesc,

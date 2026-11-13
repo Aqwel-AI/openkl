@@ -45,7 +45,7 @@ def _numpy_sdpa(q, k, v, scale=None, is_causal=False, softcap=0.0):
 
 
 def test_phase241_flash_attention_forward():
-    """Phase 241: Fused Memory-Efficient FlashAttention forward pass vs exact SDPA."""
+    """Fused Memory-Efficient FlashAttention forward pass vs exact SDPA."""
     B, H, S, D = 2, 4, 32, 64
     np.random.seed(42)
     q_np = np.random.randn(B, H, S, D).astype(np.float32) * 0.5
@@ -91,7 +91,7 @@ def test_phase241_flash_attention_forward():
 
 
 def test_phase241_flash_attention_backward():
-    """Phase 241: FlashAttention backward pass gradient computation."""
+    """FlashAttention backward pass gradient computation."""
     B, H, S, D = 1, 2, 16, 32
     np.random.seed(123)
     q_np = np.random.randn(B, H, S, D).astype(np.float32)
@@ -141,7 +141,7 @@ def test_phase241_flash_attention_backward():
 
 
 def test_phase242_rotary_position_embeddings_rope():
-    """Phase 242: RoPE complex frequency generation, forward rotation & backward adjoint."""
+    """RoPE complex frequency generation, forward rotation & backward adjoint."""
     max_seq_len = 128
     dim = 64
     freqs = okl._openkl.compute_rope_freqs(max_seq_len, dim, base=10000.0, scale=1.0)
@@ -189,7 +189,7 @@ def test_phase242_rotary_position_embeddings_rope():
 
 
 def test_phase242_alibi_bias():
-    """Phase 242: ALiBi relative position slope and matrix computation."""
+    """ALiBi relative position slope and matrix computation."""
     num_heads = 8
     seq_len = 16
     bias = alibi_bias(num_heads=num_heads, seq_len_q=seq_len, seq_len_k=seq_len, causal=True)
@@ -211,7 +211,7 @@ def test_phase242_alibi_bias():
 
 
 def test_phase243_paged_kv_cache():
-    """Phase 243: PagedAttention virtual memory block allocation, COW prefix caching, decode attention."""
+    """PagedAttention virtual memory block allocation, COW prefix caching, decode attention."""
     num_heads = 4
     head_dim = 32
     block_size = 16
@@ -278,7 +278,7 @@ def test_phase243_paged_kv_cache():
 
 
 def test_phase244_quantized_kv_cache():
-    """Phase 244: INT8 Quantized KV Cache with streaming dequantization and decode attention."""
+    """INT8 Quantized KV Cache with streaming dequantization and decode attention."""
     num_heads = 4
     head_dim = 32
     block_size = 16
@@ -319,7 +319,7 @@ def test_phase244_quantized_kv_cache():
 
 
 def test_phase245_fused_swiglu_and_geglu():
-    """Phase 245: Cache-blocked fused SwiGLU and GeGLU feed-forward networks."""
+    """Cache-blocked fused SwiGLU and GeGLU feed-forward networks."""
     B, S, in_dim, hidden_dim = 2, 8, 32, 64
     np.random.seed(99)
 
@@ -373,7 +373,7 @@ def test_phase245_fused_swiglu_and_geglu():
 
 
 def test_phase245_speculative_decoding_verification():
-    """Phase 245: Vectorized speculative decoding rejection sampling engine."""
+    """Vectorized speculative decoding rejection sampling engine."""
     K = 4  # 4 draft tokens
     V = 100
 
@@ -422,7 +422,7 @@ def test_phase245_speculative_decoding_verification():
 
 
 def test_phase245_transformer_block():
-    """Phase 245: Complete LLM Transformer block integration with FlashAttention & SwiGLU."""
+    """Complete LLM Transformer block integration with FlashAttention & SwiGLU."""
     B, S, D, H, hidden = 2, 16, 64, 4, 128
     block = TransformerBlock(embed_dim=D, num_heads=H, hidden_dim=hidden)
 

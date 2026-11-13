@@ -1,5 +1,5 @@
 """
-OpenKL Runtime Configuration & Environment Options (Phase 80).
+OpenKL Runtime Configuration & Environment Options .
 Allows dynamic programmatic tuning of:
 - thread pool worker count (OPENKL_NUM_THREADS)
 - memory limit threshold (OPENKL_MEMORY_LIMIT_MB)

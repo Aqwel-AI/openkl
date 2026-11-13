@@ -1,5 +1,5 @@
 """
-Phase 93: Supply-Chain Hardening Automated Verification Tests.
+ Supply-Chain Hardening Automated Verification Tests.
 Verifies pinned action SHAs, OIDC publishing permissions, and SPDX SBOM validity.
 """
 

@@ -1,5 +1,5 @@
 """
-OpenKL Fully Sharded Data Parallel (FSDP / ZeRO-3) Engine (Phase 215).
+OpenKL Fully Sharded Data Parallel (FSDP / ZeRO-3) Engine .
 Shards model parameters, gradients, and optimizer states across data-parallel devices,
 performing dynamic AllGather on forward/backward and ReduceScatter for gradient aggregation.
 """
@@ -13,7 +13,7 @@ from .collectives import all_gather, reduce_scatter
 
 class FSDP(Module):
     """
-    Phase 215: Fully Sharded Data Parallel (FSDP / ZeRO-3) Wrapper.
+     Fully Sharded Data Parallel (FSDP / ZeRO-3) Wrapper.
     Reduces memory consumption by 1/K across K devices by sharding:
       1. Model Parameters (sharded in steady state; AllGathered transiently for forward/backward)
       2. Gradients (ReduceScattered immediately after backward)

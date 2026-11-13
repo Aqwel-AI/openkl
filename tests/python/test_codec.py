@@ -1,5 +1,5 @@
 """
-Tests for Phase 42: Hardware-Accelerated Dynamic Codec & Compressed Execution (openkl.codec).
+Tests for Hardware-Accelerated Dynamic Codec & Compressed Execution (openkl.codec).
 """
 
 import math

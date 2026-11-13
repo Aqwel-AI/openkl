@@ -1,5 +1,5 @@
 """
-OpenKL High-Performance Multi-Format Serialization & Zero-Copy Interop Engine (Phase 55)
+OpenKL High-Performance Multi-Format Serialization & Zero-Copy Interop Engine
 Provides seamless bi-directional zero-copy roundtripping to/from Polars, Pandas,
 Apache Arrow RecordBatches, and native high-speed Feather & Arrow IPC reading and writing.
 """

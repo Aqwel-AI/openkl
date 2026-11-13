@@ -1,12 +1,12 @@
 """
-OpenKL Advanced Low-Bit Quantization & Weight-Only Kernels (Track N, Phases 271–275).
+OpenKL Advanced Low-Bit Quantization & Weight-Only Kernels .
 
 Provides:
-- Phase 271: Activation-Aware Weight Quantization (AWQ)
-- Phase 272: Generalized Post-Training Quantization (GPTQ)
-- Phase 273: SmoothQuant W8A8 Quantization
-- Phase 274: Fused Low-Bit GEMV Micro-Kernels (INT4 / INT3 / INT2)
-- Phase 275: Quantized Model Loader & Serving Engine
+- Activation-Aware Weight Quantization (AWQ)
+- Generalized Post-Training Quantization (GPTQ)
+- SmoothQuant W8A8 Quantization
+- Fused Low-Bit GEMV Micro-Kernels (INT4 / INT3 / INT2)
+- Quantized Model Loader & Serving Engine
 """
 
 from .awq import (

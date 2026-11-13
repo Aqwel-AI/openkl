@@ -1,5 +1,5 @@
 """
-Unit tests for Phase 307: Simultaneous Heterogeneous CPU + GPU Split-Execution Grid (Track T, TSK-307).
+Unit tests for Simultaneous Heterogeneous CPU + GPU Split-Execution Grid.
 Validates dynamic workload tile partitioning, simultaneous co-execution, asynchronous fence synchronization,
 and dynamic alpha calibration.
 """

@@ -9,7 +9,7 @@
 namespace openkl {
 
 /**
- * First-Class Vector Column for High-Dimensional Embeddings (Phase 303).
+ * First-Class Vector Column for High-Dimensional Embeddings .
  * Wraps contiguous 2D float32 buffers with fused SIMD / Metal hardware acceleration.
  */
 class VectorColumn {

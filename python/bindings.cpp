@@ -1,3 +1,5 @@
+#include <cstring>
+
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
@@ -37,6 +39,7 @@
 #include "openkl/device/profiler.hpp"
 #include "openkl/device/stream.hpp"
 #include "openkl/device/cpu.hpp"
+#include "openkl/analytics/workflow.hpp"
 #include "openkl/device/memory_pool.hpp"
 #ifdef OPENKL_ENABLE_METAL
 #include "../src/metal/metal_engine.h"
@@ -123,7 +126,19 @@ static std::shared_ptr<Column> column_from_numpy(py::buffer b, DeviceType device
         dt = DataType::Float32;
     } else if (info.format == py::format_descriptor<double>::format() || info.format == "d") {
         dt = DataType::Float64;
-    } else if (info.itemsize == 4 && (info.format == "i" || info.format == "l" || info.format == py::format_descriptor<int32_t>::format())) {
+    } else if (info.itemsize == 2 && info.format() == "e") {
+        dt = DataType::Float16;
+    } else if (info.itemsize == 1 && info.format() == "b") {
+        dt = DataType::Int8;
+    } else if (info.itemsize == 2 && info.format() == "h") {
+        dt = DataType::Int16;
+    } else if (info.itemsize == 2 && info.format() == "H") {
+        dt = DataType::UInt16;
+    } else if (info.itemsize == 4 && (info.format() == "I" || info.format == "L")) {
+        dt = DataType::UInt32;
+    } else if (info.itemsize == 8 && (info.format() == "Q" || info.format == "L")) {
+        dt = DataType::UInt64;
+    } else if (info.itemsize == 4 && (info.format() == "i" || info.format == "l" || info.format == py::format_descriptor<int32_t>::format)) {
         dt = DataType::Int32;
     } else if (info.itemsize == 8 && (info.format == "q" || info.format == "l" || info.format == py::format_descriptor<int64_t>::format())) {
         dt = DataType::Int64;
@@ -189,14 +204,20 @@ static py::array column_to_numpy(const Column& col) {
     }
 
     std::string format;
-    size_t itemsize = data_type_size(col.type());
+    size_t itemsize = data_type()_size(col.type());
     switch (col.type()) {
-        case DataType::Float32: format = py::format_descriptor<float>::format(); break;
-        case DataType::Float64: format = py::format_descriptor<double>::format(); break;
-        case DataType::Int32:   format = py::format_descriptor<int32_t>::format(); break;
-        case DataType::Int64:   format = py::format_descriptor<int64_t>::format(); break;
-        case DataType::UInt8:   format = py::format_descriptor<uint8_t>::format(); break;
-        case DataType::Bool:    format = py::format_descriptor<bool>::format(); break;
+        case DataType::Float32: format() = py::format()_descriptor<float>::format(); break;
+        case DataType::Float64: format() = py::format()_descriptor<double>::format(); break;
+        case DataType::Float16: format() = "e"; break;
+        case DataType::Int8: format() = py::format()_descriptor<int8_t>::format(); break;
+        case DataType::Int16: format() = py::format()_descriptor<int16_t>::format(); break;
+        case DataType::UInt16: format() = py::format()_descriptor<uint16_t>::format(); break;
+        case DataType::UInt32: format() = py::format()_descriptor<uint32_t>::format(); break;
+        case DataType::UInt64: format() = py::format()_descriptor<uint64_t>::format(); break;
+        case DataType::Int32: format() = py::format()_descriptor<int32_t>::format(); break;
+        case DataType::Int64: format() = py::format()_descriptor<int64_t>::format(); break;
+        case DataType::UInt8: format() = py::format()_descriptor<uint8_t>::format(); break;
+        case DataType::Bool: format() = py::format()_descriptor<bool>::format(); break;
         default: break;
     }
 
@@ -340,6 +361,7 @@ static py::list column_to_list(const Column& col) {
 }
 
 PYBIND11_MODULE(_openkl, m) {
+    m.attr("_gather_preserves_nulls") = true;
     m.doc() = "OpenKL hardware-accelerated columnar data engine C++ extension";
 
     // Enums
@@ -472,7 +494,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def("__len__", &Column::size)
         .def("__repr__", [](const Column& col) { return col.to_string(10); });
 
-    // TopKEntry (Phase 303)
+    // TopKEntry
     py::class_<kernels::TopKEntry>(m, "TopKEntry")
         .def_readonly("index", &kernels::TopKEntry::index)
         .def_readonly("score", &kernels::TopKEntry::score)
@@ -480,7 +502,7 @@ PYBIND11_MODULE(_openkl, m) {
             return "<TopKEntry index=" + std::to_string(e.index) + " score=" + std::to_string(e.score) + ">";
         });
 
-    // VectorColumn (Phase 303)
+    // VectorColumn
     py::class_<VectorColumn, std::shared_ptr<VectorColumn>>(m, "VectorColumn")
         .def(py::init<std::shared_ptr<Column>>(), py::arg("column"))
         .def(py::init<size_t, size_t, DeviceType, const std::string&>(),
@@ -509,7 +531,7 @@ PYBIND11_MODULE(_openkl, m) {
         }, py::arg("query"), py::arg("k"), py::arg("metric") = "cosine")
         .def("__len__", &VectorColumn::size);
 
-    // Phase 304: Relational Autograd Kernels
+    // Relational Autograd Kernels
     m.def("autograd_groupby_sum_backward", [](py::buffer group_ids, py::buffer grad_out, size_t num_rows) {
         py::buffer_info g_info = group_ids.request();
         py::buffer_info go_info = grad_out.request();
@@ -768,6 +790,57 @@ PYBIND11_MODULE(_openkl, m) {
         return relational::take(table, static_cast<const uint64_t*>(info.ptr), info.shape[0]);
     }, py::arg("table"), py::arg("indices"));
 
+    m.def("workflow_column_summary", [](const Column& column) {
+        workflow::ColumnSummary summary;
+        {
+            py::gil_scoped_release release;
+            summary = workflow::summarize_column(column);
+        }
+        py::dict result;
+        result["supported"] = summary.supported;
+        result["numeric"] = summary.numeric;
+        result["count"] = summary.count;
+        result["missing_count"] = summary.missing_count;
+        result["distinct_count"] = summary.distinct_count;
+        result["nonfinite_count"] = summary.nonfinite_count;
+        if (!summary.has_range) {
+            result["min"] = py::none;
+            result["max"] = py::none;
+        } else if (summary.range_is_float) {
+            result["min"] = summary.float_min;
+            result["max"] = summary.float_max;
+        } else if (summary.range_is_unsigned) {
+            result["min"] = py::reinterpret_steal<py::object>(PyLong_FromUnsignedLongLong(summary.uint_min));
+            result["max"] = py::reinterpret_steal<py::object>(PyLong_FromUnsignedLongLong(summary.uint_max));
+        } else {
+            result["min"] = summary.int_min;
+            result["max"] = summary.int_max;
+        }
+        return result;
+    }, py::arg("column"));
+
+    m.def("parse_numeric_text", [](const Column& column, std::string decimal, std::string thousands) {
+        if (decimal.size() != 1) throw std::invalid_argument("decimal must be one character");
+        char group = 0;
+        if (!thousands.empty()) {
+            if (thousands.size() != 1) throw std::invalid_argument("thousands must be one character");
+            group = thousands[0];
+        }
+        workflow::NumericParse parsed;
+        {
+            py::gil_scoped_release release;
+            parsed = workflow::parse_numeric_text(column, decimal[0], group);
+        }
+        py::array_t<double> values(parsed.values.size());
+        py::array_t<uint8_t> nulls(parsed.is_null.size());
+        if (!parsed.values.empty()) {
+            std::memcpy(values.mutable_data(), parsed.values.data(), parsed.values.size() * sizeof(double));
+            std::memcpy(nulls.mutable_data(), parsed.is_null.data(), parsed.is_null.size());
+        }
+        return py::make_tuple(values, nulls, parsed.invalid_rows, parsed.deferred_rows,
+                              parsed.first_invalid_row, parsed.first_invalid_text);
+    }, py::arg("column"), py::arg("decimal"), py::arg("thousands"));
+
     m.def("argsort", py::overload_cast<const Column&, bool>(&relational::argsort),
           py::arg("column"), py::arg("ascending") = true);
 
@@ -819,7 +892,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("left"), py::arg("right"), py::arg("on"),
           py::arg("type") = JoinType::Inner, py::arg("suffix_left") = "_x", py::arg("suffix_right") = "_y");
 
-    // Vectorized String Kernels (Phase 5 & Phase 51)
+    // Vectorized String Kernels
     m.def("str_len", &strings::str_len, py::arg("column"));
     m.def("str_contains", &strings::str_contains, py::arg("column"), py::arg("pattern"), py::arg("is_regex") = false);
     m.def("str_startswith", &strings::str_startswith, py::arg("column"), py::arg("prefix"));
@@ -866,7 +939,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("cum_min", &window::cummin, py::arg("column"));
     m.def("cum_max", &window::cummax, py::arg("column"));
 
-    // EWM & Quantiles (Phase 54)
+    // EWM & Quantiles
     m.def("ewm_mean", &window::ewm_mean,
           py::arg("column"), py::arg("alpha"), py::arg("adjust") = true,
           py::arg("min_periods") = 0, py::arg("ignore_na") = false);
@@ -930,7 +1003,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("left_suffix") = "_x",
           py::arg("right_suffix") = "_y");
 
-    // Phase 13: JIT Compilation & Custom Python UDF Execution
+    // JIT Compilation & Custom Python UDF Execution
     m.def("apply_udf", [](const Column& col, py::function func, DataType out_type) {
         return jit::apply_udf(col, [func](double x) -> double {
             py::gil_scoped_acquire acquire;
@@ -963,7 +1036,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("compile_and_eval_metal_multi", &jit::compile_and_eval_metal_multi,
           py::arg("table"), py::arg("col_names"), py::arg("msl_expr"), py::arg("out_type") = DataType::Float32);
 
-    // Phase 14: Lakehouse Connectors (Delta Lake & Apache Iceberg)
+    // Lakehouse Connectors (Delta Lake & Apache Iceberg)
     m.def("lakehouse_inspect_delta", [](const std::string& table_dir) {
         auto meta = lakehouse::inspect_delta_metadata(table_dir);
         py::dict d;
@@ -978,7 +1051,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("lakehouse_inspect_iceberg", &lakehouse::inspect_iceberg_manifest_files,
           py::arg("metadata_dir"));
 
-    // Phase 15: Multi-GPU Parallelism & Hardware Device Orchestration
+    // Multi-GPU Parallelism & Hardware Device Orchestration
     m.def("get_available_devices", []() {
         auto list = multi_device::enumerate_devices();
         py::list py_list;
@@ -1000,7 +1073,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("scatter_table", &multi_device::scatter_table, py::arg("table"), py::arg("num_devices"));
     m.def("gather_tables", &multi_device::gather_tables, py::arg("tables"));
 
-    // Phase 18: GPUDirect Storage (GDS) & NVMe Direct Streaming
+    // GPUDirect Storage (GDS) & NVMe Direct Streaming
     py::class_<nvme::NVMeStreamStats>(m, "NVMeStreamStats")
         .def_readonly("total_rows_streamed", &nvme::NVMeStreamStats::total_rows_streamed)
         .def_readonly("total_bytes_read", &nvme::NVMeStreamStats::total_bytes_read)
@@ -1045,7 +1118,7 @@ PYBIND11_MODULE(_openkl, m) {
         return d;
     }, py::arg("filepath"), py::arg("batch_size_rows") = 100000, py::arg("direct_io") = true, py::arg("enable_gpu_direct") = true);
 
-    // Phase 19: AI & LLM Native Vector Analytics
+    // AI & LLM Native Vector Analytics
     py::enum_<vector_engine::VectorMetric>(m, "VectorMetric")
         .value("Cosine", vector_engine::VectorMetric::Cosine)
         .value("DotProduct", vector_engine::VectorMetric::DotProduct)
@@ -1102,7 +1175,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("size", &vector_engine::VectorIndex::size)
         .def_property_readonly("dimension", &vector_engine::VectorIndex::dimension);
 
-    // Phase 38: JIT Dynamic Shader & Kernel Code Generation (Apple Metal MSL & CUDA PTX / C++)
+    // JIT Dynamic Shader & Kernel Code Generation (Apple Metal MSL & CUDA PTX / C++)
     py::enum_<codegen::ShaderTarget>(m, "ShaderTarget")
         .value("Auto", codegen::ShaderTarget::Auto)
         .value("MetalMSL", codegen::ShaderTarget::MetalMSL)
@@ -1204,7 +1277,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_static("clear_cache", &codegen::CodeGenEngine::clear_cache)
         .def_static("cache_size", &codegen::CodeGenEngine::cache_size);
 
-    // Phase 39: Zero-Copy WebGPU & WebAssembly (Wasm 2.0 / SIMD128) Browser Lakehouse Engine
+    // Zero-Copy WebGPU & WebAssembly (Wasm 2.0 / SIMD128) Browser Lakehouse Engine
     py::class_<web::WebGPUWorkgroupSize>(m, "WebGPUWorkgroupSize")
         .def(py::init<uint32_t, uint32_t, uint32_t>(), py::arg("x") = 64, py::arg("y") = 1, py::arg("z") = 1)
         .def_readwrite("x", &web::WebGPUWorkgroupSize::x)
@@ -1257,7 +1330,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def("list_tables", &web::WebLakehouseSession::list_tables)
         .def("get_table", &web::WebLakehouseSession::get_table, py::arg("name"));
 
-    // Phase 40: Distributed Consensus & Multi-Master ACID Metadata Coordinator
+    // Distributed Consensus & Multi-Master ACID Metadata Coordinator
     py::enum_<consensus::RaftRole>(m, "RaftRole")
         .value("Follower", consensus::RaftRole::Follower)
         .value("Candidate", consensus::RaftRole::Candidate)
@@ -1349,7 +1422,7 @@ PYBIND11_MODULE(_openkl, m) {
              py::arg("tx_id"), py::arg("participants"), py::arg("table_name"), py::arg("cols"), py::arg("types"))
         .def("tpc_coordinator", &consensus::RaftCluster::tpc_coordinator, py::return_value_policy::reference);
 
-    // Phase 41: Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing
+    // Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing
     m.def("geo_to_h3", &h3::geo_to_h3, py::arg("lat"), py::arg("lon"), py::arg("resolution") = 8);
     m.def("h3_to_geo", &h3::h3_to_geo, py::arg("h3"));
     m.def("is_valid_h3", &h3::is_valid_h3, py::arg("h3"));
@@ -1375,7 +1448,7 @@ PYBIND11_MODULE(_openkl, m) {
                     py::arg("table"), py::arg("lat_col_name"), py::arg("lon_col_name"),
                     py::arg("resolution"), py::arg("agg_col_name"), py::arg("agg_op") = "count");
 
-    // Phase 42: Hardware-Accelerated Dynamic Codec & Compressed Execution
+    // Hardware-Accelerated Dynamic Codec & Compressed Execution
     py::enum_<codec::CompressionType>(m, "CompressionType")
         .value("Uncompressed", codec::CompressionType::Uncompressed)
         .value("BitPacking", codec::CompressionType::BitPacking)
@@ -1427,7 +1500,7 @@ PYBIND11_MODULE(_openkl, m) {
                     py::arg("table"), py::arg("type") = codec::CompressionType::Auto)
         .def_static("recommend_codec", &codec::DynamicCodecEngine::recommend_codec, py::arg("col"));
 
-    // Phase 43: Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices
+    // Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices
     py::enum_<tuner::IndexType>(m, "IndexType")
         .value("None", tuner::IndexType::None)
         .value("Zonemap", tuner::IndexType::Zonemap)
@@ -1506,7 +1579,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def("indexed_filter", &tuner::SelfDrivingTable::indexed_filter, py::arg("col"), py::arg("op"), py::arg("val"))
         .def("auto_tune", &tuner::SelfDrivingTable::auto_tune, py::arg("min_utility") = 1.0);
 
-    // Phase 44: Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing (openkl.rag)
+    // Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing (openkl.rag)
     py::enum_<rag::HybridFusionMode>(m, "HybridFusionMode")
         .value("RRF", rag::HybridFusionMode::RRF)
         .value("LinearCombination", rag::HybridFusionMode::LinearCombination)
@@ -1599,7 +1672,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("fuse_linear", &rag::fuse_linear, py::arg("dense_results"), py::arg("sparse_results"),
           py::arg("top_k") = 10, py::arg("alpha") = 0.5f);
 
-    // Phase 45: Zero-Copy Arrow Database Connectivity (ADBC) (openkl.adbc)
+    // Zero-Copy Arrow Database Connectivity (ADBC) (openkl.adbc)
     py::enum_<adbc::AdbcDriverType>(m, "AdbcDriverType")
         .value("Memory", adbc::AdbcDriverType::Memory)
         .value("SQLite", adbc::AdbcDriverType::SQLite)
@@ -1672,7 +1745,7 @@ PYBIND11_MODULE(_openkl, m) {
         return adbc::AdbcEngine::to_adbc(uri, table_name, table, mode);
     }, py::arg("uri"), py::arg("table_name"), py::arg("table"), py::arg("mode") = "create");
 
-    // Phase 46: High-Performance Data Reshaping & Pivoting Engine (openkl.reshape)
+    // High-Performance Data Reshaping & Pivoting Engine (openkl.reshape)
     m.def("melt", [](const Table& table, const std::vector<std::string>& id_vars,
                      const std::vector<std::string>& value_vars, const std::string& var_name,
                      const std::string& value_name) {
@@ -1701,7 +1774,7 @@ PYBIND11_MODULE(_openkl, m) {
         return reshape::explode(table, column_name, delimiter);
     }, py::arg("table"), py::arg("column_name"), py::arg("delimiter") = ",");
 
-    // Phase 47: Native Nested & Semi-Structured Columnar Engine (openkl.nested)
+    // Native Nested & Semi-Structured Columnar Engine (openkl.nested)
     py::class_<nested::ListColumn, std::shared_ptr<nested::ListColumn>>(m, "ListColumn")
         .def(py::init<const std::string&, std::vector<uint32_t>, std::shared_ptr<Column>>(),
              py::arg("name"), py::arg("offsets"), py::arg("values"))
@@ -1745,7 +1818,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("unnest_struct", &nested::NestedEngine::unnest_struct,
           py::arg("table"), py::arg("struct_col"), py::arg("prefix") = "");
 
-    // Phase 48: Polars-Parity Vectorized Expression Engine (openkl.expr)
+    // Polars-Parity Vectorized Expression Engine (openkl.expr)
     py::class_<expr::ExprNode, std::shared_ptr<expr::ExprNode>>(m, "ExprNode")
         .def_property_readonly("name", &expr::ExprNode::name)
         .def("alias", &expr::ExprNode::alias, py::arg("new_name"))
@@ -1809,7 +1882,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("table_group_by_agg", &expr::group_by_agg,
           py::arg("table"), py::arg("group_by_cols"), py::arg("agg_exprs"));
 
-    // Phase 49: Advanced Time-Series Resampling, Imputation & Trend Analytics (openkl.resample)
+    // Advanced Time-Series Resampling, Imputation & Trend Analytics (openkl.resample)
     m.def("resample_ffill", &resample::ffill, py::arg("col"), py::arg("limit") = -1);
     m.def("resample_bfill", &resample::bfill, py::arg("col"), py::arg("limit") = -1);
     m.def("resample_interpolate", &resample::interpolate, py::arg("col"), py::arg("method") = "linear");
@@ -1836,7 +1909,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("table"), py::arg("ts_col_name"), py::arg("rule_ns"), py::arg("aggs"),
           py::arg("closed") = "left", py::arg("label") = "left");
 
-    // Phase 50: Concurrent Multi-File Parquet Scanner & Hive Directory Pruning (openkl.scan)
+    // Concurrent Multi-File Parquet Scanner & Hive Directory Pruning (openkl.scan)
     py::class_<scan::HivePartition>(m, "HivePartition")
         .def_readonly("key", &scan::HivePartition::key)
         .def_readonly("value", &scan::HivePartition::value)
@@ -1886,7 +1959,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("prune_row_groups", &scan::prune_row_groups,
           py::arg("row_groups"), py::arg("col"), py::arg("op"), py::arg("val"));
 
-    // Categorical Engine (Phase 52)
+    // Categorical Engine
     m.def("make_categorical", &categorical::make_categorical,
           py::arg("strings"), py::arg("fixed_categories") = std::vector<std::string>{},
           py::arg("ordered") = false, py::arg("device") = DeviceType::CPU, py::arg("name") = "");
@@ -1904,7 +1977,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("cat_fast_groupby_count", &categorical::fast_categorical_groupby_count,
           py::arg("cat_col"));
 
-    // Advanced Join & As-Of Engine (Phase 53)
+    // Advanced Join & As-Of Engine
     m.def("join_asof", &join::join_asof,
           py::arg("left"), py::arg("right"), py::arg("on_col"),
           py::arg("by_cols") = std::vector<std::string>{},
@@ -1928,7 +2001,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("type") = JoinType::Inner,
           py::arg("suffix_left") = "_x", py::arg("suffix_right") = "_y");
 
-    // Multi-Format Serialization & Zero-Copy Interop Engine (Phase 55)
+    // Multi-Format Serialization & Zero-Copy Interop Engine
     m.def("serialize_table_ipc", [](const Table& table) {
         auto bytes = interop::serialize_table_ipc(table);
         return py::bytes(reinterpret_cast<const char*>(bytes.data()), bytes.size());
@@ -1961,7 +2034,7 @@ PYBIND11_MODULE(_openkl, m) {
         return result;
     }, py::arg("table"));
 
-    // Vectorized Missing Data Imputation, Null Propagation & Masking Engine (Phase 56)
+    // Vectorized Missing Data Imputation, Null Propagation & Masking Engine
     m.def("is_null", py::overload_cast<const Column&>(&nulls::is_null), py::arg("col"));
     m.def("is_null_at", py::overload_cast<const Column&, size_t>(&nulls::is_null), py::arg("col"), py::arg("index"));
     m.def("is_not_null", &nulls::is_not_null, py::arg("col"));
@@ -1974,7 +2047,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("tbl"), py::arg("subset") = std::vector<std::string>());
     m.def("set_null_mask", &nulls::set_null_mask, py::arg("col"), py::arg("mask"));
 
-    // Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator (Phase 57)
+    // Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator
     m.def("spillable_groupby_agg", [](const Table& table,
                                       const std::vector<std::string>& group_keys,
                                       const std::vector<std::tuple<std::string, std::string, std::string>>& aggs,
@@ -1999,7 +2072,7 @@ PYBIND11_MODULE(_openkl, m) {
        py::arg("spill_dir") = "",
        py::arg("cleanup_temp") = true);
 
-    // Hierarchical Indexing & Multi-Level Slicing Engine (Phase 58)
+    // Hierarchical Indexing & Multi-Level Slicing Engine
     py::class_<multiindex::MultiIndex, std::shared_ptr<multiindex::MultiIndex>>(m, "NativeMultiIndex")
         .def(py::init<>())
         .def("length", &multiindex::MultiIndex::length)
@@ -2029,7 +2102,7 @@ PYBIND11_MODULE(_openkl, m) {
         return py::make_tuple(res.table, res.index);
     }, py::arg("table"), py::arg("index"), py::arg("columns_to_stack"));
 
-    // Zero-Copy Arrow C Data Interface & PyCapsule Bridge (Phase 59)
+    // Zero-Copy Arrow C Data Interface & PyCapsule Bridge
     m.def("export_column_to_c_capsule", [](const Column& col) {
         auto* schema = new c_data::ArrowSchema();
         std::memset(schema, 0, sizeof(c_data::ArrowSchema));
@@ -2164,7 +2237,7 @@ PYBIND11_MODULE(_openkl, m) {
         return schema->format && std::strncmp(schema->format, "+s", 2) == 0;
     }, py::arg("schema_capsule"));
 
-    // Vectorized Fixed-Point Decimal & Currency Analytics Engine (Phase 60)
+    // Vectorized Fixed-Point Decimal & Currency Analytics Engine
     py::enum_<decimal::RoundingMode>(m, "RoundingMode")
         .value("HalfEven", decimal::RoundingMode::HalfEven)
         .value("HalfUp", decimal::RoundingMode::HalfUp)
@@ -2255,7 +2328,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("decimal_max", &decimal::max, py::arg("col"));
 
     // =========================================================================
-    // Module 1: Hardware-Accelerated NDArray (Phases 101–103)
+    // Module 1: Hardware-Accelerated NDArray
     // =========================================================================
     auto parse_ndarray_dtype = [](const std::string& str) -> DataType {
         if (str == "float64" || str == "f8" || str == "double") return DataType::Float64;
@@ -2284,15 +2357,10 @@ PYBIND11_MODULE(_openkl, m) {
         if (s == "cuda")  return DeviceType::CUDA;
         if (s == "hip" || s == "rocm") return DeviceType::HIP;
         if (s == "gpu") {
-#if defined(__APPLE__)
-            return DeviceType::Metal;
-#elif defined(OPENKL_ENABLE_CUDA)
-            return DeviceType::CUDA;
-#elif defined(OPENKL_ENABLE_HIP)
-            return DeviceType::HIP;
-#else
+            if (Engine::is_metal_available) return DeviceType::Metal;
+            if (Engine::is_cuda_available) return DeviceType::CUDA;
+            if (Engine::is_hip_available) return DeviceType::HIP;
             return DeviceType::CPU;
-#endif
         }
         if (s == "auto") return DeviceType::Auto;
         return DeviceType::CPU;
@@ -2491,7 +2559,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def("__rpow__", [](const NDArray& a, double s) { return a.rpower_scalar(s); })
         .def("__neg__", [](const NDArray& a) { return a.negative(); })
         .def("__abs__", [](const NDArray& a) { return a.abs(); })
-        // Phase 115: Transcendental Math
+        // Transcendental Math
         .def("sin", &NDArray::sin)
         .def("cos", &NDArray::cos)
         .def("tan", &NDArray::tan)
@@ -2506,7 +2574,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def("sinh", &NDArray::sinh)
         .def("cosh", &NDArray::cosh)
         .def("tanh", &NDArray::tanh)
-        // Phase 116: Comparisons & Bitwise
+        // Comparisons & Bitwise
         .def("equal", &NDArray::equal, py::arg("other"))
         .def("not_equal", &NDArray::not_equal, py::arg("other"))
         .def("less", &NDArray::less, py::arg("other"))
@@ -2537,14 +2605,14 @@ PYBIND11_MODULE(_openkl, m) {
         .def("__invert__", [](const NDArray& a) { return a.bitwise_not(); })
         .def("__lshift__", [](const NDArray& a, const NDArray& b) { return a.left_shift(b); })
         .def("__rshift__", [](const NDArray& a, const NDArray& b) { return a.right_shift(b); })
-        // Phase 118: Rounding & Clipping
+        // Rounding & Clipping
         .def("floor", &NDArray::floor)
         .def("ceil", &NDArray::ceil)
         .def("trunc", &NDArray::trunc)
         .def("round", &NDArray::round)
         .def("clip", &NDArray::clip, py::arg("a_min"), py::arg("a_max"))
         .def("copysign", &NDArray::copysign, py::arg("other"))
-        // Phase 119: In-Place Arithmetic
+        // In-Place Arithmetic
         .def("shares_memory_with", &NDArray::shares_memory_with, py::arg("other"))
         .def("add_inplace", &NDArray::add_inplace, py::arg("other"))
         .def("subtract_inplace", &NDArray::subtract_inplace, py::arg("other"))
@@ -2554,72 +2622,72 @@ PYBIND11_MODULE(_openkl, m) {
         .def("__isub__", [](NDArray& a, const NDArray& b) -> NDArray& { a.subtract_inplace(b); return a; })
         .def("__imul__", [](NDArray& a, const NDArray& b) -> NDArray& { a.multiply_inplace(b); return a; })
         .def("__itruediv__", [](NDArray& a, const NDArray& b) -> NDArray& { a.divide_inplace(b); return a; })
-        // Phase 120: Generalized Reductions
+        // Generalized Reductions
         .def("sum", &NDArray::sum, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
         .def("prod", &NDArray::prod, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
         .def("min", &NDArray::min, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
         .def("max", &NDArray::max, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
         .def("mean", &NDArray::mean, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
         .def("cumsum", &NDArray::cumsum, py::arg("axis") = -1)
-        // Phase 121–122: Matrix Multiplication & Contractions
+        // Matrix Multiplication & Contractions
         .def("matmul", &NDArray::matmul, py::arg("other"))
         .def("dot", &NDArray::dot, py::arg("other"))
         .def("trace", &NDArray::trace, py::arg("offset") = 0, py::arg("axis1") = 0, py::arg("axis2") = 1)
         .def("__matmul__", [](const NDArray& a, const NDArray& b) { return a.matmul(b); })
-        // Track B: Hardware Tensor Cores & Co-Processing (Phases 171–180)
+        // Hardware Tensor Cores & Co-Processing
         .def("fma_gemm", &NDArray::fma_gemm, py::arg("other"))
         .def("morton_gemm", &NDArray::morton_gemm, py::arg("other"), py::arg("leaf_threshold") = 64)
         .def("tensordot", py::overload_cast<const NDArray&, int64_t>(&NDArray::tensordot, py::const_), py::arg("other"), py::arg("axes") = 2)
         .def("tensordot", py::overload_cast<const NDArray&, const std::vector<int64_t>&, const std::vector<int64_t>&>(&NDArray::tensordot, py::const_), py::arg("other"), py::arg("axes_a"), py::arg("axes_b"))
         .def("matmul_act", &NDArray::matmul_act, py::arg("other"), py::arg("bias") = nullptr, py::arg("activation") = "identity", py::arg("alpha") = 0.01f)
-        // Phase 131: Fancy Indexing & Take / Put
+        // Fancy Indexing & Take / Put
         .def("take", &NDArray::take, py::arg("indices"), py::arg("axis") = -1)
         .def("put", &NDArray::put, py::arg("indices"), py::arg("values"), py::arg("axis") = -1)
         .def("fancy_index", &NDArray::fancy_index, py::arg("index_arrays"))
         .def("fancy_assign", &NDArray::fancy_assign, py::arg("index_arrays"), py::arg("values"))
-        // Phase 132: Boolean Masking
+        // Boolean Masking
         .def("boolean_mask", &NDArray::boolean_mask, py::arg("mask"))
         .def("boolean_assign", &NDArray::boolean_assign, py::arg("mask"), py::arg("values"))
         .def("boolean_assign_scalar", &NDArray::boolean_assign_scalar, py::arg("mask"), py::arg("value"))
-        // Phase 133: Multi-Axis Reductions
+        // Multi-Axis Reductions
         .def("var", &NDArray::var, py::arg("axes") = std::vector<int64_t>{}, py::arg("ddof") = 0, py::arg("keepdims") = false)
         .def("std", &NDArray::std_dev, py::arg("axes") = std::vector<int64_t>{}, py::arg("ddof") = 0, py::arg("keepdims") = false)
-        // Phase 134: Extremum & Search Kernels
+        // Extremum & Search Kernels
         .def("argmin", &NDArray::argmin, py::arg("axis") = -1, py::arg("keepdims") = false)
         .def("argmax", &NDArray::argmax, py::arg("axis") = -1, py::arg("keepdims") = false)
         .def("nanmin", &NDArray::nanmin, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
         .def("nanmax", &NDArray::nanmax, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
         .def("nanargmin", &NDArray::nanargmin, py::arg("axis") = -1, py::arg("keepdims") = false)
         .def("nanargmax", &NDArray::nanargmax, py::arg("axis") = -1, py::arg("keepdims") = false)
-        // Phase 135: Sorting
+        // Sorting
         .def("sort", &NDArray::sort, py::arg("axis") = -1, py::arg("kind") = "quicksort")
         .def("argsort", &NDArray::argsort, py::arg("axis") = -1, py::arg("kind") = "quicksort")
-        // Phase 136: Quantiles
+        // Quantiles
         .def("quantile", &NDArray::quantile, py::arg("q"), py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
         .def("percentile", &NDArray::percentile, py::arg("q"), py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
         .def("median", &NDArray::median, py::arg("axes") = std::vector<int64_t>{}, py::arg("keepdims") = false)
-        // Phase 137: Cumulative
+        // Cumulative
         .def("cumprod", &NDArray::cumprod, py::arg("axis") = -1)
         .def("cummin", &NDArray::cummin, py::arg("axis") = -1)
         .def("cummax", &NDArray::cummax, py::arg("axis") = -1)
-        // Phase 138: Reshaping & Squeezing
+        // Reshaping & Squeezing
         .def("ravel", &NDArray::ravel)
         .def("flatten", &NDArray::flatten)
         .def("squeeze", &NDArray::squeeze, py::arg("axes") = std::vector<int64_t>{})
         .def("expand_dims", &NDArray::expand_dims, py::arg("axes"))
-        // Phase 139: Splitting
+        // Splitting
         .def("split_sections", py::overload_cast<int64_t, int64_t>(&NDArray::split, py::const_), py::arg("sections"), py::arg("axis") = 0)
         .def("split_indices", py::overload_cast<const std::vector<int64_t>&, int64_t>(&NDArray::split, py::const_), py::arg("indices"), py::arg("axis") = 0)
-        // Phase 140: Unique
+        // Unique
         .def("unique", [](const NDArray& self, bool return_index, bool return_inverse, bool return_counts) {
             auto [u, idx, inv, cnt] = self.unique(return_index, return_inverse, return_counts);
             return py::make_tuple(u, idx, inv, cnt);
         }, py::arg("return_index") = false, py::arg("return_inverse") = false, py::arg("return_counts") = false)
-        // Phase 301: Tabular-Tensor Bridge
+        // Tabular-Tensor Bridge
         .def("to_table_view", [](std::shared_ptr<NDArray> self, const std::vector<std::string>& col_names, bool copy) {
             return bridge::tensor_to_table_view(self, col_names, copy);
         }, py::arg("column_names") = std::vector<std::string>{}, py::arg("copy") = false)
-        // Phase 302: Embedded Tensor SQL Virtual Table
+        // Embedded Tensor SQL Virtual Table
         .def("to_virtual_table", [](std::shared_ptr<NDArray> self, const std::string& name, sql::TensorTableLayout layout) {
             return std::make_shared<sql::TensorVirtualTable>(self, name, layout);
         }, py::arg("name") = "tensor", py::arg("layout") = sql::TensorTableLayout::Auto)
@@ -2753,7 +2821,7 @@ PYBIND11_MODULE(_openkl, m) {
         return device_type_name(DeviceCoExecutionManager::promote_device(d1, d2));
     }, py::arg("device1"), py::arg("device2"));
 
-    // Phase 293: Thread-Isolated Device Context Manager
+    // Thread-Isolated Device Context Manager
     m.def("set_thread_device", [](const std::string& d) {
         DeviceContextManager::set_thread_device(DeviceContextManager::parse_device(d));
     }, py::arg("device"));
@@ -2885,7 +2953,7 @@ PYBIND11_MODULE(_openkl, m) {
         throw std::invalid_argument("Requested GPU backend was not compiled");
     });
 
-    // Phase 294: Hardware Telemetry & Micro-Profiler
+    // Hardware Telemetry & Micro-Profiler
     m.def("profiler_start", []() {
         DeviceProfiler::instance().start();
     });
@@ -2963,7 +3031,7 @@ PYBIND11_MODULE(_openkl, m) {
         return list;
     });
 
-    // Phase 295: Non-Blocking Asynchronous Command Queues & Stream Pipelining
+    // Non-Blocking Asynchronous Command Queues & Stream Pipelining
     py::class_<Stream, std::shared_ptr<Stream>>(m, "Stream")
         .def(py::init([parse_ndarray_device](const std::string& dev_str) {
             return std::shared_ptr<Stream>(new Stream(parse_ndarray_device(dev_str)), [](Stream* stream) {
@@ -3082,7 +3150,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("ndarray_where", &NDArray::where, py::arg("condition"), py::arg("x"), py::arg("y"));
     m.def("ndarray_outer", &NDArray::outer, py::arg("a"), py::arg("b"));
 
-    // Module 3: Linear Algebra & Matrix Acceleration (Phases 121–130)
+    // Module 3: Linear Algebra & Matrix Acceleration
     m.def("linalg_matmul", &linalg::matmul, py::arg("a"), py::arg("b"));
     m.def("linalg_dot", &linalg::dot, py::arg("a"), py::arg("b"));
     m.def("linalg_bmm", &linalg::bmm, py::arg("a"), py::arg("b"));
@@ -3109,7 +3177,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("linalg_norm", &linalg::norm, py::arg("a"), py::arg("ord") = "fro", py::arg("axis") = std::vector<int64_t>{}, py::arg("keepdims") = false);
     m.def("linalg_einsum", &linalg::einsum, py::arg("subscripts"), py::arg("operands"));
 
-    // Module 8: Hardware Tensor Core & Matrix Co-Processing (Phases 171–180)
+    // Module 8: Hardware Tensor Core & Matrix Co-Processing
     m.def("linalg_amx_is_available", &linalg::amx_is_available);
     m.def("linalg_amx_matmul", &linalg::amx_matmul, py::arg("a"), py::arg("b"));
     m.def("linalg_wmma_is_available", &linalg::wmma_is_available);
@@ -3127,7 +3195,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("linalg_matmul_act", &linalg::matmul_act, py::arg("a"), py::arg("b"), py::arg("bias") = nullptr, py::arg("activation") = "identity", py::arg("alpha") = 0.01f);
 
 
-    // Module 4: Structural Array Functions (Phases 131–140)
+    // Module 4: Structural Array Functions
     m.def("ndarray_concatenate", &NDArray::concatenate, py::arg("arrays"), py::arg("axis") = 0);
     m.def("ndarray_stack", &NDArray::stack, py::arg("arrays"), py::arg("axis") = 0);
     m.def("ndarray_vstack", &NDArray::vstack, py::arg("arrays"));
@@ -3138,7 +3206,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("ndarray_setdiff1d", &NDArray::setdiff1d, py::arg("ar1"), py::arg("ar2"), py::arg("assume_unique") = false);
     m.def("ndarray_union1d", &NDArray::union1d, py::arg("ar1"), py::arg("ar2"));
 
-    // Module 5: Random, FFT & Signal Processing (Phases 141–150)
+    // Module 5: Random, FFT & Signal Processing
     m.def("random_seed", &random::seed, py::arg("seed"));
     m.def("random_uniform", [parse_ndarray_dtype](double low, double high, const std::vector<int64_t>& size, const std::string& dtype_str) {
         return random::uniform(low, high, size, parse_ndarray_dtype(dtype_str));
@@ -3253,7 +3321,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def("save_eps", &plot::Figure::save_eps, py::arg("filepath"))
         .def("save_html", &plot::Figure::save_html, py::arg("filepath"));
 
-    // Track D: Distributed Multi-Node SPMD & Mesh Device Topologies (Phases 211–215)
+    // Distributed Multi-Node SPMD & Mesh Device Topologies
     py::enum_<PlacementType>(m, "PlacementType")
         .value("Replicate", PlacementType::Replicate)
         .value("Shard", PlacementType::Shard)
@@ -3297,8 +3365,8 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("mesh_reduce_scatter", &reduce_scatter, py::arg("tensors"), py::arg("op") = "sum", py::arg("axis") = 0);
     m.def("mesh_broadcast", &broadcast, py::arg("tensor"), py::arg("root_idx"), py::arg("world_size"));
 
-    // Track E: WebAssembly (Wasm 2.0) SIMD128 & In-Browser WebGPU (WGSL) Shaders (Phases 226–230)
-    // SIMD128 Kernels (Phase 226)
+    // WebAssembly (Wasm 2.0) SIMD128 & In-Browser WebGPU (WGSL) Shaders
+    // SIMD128 Kernels
     m.def("simd128_vector_add", [](const NDArray& a, const NDArray& b) {
         if (a.size() != b.size() || a.dtype() != DataType::Float32 || b.dtype() != DataType::Float32) {
             throw std::runtime_error("SIMD128 vector add requires Float32 arrays of identical size");
@@ -3382,7 +3450,7 @@ PYBIND11_MODULE(_openkl, m) {
         return C;
     }, py::arg("A"), py::arg("B"), py::arg("alpha") = 1.0f, py::arg("beta") = 0.0f);
 
-    // In-Browser WebGPU WGSL Compute Shaders (Phase 227)
+    // In-Browser WebGPU WGSL Compute Shaders
     py::class_<wasm::WGSLBindEntry>(m, "WGSLBindEntry")
         .def_readwrite("binding", &wasm::WGSLBindEntry::binding)
         .def_readwrite("name", &wasm::WGSLBindEntry::name)
@@ -3434,7 +3502,7 @@ PYBIND11_MODULE(_openkl, m) {
         return wasm::WGSLShaderGenerator::simulate_reduction(input.data<float>(), input.size(), op);
     }, py::arg("input"), py::arg("op") = "sum");
 
-    // Zero-Copy JavaScript TypedArray Bridge (Phase 228)
+    // Zero-Copy JavaScript TypedArray Bridge
     py::class_<wasm::JSTypedArrayDescriptor>(m, "JSTypedArrayDescriptor")
         .def_readwrite("type_name", &wasm::JSTypedArrayDescriptor::type_name)
         .def_readwrite("byte_offset", &wasm::JSTypedArrayDescriptor::byte_offset)
@@ -3448,10 +3516,10 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("desc"), py::arg("buffer_name") = "wasmMemory.buffer");
 
     // ==============================================================================
-    // Track F: Scientific Storage & Enterprise I/O Acceleration
+    // Scientific Storage & Enterprise I/O Acceleration
     // ==============================================================================
 
-    // Phase 186: Zero-Copy Scientific HDF5 Connector
+    // Zero-Copy Scientific HDF5 Connector
     py::class_<storage::HDF5DatasetInfo>(m, "HDF5DatasetInfo")
         .def_readwrite("path", &storage::HDF5DatasetInfo::path)
         .def_readwrite("shape", &storage::HDF5DatasetInfo::shape)
@@ -3465,7 +3533,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("hdf5_read_slice", &storage::HDF5Connector::read_hdf5_slice,
           py::arg("filepath"), py::arg("dataset_name"), py::arg("row_start"), py::arg("row_end"));
 
-    // Phase 188: SIMD Zstandard-Compressed Tensor Archives
+    // SIMD Zstandard-Compressed Tensor Archives
     py::class_<storage::ZstdHeaderInfo>(m, "ZstdHeaderInfo")
         .def_readwrite("shape", &storage::ZstdHeaderInfo::shape)
         .def_readwrite("dtype", &storage::ZstdHeaderInfo::dtype)
@@ -3487,7 +3555,7 @@ PYBIND11_MODULE(_openkl, m) {
         return storage::ZstdArrayConnector::decompress_from_buffer(reinterpret_cast<const uint8_t*>(s.data()), s.size());
     }, py::arg("bytes"));
 
-    // Phase 231: Cloud Storage Direct Streaming Tensor I/O
+    // Cloud Storage Direct Streaming Tensor I/O
     py::class_<storage::CloudTensorMetadata>(m, "CloudTensorMetadata")
         .def_readwrite("shape", &storage::CloudTensorMetadata::shape)
         .def_readwrite("dtype", &storage::CloudTensorMetadata::dtype)
@@ -3512,7 +3580,7 @@ PYBIND11_MODULE(_openkl, m) {
     });
     m.def("cloud_tensor_reset_stats", &storage::CloudTensorIO::reset_stats);
 
-    // Phase 232: High-Performance Memory-Mapped Disk Array
+    // High-Performance Memory-Mapped Disk Array
     py::class_<storage::MMapArray, std::shared_ptr<storage::MMapArray>>(m, "MMapArray")
         .def_static("create", &storage::MMapArray::create,
                     py::arg("filepath"), py::arg("shape"), py::arg("dtype"), py::arg("mode") = "w+")
@@ -3529,7 +3597,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("size_bytes", &storage::MMapArray::size_bytes)
         .def_property_readonly("is_open", &storage::MMapArray::is_open);
 
-    // Phase 233: Apache Arrow Tensor IPC Stream Bridge
+    // Apache Arrow Tensor IPC Stream Bridge
     py::class_<storage::ArrowTensorMetadata>(m, "ArrowTensorMetadata")
         .def_readwrite("shape", &storage::ArrowTensorMetadata::shape)
         .def_readwrite("strides", &storage::ArrowTensorMetadata::strides)
@@ -3556,7 +3624,7 @@ PYBIND11_MODULE(_openkl, m) {
         return storage::ArrowTensorBridge::inspect_arrow_ipc(s.data(), s.size());
     }, py::arg("bytes"));
 
-    // Phase 234: Parquet Multi-Dimensional Tensor Column I/O
+    // Parquet Multi-Dimensional Tensor Column I/O
     py::class_<storage::ParquetTensorInfo>(m, "ParquetTensorInfo")
         .def_readwrite("name", &storage::ParquetTensorInfo::name)
         .def_readwrite("shape", &storage::ParquetTensorInfo::shape)
@@ -3571,7 +3639,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("parquet_inspect_tensors", &storage::ParquetTensorConnector::inspect_parquet_tensors,
           py::arg("filepath"));
 
-    // Phase 235: Shared-Memory Tensor Ring-Buffer for IPC
+    // Shared-Memory Tensor Ring-Buffer for IPC
     py::class_<storage::SharedTensorRingBuffer, std::shared_ptr<storage::SharedTensorRingBuffer>>(m, "SharedTensorRingBuffer")
         .def_static("create", &storage::SharedTensorRingBuffer::create,
                     py::arg("name"), py::arg("shape"), py::arg("dtype"), py::arg("capacity") = 4)
@@ -3591,10 +3659,10 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("read_count", &storage::SharedTensorRingBuffer::read_count);
 
     // ========================================================================
-    // Track G: Sparse Tensors, Compressed Formats & Graph Neural Algebra (Phases 236–240)
+    // Sparse Tensors, Compressed Formats & Graph Neural Algebra
     // ========================================================================
 
-    // Phase 236: Sparse Compressed Formats
+    // Sparse Compressed Formats
     py::class_<sparse::CSRMatrix, std::shared_ptr<sparse::CSRMatrix>>(m, "CSRMatrix")
         .def(py::init(&sparse::CSRMatrix::create),
              py::arg("rows"), py::arg("cols"), py::arg("values"), py::arg("indices"), py::arg("indptr"))
@@ -3702,17 +3770,17 @@ PYBIND11_MODULE(_openkl, m) {
             return ss.str();
         });
 
-    // Phase 237: SpMM and SpMV
+    // SpMM and SpMV
     m.def("sparse_spmv", &sparse::spmv, py::arg("A"), py::arg("x"));
     m.def("sparse_spmm", &sparse::spmm, py::arg("A"), py::arg("B"));
     m.def("sparse_spmm_dense_sparse", &sparse::spmm_dense_sparse, py::arg("B"), py::arg("A"));
     m.def("sparse_bsr_spmm", &sparse::bsr_spmm, py::arg("A"), py::arg("B"));
 
-    // Phase 238: SpGEMM and Sparse Add
+    // SpGEMM and Sparse Add
     m.def("sparse_spgemm", &sparse::spgemm, py::arg("A"), py::arg("B"));
     m.def("sparse_add", &sparse::sparse_add, py::arg("A"), py::arg("B"), py::arg("alpha") = 1.0, py::arg("beta") = 1.0);
 
-    // Phase 239: Krylov Solvers
+    // Krylov Solvers
     m.def("sparse_solve_cg", [](const sparse::CSRMatrix& A, const NDArray& b,
                                  const NDArray* x0, double tol, int64_t maxiter, const std::string& precond) {
         auto res = sparse::conjugate_gradient(A, b, x0, tol, maxiter, precond);
@@ -3737,7 +3805,7 @@ PYBIND11_MODULE(_openkl, m) {
     }, py::arg("A"), py::arg("b"), py::arg("x0") = nullptr, py::arg("tol") = 1e-6,
        py::arg("maxiter") = 1000, py::arg("precond") = "none");
 
-    // Phase 240: Graph Neural Algebra
+    // Graph Neural Algebra
     m.def("sparse_graph_laplacian", &sparse::graph_laplacian, py::arg("adj"), py::arg("normalized") = true);
     m.def("sparse_gcn_norm", &sparse::gcn_norm, py::arg("adj"), py::arg("add_self_loops") = true);
     m.def("sparse_adjacency_from_edges", &sparse::adjacency_from_edges,
@@ -3745,10 +3813,10 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("num_nodes") = -1, py::arg("symmetric") = false);
 
     // ==============================================================================
-    // Track H: Transformer Acceleration & LLM Serving (Phases 241–245)
+    // Transformer Acceleration & LLM Serving
     // ==============================================================================
 
-    // Phase 241: FlashAttention-2/3
+    // FlashAttention-2/3
     py::class_<transformer::FlashAttentionConfig>(m, "FlashAttentionConfig")
         .def(py::init<>())
         .def_readwrite("scale", &transformer::FlashAttentionConfig::scale)
@@ -3776,7 +3844,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("out"), py::arg("logsumexp"),
           py::arg("config") = transformer::FlashAttentionConfig{});
 
-    // Phase 242: Rotary Position Embeddings (RoPE) & ALiBi
+    // Rotary Position Embeddings (RoPE) & ALiBi
     py::class_<transformer::RoPEFreqs>(m, "RoPEFreqs")
         .def_readonly("cos", &transformer::RoPEFreqs::cos)
         .def_readonly("sin", &transformer::RoPEFreqs::sin);
@@ -3793,7 +3861,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("compute_alibi_bias", &transformer::compute_alibi_bias,
           py::arg("num_heads"), py::arg("seq_len_q"), py::arg("seq_len_k"), py::arg("causal") = true);
 
-    // Phase 243: PagedAttention & Continuous Virtual Memory KV-Cache
+    // PagedAttention & Continuous Virtual Memory KV-Cache
     py::class_<transformer::PagedCacheConfig>(m, "PagedCacheConfig")
         .def(py::init<>())
         .def_readwrite("num_blocks", &transformer::PagedCacheConfig::num_blocks)
@@ -3821,7 +3889,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def("paged_attention_decode", &transformer::PagedKVCache::paged_attention_decode,
              py::arg("query"), py::arg("seq_ids"), py::arg("scale") = 0.0f);
 
-    // Phase 244: Quantized KV Cache
+    // Quantized KV Cache
     py::enum_<transformer::CacheQuantMode>(m, "CacheQuantMode")
         .value("None", transformer::CacheQuantMode::None)
         .value("INT8", transformer::CacheQuantMode::INT8)
@@ -3841,7 +3909,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def("key_scales", &transformer::QuantizedPagedKVCache::key_scales)
         .def("val_scales", &transformer::QuantizedPagedKVCache::val_scales);
 
-    // Phase 245: Fused SwiGLU / GeGLU & Speculative Decoding
+    // Fused SwiGLU / GeGLU & Speculative Decoding
     m.def("fused_swiglu", &transformer::fused_swiglu,
           py::arg("x"), py::arg("w_gate"), py::arg("w_up"), py::arg("w_down"),
           py::arg("b_down") = nullptr);
@@ -3861,10 +3929,10 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("temperature") = 1.0, py::arg("random_seed") = 0);
 
     // ==============================================================================
-    // Track I: Vector Search, Quantized Embeddings & Hybrid RAG (Phases 246–250)
+    // Vector Search, Quantized Embeddings & Hybrid RAG
     // ==============================================================================
 
-    // Phase 246: Distance Kernels & Metric Engine
+    // Distance Kernels & Metric Engine
     py::enum_<vector::DistanceMetric>(m, "DistanceMetric")
         .value("Cosine", vector::DistanceMetric::Cosine)
         .value("DotProduct", vector::DistanceMetric::DotProduct)
@@ -3891,7 +3959,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("metric") = vector::DistanceMetric::Cosine,
           py::arg("filter_mask") = nullptr);
 
-    // Phase 247: Product Quantization (PQ) & IVF-PQ
+    // Product Quantization (PQ) & IVF-PQ
     py::class_<vector::ProductQuantizer, std::shared_ptr<vector::ProductQuantizer>>(m, "ProductQuantizer")
         .def(py::init<int64_t, int64_t, int64_t>(),
              py::arg("dim"), py::arg("num_subvectors"), py::arg("num_centroids") = 256)
@@ -3922,7 +3990,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("num_subvectors", &vector::IVFPQIndex::num_subvectors)
         .def_property_readonly("metric", &vector::IVFPQIndex::metric);
 
-    // Phase 248: HNSW Index
+    // HNSW Index
     py::class_<vector::HNSWConfig>(m, "HNSWConfig")
         .def(py::init<>())
         .def_readwrite("M", &vector::HNSWConfig::M)
@@ -3946,7 +4014,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("entry_point", &vector::HNSWIndex::entry_point)
         .def_property_readonly("metric", &vector::HNSWIndex::metric);
 
-    // Phase 249: Hybrid Dense-Sparse RAG Index
+    // Hybrid Dense-Sparse RAG Index
     py::enum_<vector::VectorFusionMode>(m, "VectorFusionMode")
         .value("RRF", vector::VectorFusionMode::RRF)
         .value("LinearCombination", vector::VectorFusionMode::LinearCombination)
@@ -3998,7 +4066,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("size", &vector::HybridRAGIndex::size)
         .def_property_readonly("dim", &vector::HybridRAGIndex::dim);
 
-    // Phase 250: Unified Vector Search Engine
+    // Unified Vector Search Engine
     py::enum_<vector::IndexAlgorithm>(m, "IndexAlgorithm")
         .value("Flat", vector::IndexAlgorithm::Flat)
         .value("IVFFlat", vector::IndexAlgorithm::IVFFlat)
@@ -4032,7 +4100,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("metric", &vector::UnifiedVectorIndex::metric);
 
     // =========================================================================
-    // Track J (Phases 251–255): JIT Compilation, Kernel Fusion & Computational Graph Engine
+    //JIT Compilation, Kernel Fusion & Computational Graph Engine
     // =========================================================================
     py::enum_<jit::JITOpCode>(m, "JITOpCode")
         .value("Input", jit::JITOpCode::Input)
@@ -4144,7 +4212,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_static("emit_metal_msl", &jit::JITCompiler::emit_metal_msl, py::arg("graph"));
 
     // =========================================================================
-    // Track K (Phases 256–260): Multi-Modal Vision & Audio Tensor Pipeline
+    //Multi-Modal Vision & Audio Tensor Pipeline
     // =========================================================================
     py::enum_<multimodal::WindowType>(m, "WindowType")
         .value("Hann", multimodal::WindowType::Hann)
@@ -4180,7 +4248,7 @@ PYBIND11_MODULE(_openkl, m) {
         .value("YCbCr", multimodal::ColorSpace::YCbCr)
         .export_values();
 
-    // Phase 256: Audio Windowing, STFT & ISTFT
+    // Audio Windowing, STFT & ISTFT
     m.def("hann_window", &multimodal::hann_window, py::arg("window_length"), py::arg("periodic") = true);
     m.def("hamming_window", &multimodal::hamming_window, py::arg("window_length"), py::arg("periodic") = true);
     m.def("blackman_window", &multimodal::blackman_window, py::arg("window_length"), py::arg("periodic") = true);
@@ -4202,7 +4270,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("magnitude_spectrogram", &multimodal::magnitude_spectrogram, py::arg("stft_tensor"));
     m.def("power_spectrogram", &multimodal::power_spectrogram, py::arg("stft_tensor"));
 
-    // Phase 257: Mel Filterbanks & MFCC
+    // Mel Filterbanks & MFCC
     m.def("mel_filterbank", &multimodal::mel_filterbank,
           py::arg("n_mels"), py::arg("n_fft"), py::arg("sample_rate") = 16000.0,
           py::arg("f_min") = 0.0, py::arg("f_max") = -1.0, py::arg("norm") = true);
@@ -4217,7 +4285,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("compute_deltas", &multimodal::compute_deltas,
           py::arg("features"), py::arg("order") = 1, py::arg("width") = 5);
 
-    // Phase 258: Spatial Transformations & Grid Sampling
+    // Spatial Transformations & Grid Sampling
     m.def("affine_grid", &multimodal::affine_grid,
           py::arg("theta"), py::arg("size"), py::arg("align_corners") = false);
 
@@ -4243,7 +4311,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("input"), py::arg("sx"), py::arg("sy"),
           py::arg("mode") = multimodal::InterpolationMode::Bilinear);
 
-    // Phase 259: Color Space Conversions & Augmentations
+    // Color Space Conversions & Augmentations
     m.def("convert_color", &multimodal::convert_color,
           py::arg("input"), py::arg("src"), py::arg("dst"));
     m.def("rgb_to_grayscale", &multimodal::rgb_to_grayscale, py::arg("input"));
@@ -4263,7 +4331,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("input"), py::arg("top"), py::arg("left"),
           py::arg("height"), py::arg("width"));
 
-    // Phase 260: Multi-Modal Dataset & DataLoader
+    // Multi-Modal Dataset & DataLoader
     py::class_<multimodal::MultiModalSample>(m, "MultiModalSample")
         .def(py::init<>())
         .def_readwrite("tensors", &multimodal::MultiModalSample::tensors)
@@ -4297,7 +4365,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("num_batches", &multimodal::DataLoader::num_batches);
 
     // =========================================================================
-    // Track L (Phases 261–265): State-Space Models (SSM/Mamba) & Sequence Algebra
+    //State-Space Models (SSM/Mamba) & Sequence Algebra
     // =========================================================================
     py::enum_<mamba::ScanOp>(m, "ScanOp")
         .value("Sum", mamba::ScanOp::Sum)
@@ -4385,7 +4453,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("token_state"), py::arg("block_state"), py::arg("config"), py::arg("weights"));
 
     // =========================================================================
-    // Track M (Phases 266–270): Diffusion Models, Flow Matching & Generative Tensor Operations
+    //Diffusion Models, Flow Matching & Generative Tensor Operations
     // =========================================================================
     py::enum_<diffusion::ODESolverMethod>(m, "ODESolverMethod")
         .value("Euler", diffusion::ODESolverMethod::Euler)
@@ -4401,7 +4469,7 @@ PYBIND11_MODULE(_openkl, m) {
         .value("ScaledLinear", diffusion::ScheduleType::ScaledLinear)
         .export_values();
 
-    // Phase 266: Continuous Flow Matching ODE Solvers & OT Interpolants
+    // Continuous Flow Matching ODE Solvers & OT Interpolants
     m.def("ot_interpolate", &diffusion::ot_interpolate,
           py::arg("x0"), py::arg("x1"), py::arg("t"));
     m.def("ot_interpolate_batched", &diffusion::ot_interpolate_batched,
@@ -4422,7 +4490,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("t_start") = 0.0f, py::arg("t_end") = 1.0f,
           py::arg("callback") = nullptr);
 
-    // Phase 267: Discrete Noise Schedules & SDE Diffusion Integrators
+    // Discrete Noise Schedules & SDE Diffusion Integrators
     py::class_<diffusion::DiffusionSchedule>(m, "DiffusionSchedule")
         .def(py::init<>())
         .def_readwrite("num_timesteps", &diffusion::DiffusionSchedule::num_timesteps)
@@ -4459,7 +4527,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("apply_cfg", &diffusion::apply_cfg,
           py::arg("eps_uncond"), py::arg("eps_cond"), py::arg("guidance_scale"));
 
-    // Phase 268: Spatial Cross-Attention & adaLN-Zero Modulation
+    // Spatial Cross-Attention & adaLN-Zero Modulation
     m.def("adaln_modulate", &diffusion::adaln_modulate,
           py::arg("x"), py::arg("gamma"), py::arg("beta"), py::arg("eps") = 1e-5f);
     m.def("adaln_scale_shift", &diffusion::adaln_scale_shift,
@@ -4473,7 +4541,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("x"), py::arg("num_heads"),
           py::arg("scale") = -1.0f, py::arg("mask") = nullptr);
 
-    // Phase 269: Tensor Patchification & De-Patchification
+    // Tensor Patchification & De-Patchification
     m.def("patchify_2d", &diffusion::patchify_2d,
           py::arg("input"), py::arg("patch_h"), py::arg("patch_w"), py::arg("channels_first") = true);
     m.def("unpatchify_2d", &diffusion::unpatchify_2d,
@@ -4489,7 +4557,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("patch_h") = 2, py::arg("patch_w") = 2,
           py::arg("pos_embed") = nullptr, py::arg("channels_first") = true);
 
-    // Phase 270: High-Level DiffusionPipeline & Samplers
+    // High-Level DiffusionPipeline & Samplers
     py::class_<diffusion::DiffusionPipelineConfig>(m, "DiffusionPipelineConfig")
         .def(py::init<>())
         .def_readwrite("height", &diffusion::DiffusionPipelineConfig::height)
@@ -4524,7 +4592,7 @@ PYBIND11_MODULE(_openkl, m) {
              py::arg("uncond") = nullptr, py::arg("callback") = nullptr);
 
     // =========================================================================
-    // Track N (Phases 271–275): Advanced Low-Bit Quantization & Weight-Only Kernels
+    //Advanced Low-Bit Quantization & Weight-Only Kernels
     // =========================================================================
     py::enum_<quant::QuantMethod>(m, "QuantMethod")
         .value("AWQ", quant::QuantMethod::AWQ)
@@ -4581,7 +4649,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def("layer_names", &quant::QuantizedModelArchive::layer_names)
         .def("num_layers", &quant::QuantizedModelArchive::num_layers);
 
-    // Phase 271: AWQ
+    // AWQ
     m.def("awq_profile_activations", &quant::awq_profile_activations,
           py::arg("X"), py::arg("top_k_ratio") = 0.01f);
     m.def("awq_compute_scale_factors", &quant::awq_compute_scale_factors,
@@ -4591,7 +4659,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("awq_quantize_layer", &quant::awq_quantize_layer,
           py::arg("W"), py::arg("X_calib"), py::arg("bits") = 4, py::arg("group_size") = 128, py::arg("alpha") = 0.5f);
 
-    // Phase 272: GPTQ
+    // GPTQ
     m.def("gptq_compute_hessian", &quant::gptq_compute_hessian,
           py::arg("X"));
     m.def("gptq_invert_hessian", &quant::gptq_invert_hessian,
@@ -4601,7 +4669,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("gptq_quantize_layer", &quant::gptq_quantize_layer,
           py::arg("W"), py::arg("X_calib"), py::arg("bits") = 4, py::arg("group_size") = 128, py::arg("damping") = 0.01f);
 
-    // Phase 273: SmoothQuant
+    // SmoothQuant
     m.def("smoothquant_compute_scales", &quant::smoothquant_compute_scales,
           py::arg("act_max"), py::arg("weight_max"), py::arg("alpha") = 0.5f);
     m.def("smoothquant_transform", &quant::smoothquant_transform,
@@ -4613,7 +4681,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("w8a8_gemm", &quant::w8a8_gemm,
           py::arg("X_int8"), py::arg("W_int8"), py::arg("x_scale"), py::arg("w_scales"), py::arg("bias") = nullptr);
 
-    // Phase 274: GEMV Micro-Kernels & Packing
+    // GEMV Micro-Kernels & Packing
     m.def("pack_int4", &quant::pack_int4, py::arg("int_tensor"));
     m.def("unpack_int4", &quant::unpack_int4, py::arg("packed_tensor"), py::arg("original_k"));
     m.def("pack_int2", &quant::pack_int2, py::arg("int_tensor"));
@@ -4634,15 +4702,15 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("x"), py::arg("packed_w"), py::arg("scales"), py::arg("zeros") = nullptr,
           py::arg("bits") = 4, py::arg("group_size") = 128, py::arg("bias") = nullptr);
 
-    // Phase 275: Serving & Loader
+    // Serving & Loader
     m.def("quantized_linear_forward", &quant::quantized_linear_forward,
           py::arg("x"), py::arg("weights"));
 
     // =========================================================================
-    // Track O: RLHF, DPO & Model Alignment (Phases 276–280)
+    // RLHF, DPO & Model Alignment
     // =========================================================================
 
-    // Phase 276: Sequence Log-Likelihood
+    // Sequence Log-Likelihood
     py::class_<rlhf::SequenceLogProbResult>(m, "SequenceLogProbResult")
         .def(py::init<>())
         .def_readwrite("token_log_probs", &rlhf::SequenceLogProbResult::token_log_probs)
@@ -4657,7 +4725,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("compute_token_entropy", &rlhf::compute_token_entropy,
           py::arg("logits"));
 
-    // Phase 277: DPO
+    // DPO
     py::enum_<rlhf::DPOLossType>(m, "DPOLossType")
         .value("Sigmoid", rlhf::DPOLossType::Sigmoid)
         .value("Hinge", rlhf::DPOLossType::Hinge)
@@ -4687,7 +4755,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("beta") = 0.1f, py::arg("label_smoothing") = 0.0f,
           py::arg("loss_type") = rlhf::DPOLossType::Sigmoid);
 
-    // Phase 278: GAE
+    // GAE
     py::class_<rlhf::GAEResult>(m, "GAEResult")
         .def(py::init<>())
         .def_readwrite("advantages", &rlhf::GAEResult::advantages)
@@ -4699,7 +4767,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("dones") = nullptr, py::arg("mask") = nullptr,
           py::arg("gamma") = 0.99f, py::arg("lambda_") = 0.95f, py::arg("normalize") = true);
 
-    // Phase 279: PPO
+    // PPO
     py::class_<rlhf::PPOResult>(m, "PPOResult")
         .def(py::init<>())
         .def_readwrite("total_loss", &rlhf::PPOResult::total_loss)
@@ -4724,7 +4792,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("log_probs"), py::arg("ref_log_probs"),
           py::arg("mask") = nullptr, py::arg("use_k3_estimator") = false);
 
-    // Phase 280: RLHF Trainer & Coordinator
+    // RLHF Trainer & Coordinator
     py::class_<rlhf::RLHFConfig>(m, "RLHFConfig")
         .def(py::init<>())
         .def_readwrite("beta", &rlhf::RLHFConfig::beta)
@@ -4757,10 +4825,10 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("config", [](const rlhf::RLHFCoordinator& self) { return self.config(); });
 
     // =========================================================================
-    // Track P: Autonomous Native Query Optimizer & Adaptive Execution (Phases 281–285)
+    // Autonomous Native Query Optimizer & Adaptive Execution
     // =========================================================================
 
-    // Phase 281: Sketches
+    // Sketches
     py::class_<optimizer::HyperLogLog64>(m, "HyperLogLog64")
         .def(py::init<uint8_t>(), py::arg("precision") = 12)
         .def("add_int64", &optimizer::HyperLogLog64::add_int64, py::arg("val"))
@@ -4800,7 +4868,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("is_conservative", &optimizer::CountMinSketch64::is_conservative)
         .def("clear", &optimizer::CountMinSketch64::clear);
 
-    // Phase 282: Join Order Optimizer
+    // Join Order Optimizer
     py::enum_<optimizer::PhysicalJoinType>(m, "PhysicalJoinType")
         .value("Scan", optimizer::PhysicalJoinType::Scan)
         .value("HashJoinBuildLeft", optimizer::PhysicalJoinType::HashJoinBuildLeft)
@@ -4861,7 +4929,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("tables", &optimizer::DPJoinOptimizer::tables)
         .def_property_readonly("predicates", &optimizer::DPJoinOptimizer::predicates);
 
-    // Phase 283: Adaptive Query Execution (AQE)
+    // Adaptive Query Execution (AQE)
     py::class_<optimizer::PartitionMetric>(m, "PartitionMetric")
         .def(py::init<uint32_t, uint64_t, uint64_t, bool>(),
              py::arg("partition_id") = 0, py::arg("row_count") = 0,
@@ -4920,7 +4988,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def("schedule_next_stage_tasks", &optimizer::AQECoordinator::schedule_next_stage_tasks, py::arg("stage_id"))
         .def("reset", &optimizer::AQECoordinator::reset);
 
-    // Phase 284: Self-Tuning Secondary Indices & Automatic Materialized Views
+    // Self-Tuning Secondary Indices & Automatic Materialized Views
     py::class_<optimizer::BitSlicedIndex>(m, "BitSlicedIndex")
         .def(py::init<uint8_t>(), py::arg("bit_width") = 32)
         .def("build", &optimizer::BitSlicedIndex::build, py::arg("col"))
@@ -4999,7 +5067,7 @@ PYBIND11_MODULE(_openkl, m) {
         }, py::arg("table"), py::arg("group_col"), py::arg("agg_col"), py::arg("agg_op"))
         .def_property_readonly("view_names", &optimizer::MaterializedViewEngine::view_names);
 
-    // Phase 285: Multi-Query Subexpression Merging
+    // Multi-Query Subexpression Merging
     py::enum_<optimizer::QueryOpType>(m, "QueryOpType")
         .value("Scan", optimizer::QueryOpType::Scan)
         .value("Filter", optimizer::QueryOpType::Filter)
@@ -5051,10 +5119,10 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("bandwidth_reduction_factor", &optimizer::SharedScanPipeline::bandwidth_reduction_factor);
 
     // ========================================================================
-    // Track Q: Edge AI, Mobile Acceleration & Apple Neural Engine Compilation
+    // Edge AI, Mobile Acceleration & Apple Neural Engine Compilation
     // ========================================================================
 
-    // Phase 286: Apple Neural Engine (ANE) MIL Generator
+    // Apple Neural Engine (ANE) MIL Generator
     py::enum_<edge::MILDataType>(m, "MILDataType")
         .value("Float16", edge::MILDataType::Float16)
         .value("Float32", edge::MILDataType::Float32)
@@ -5098,7 +5166,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def("lower_to_mil", &edge::ANECodeGenerator::lower_to_mil, py::arg("graph"), py::arg("function_name") = "main")
         .def_static("to_ane_4d_shape", &edge::ANECodeGenerator::to_ane_4d_shape, py::arg("shape"));
 
-    // Phase 287: CoreML Package (.mlpackage) Zero-Copy Exporter
+    // CoreML Package (.mlpackage) Zero-Copy Exporter
     py::class_<edge::CoreMLPackageConfig>(m, "CoreMLPackageConfig")
         .def(py::init<>())
         .def_readwrite("model_name", &edge::CoreMLPackageConfig::model_name)
@@ -5143,7 +5211,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("num_weights", &edge::CoreMLExporter::num_weights)
         .def_property_readonly("weight_metadata", &edge::CoreMLExporter::get_weight_metadata);
 
-    // Phase 288: Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer
+    // Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer
     py::class_<edge::QuantizationParams>(m, "QuantizationParams")
         .def(py::init<>())
         .def_readwrite("scale", &edge::QuantizationParams::scale)
@@ -5204,7 +5272,7 @@ PYBIND11_MODULE(_openkl, m) {
             return py::bytes(reinterpret_cast<const char*>(fb.data()), fb.size());
         }, py::arg("graph"));
 
-    // Phase 289: Android NNAPI & Qualcomm Hexagon NPU Code Generator
+    // Android NNAPI & Qualcomm Hexagon NPU Code Generator
     py::enum_<edge::NNAPIDevicePreference>(m, "NNAPIDevicePreference")
         .value("FastSingleAnswer", edge::NNAPIDevicePreference::FastSingleAnswer)
         .value("SustainedSpeed", edge::NNAPIDevicePreference::SustainedSpeed)
@@ -5254,7 +5322,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def("emit_nnapi_header", &edge::NNAPICodeGenerator::emit_nnapi_header,
              py::arg("class_name") = "OpenKLNNAPIModel");
 
-    // Phase 290: Standalone Minimal C++ Edge Runtime
+    // Standalone Minimal C++ Edge Runtime
     py::class_<edge::EdgeArenaAllocator>(m, "EdgeArenaAllocator")
         .def(py::init<size_t>(), py::arg("capacity_bytes") = 4 * 1024 * 1024)
         .def("reset", &edge::EdgeArenaAllocator::reset)
@@ -5344,7 +5412,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("last_inference_time_us", &edge::EdgeInferenceEngine::last_inference_time_us)
         .def_property_readonly("memory_footprint_bytes", &edge::EdgeInferenceEngine::memory_footprint_bytes);
 
-    // Phase 301: Tabular-Tensor Bridge
+    // Tabular-Tensor Bridge
     py::class_<bridge::TensorViewResult>(m, "TensorViewResult")
         .def_property_readonly("tensor", [](const bridge::TensorViewResult& r) { return r.tensor; })
         .def_property_readonly("is_zero_copy", [](const bridge::TensorViewResult& r) { return r.is_zero_copy; })
@@ -5366,7 +5434,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("create_contiguous_table", &bridge::create_contiguous_table,
           py::arg("num_rows"), py::arg("column_names"), py::arg("dtype") = DataType::Float64, py::arg("device") = DeviceType::CPU);
 
-    // Phase 302: Embedded Tensor SQL Engine
+    // Embedded Tensor SQL Engine
     py::class_<sql::TensorVirtualTable, std::shared_ptr<sql::TensorVirtualTable>>(m, "TensorVirtualTable")
         .def(py::init<std::shared_ptr<NDArray>, std::string, sql::TensorTableLayout>(),
              py::arg("tensor"), py::arg("name") = "tensor", py::arg("layout") = sql::TensorTableLayout::Auto)
@@ -5401,7 +5469,7 @@ PYBIND11_MODULE(_openkl, m) {
             return d;
         }, py::arg("query"));
 
-    // Phase 306: Transparent Memory Tiering & Automatic NVMe OOM Paging (Track T)
+    // Transparent Memory Tiering & Automatic NVMe OOM Paging
     py::class_<memory::TierStats>(m, "TierStats")
         .def_readonly("ram_limit_bytes", &memory::TierStats::ram_limit_bytes)
         .def_readonly("current_ram_bytes", &memory::TierStats::current_ram_bytes)
@@ -5469,7 +5537,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("a"), py::arg("b"), py::arg("c"), py::arg("m"), py::arg("k"), py::arg("n"));
 
     // ==============================================================================
-    // Phase 307: Simultaneous Heterogeneous CPU + GPU Split-Execution Grid
+    // Simultaneous Heterogeneous CPU + GPU Split-Execution Grid
     // ==============================================================================
     m.def("set_split_ratio", [](double alpha) {
         engine::HeterogeneousSplitter::instance().set_split_ratio(alpha);
@@ -5575,7 +5643,7 @@ PYBIND11_MODULE(_openkl, m) {
     }, py::arg("a"), py::arg("op") = "sum", py::arg("custom_alpha") = py::none());
 
     // ==============================================================================
-    // Phase 308: Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC
+    // Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC
     // ==============================================================================
     py::class_<ipc::SharedTensorRingBuffer, std::shared_ptr<ipc::SharedTensorRingBuffer>>(m, "IPCTensorRingBuffer")
         .def_static("create", &ipc::SharedTensorRingBuffer::create,
@@ -5617,7 +5685,7 @@ PYBIND11_MODULE(_openkl, m) {
         });
 
     // ==============================================================================
-    // Phase 309: Direct NVMe Asynchronous Bypass-I/O Streaming Tensors
+    // Direct NVMe Asynchronous Bypass-I/O Streaming Tensors
     // ==============================================================================
     py::class_<io::DirectIOOptions>(m, "DirectIOOptions")
         .def(py::init<>())
@@ -5676,7 +5744,7 @@ PYBIND11_MODULE(_openkl, m) {
           py::arg("offset_bytes") = 0, py::arg("bypass_cache") = true);
 
     // ==============================================================================
-    // Phase 311: 1.58-bit Ternary BitNet GEMM Kernels ({-1, 0, +1} Precision)
+    // 1.58-bit Ternary BitNet GEMM Kernels ({-1, 0, +1} Precision)
     // ==============================================================================
     py::class_<kernels::TernaryBitNet>(m, "TernaryBitNet")
         .def_static("pack_weights", &kernels::TernaryBitNet::pack_weights, py::arg("unpacked_weights"))
@@ -5706,7 +5774,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("quantize_bitnet", &kernels::TernaryBitNet::quantize_and_pack, py::arg("float_weights"));
 
     // ==============================================================================
-    // Phase 312: Zero-Copy Paged Key-Value Cache with Native Prefix Tree De-duplication
+    // Zero-Copy Paged Key-Value Cache with Native Prefix Tree De-duplication
     // ==============================================================================
     py::class_<llm::RadixCacheConfig>(m, "RadixCacheConfig")
         .def(py::init<>())
@@ -5752,7 +5820,7 @@ PYBIND11_MODULE(_openkl, m) {
         })
         .def("reset_stats", &llm::PagedRadixKVCache::reset_stats);
 
-    // Phase 313: Pure C++ Zero-Copy GGUF & Safetensors Fast Direct Loader
+    // Pure C++ Zero-Copy GGUF & Safetensors Fast Direct Loader
     py::class_<io::TensorMeta>(m, "TensorMeta")
         .def_readonly("name", &io::TensorMeta::name)
         .def_readonly("shape", &io::TensorMeta::shape)
@@ -5801,7 +5869,7 @@ PYBIND11_MODULE(_openkl, m) {
     m.def("load_gguf", &io::FastModelLoader::load_gguf, py::arg("filepath"));
     m.def("load_safetensors", &io::FastModelLoader::load_safetensors, py::arg("filepath"));
 
-    // Phase 314: Bare-Metal Multi-Threaded C++ BPE & WordPiece Tokenizer
+    // Bare-Metal Multi-Threaded C++ BPE & WordPiece Tokenizer
     py::enum_<text::TokenizerType>(m, "TokenizerType")
         .value("BPE", text::TokenizerType::BPE)
         .value("WordPiece", text::TokenizerType::WordPiece);
@@ -5844,7 +5912,7 @@ PYBIND11_MODULE(_openkl, m) {
              py::arg("add_special_tokens") = false, py::arg("device") = DeviceType::CPU, py::arg("num_threads") = 0)
         .def_property_readonly("last_throughput_tokens_per_sec", &text::FastTokenizer::get_last_throughput_tokens_per_sec);
 
-    // Phase 315: In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors
+    // In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors
     py::class_<media::VideoInfo>(m, "VideoInfo")
         .def_readonly("num_frames", &media::VideoInfo::num_frames)
         .def_readonly("width", &media::VideoInfo::width)
@@ -5879,7 +5947,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_static("save_synthetic_video", &media::HardwareMediaDecoder::save_synthetic_video,
                     py::arg("filepath"), py::arg("width") = 128, py::arg("height") = 128, py::arg("num_frames") = 30, py::arg("fps") = 30.0);
 
-    // Phase 316: Sub-2MB Self-Contained Deployment Packager (openkl-pack)
+    // Sub-2MB Self-Contained Deployment Packager (openkl-pack)
     py::enum_<pack::ActivationType>(m, "PackActivationType")
         .value("None", pack::ActivationType::None)
         .value("ReLU", pack::ActivationType::ReLU)
@@ -5911,7 +5979,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def_static("export_standalone", &pack::Packager::export_standalone, py::arg("spec"), py::arg("output_binary_path"))
         .def_static("get_binary_size_bytes", &pack::Packager::get_binary_size_bytes, py::arg("binary_path"));
 
-    // Phase 317: In-Engine Microsecond Asynchronous HTTP / WebSocket Serving Engine
+    // In-Engine Microsecond Asynchronous HTTP / WebSocket Serving Engine
     py::class_<serve::ServerConfig>(m, "ServerConfig")
         .def(py::init<>())
         .def_readwrite("host", &serve::ServerConfig::host)
@@ -5984,7 +6052,7 @@ PYBIND11_MODULE(_openkl, m) {
         })
         .def("reset_stats", &serve::MicroServer::reset_stats);
 
-    // Phase 318: Deterministic Time-Travel & Nanosecond Copy-on-Write Checkpointing
+    // Deterministic Time-Travel & Nanosecond Copy-on-Write Checkpointing
     py::class_<snapshot::CheckpointSnapshot, std::shared_ptr<snapshot::CheckpointSnapshot>>(m, "CheckpointSnapshot")
         .def_property_readonly("id", &snapshot::CheckpointSnapshot::id)
         .def_property_readonly("tag", &snapshot::CheckpointSnapshot::tag)
@@ -6011,7 +6079,7 @@ PYBIND11_MODULE(_openkl, m) {
         .def("get_snapshot_by_id", &snapshot::CoWCheckpointManager::get_snapshot_by_id, py::arg("id"))
         .def("clear_registered_tensors", &snapshot::CoWCheckpointManager::clear_registered_tensors);
 
-    // Phase 319: Symbolic Dynamic Shapes & Lossless Polyhedral Kernel Fusion
+    // Symbolic Dynamic Shapes & Lossless Polyhedral Kernel Fusion
     py::enum_<polyhedral::FusedOpType>(m, "FusedOpType")
         .value("Add", polyhedral::FusedOpType::Add)
         .value("Sub", polyhedral::FusedOpType::Sub)
@@ -6084,10 +6152,10 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("total_recompilations", &polyhedral::SymbolicFusionEngine::total_recompilations);
 
     // =========================================================================
-    // Track W: Mathematical Determinism, Hardware Traps & Native Telemetry
+    // Mathematical Determinism, Hardware Traps & Native Telemetry
     // =========================================================================
 
-    // Phase 321: Cross-Platform Bit-Exact Mathematical Reproducibility Engine
+    // Cross-Platform Bit-Exact Mathematical Reproducibility Engine
     py::class_<reproducibility::BitExactEngine>(m, "BitExactEngine")
         .def_static("instance", &reproducibility::BitExactEngine::instance, py::return_value_policy::reference)
         .def("set_enabled", &reproducibility::BitExactEngine::set_enabled, py::arg("enabled"))
@@ -6122,7 +6190,7 @@ PYBIND11_MODULE(_openkl, m) {
             return arr;
         }, py::arg("count"), py::arg("seed"), py::arg("offset") = 0);
 
-    // Phase 322: Hardware Floating-Point NaN / Inf Trap Watchpoints
+    // Hardware Floating-Point NaN / Inf Trap Watchpoints
     py::enum_<debug::TrapFlags>(m, "TrapFlags")
         .value("TRAP_NONE", debug::TrapFlags::TRAP_NONE)
         .value("TRAP_NAN", debug::TrapFlags::TRAP_NAN)
@@ -6165,7 +6233,7 @@ PYBIND11_MODULE(_openkl, m) {
             return d;
         });
 
-    // Phase 323: Native Terminal ANSI & WebGPU Interactive Tensor Visualizer
+    // Native Terminal ANSI & WebGPU Interactive Tensor Visualizer
     py::class_<viz::TensorVisualizer>(m, "TensorVisualizer")
         .def_static("compute_stats", [](py::array_t<float, py::array::c_style> arr) {
             auto st = viz::TensorVisualizer::compute_stats(arr.data(), arr.size());

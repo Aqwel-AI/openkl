@@ -1,7 +1,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// Phase 303: Fused Metal Distance Kernels for Vector Columns
+// Fused Metal distance kernels for vector columns
 
 kernel void metal_vector_cosine_similarity(
     device const float* vectors [[buffer(0)]],

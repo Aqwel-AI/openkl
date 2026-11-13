@@ -50,7 +50,7 @@ struct IndexOptions {
 };
 
 /**
- * Phase 250: Unified Vector Search Engine.
+ * Unified Vector Search Engine.
  * Supports Flat, IVFFlat, IVFPQ, and HNSW backends with dynamic mutations,
  * metadata filter pushdown, and direct NDArray integration.
  */

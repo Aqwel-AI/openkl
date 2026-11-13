@@ -1,5 +1,5 @@
 """
-Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader) (Phase 37).
+Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader) .
 
 Provides:
 - Direct HTTP/2 asynchronous range reader bypassing local disk cache for remote Parquet files

@@ -63,7 +63,7 @@ def test_dataframe_pandas_zero_copy():
 
 
 def test_dataframe_tensor_view_roundtrip_zero_copy():
-    """Verify Phase 301 Tabular-Tensor Bridge 2D zero-copy view."""
+    """VerifyTabular-Tensor Bridge 2D zero-copy view."""
     tensor = okl.ones((20, 5), dtype=np.float32, order="F")
     df = tensor.to_dataframe_view(columns=[f"c_{i}" for i in range(5)])
     tensor_view = df.to_tensor_view()

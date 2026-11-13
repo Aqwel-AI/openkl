@@ -9,7 +9,7 @@
 namespace openkl {
 namespace mamba {
 
-// Phase 264: 1D Causal Depthwise Convolution with Activation & State Retention
+// 1D Causal Depthwise Convolution with Activation & State Retention
 //
 // Sequence forward pass:
 // - input: [B, D, L]

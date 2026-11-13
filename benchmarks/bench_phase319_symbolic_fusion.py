@@ -1,4 +1,4 @@
-"""Phase 319 Microbenchmark: Symbolic Dynamic Shapes & Lossless Polyhedral Kernel Fusion.
+"""Microbenchmark: Symbolic Dynamic Shapes & Lossless Polyhedral Kernel Fusion.
 Verifies 0 ms recompilation overhead and high execution throughput across dynamic shapes.
 """
 
@@ -60,7 +60,7 @@ def run_benchmark():
 
     assert kernel.compilation_count == 1, f"Expected 1 compilation, got {kernel.compilation_count}"
     assert engine.total_recompilations == 0, f"Expected 0 recompilations, got {engine.total_recompilations}"
-    print("[PASS] Phase 319 Microbenchmark Successfully Verified!")
+    print("[PASS]Microbenchmark Successfully Verified!")
 
 
 if __name__ == "__main__":

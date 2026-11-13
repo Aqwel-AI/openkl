@@ -1,5 +1,5 @@
 """
-Test Suite for Phase 150: Full NumPy API Compatibility Audit & From-Scratch Verification.
+Test Suite for Full NumPy API Compatibility Audit & From-Scratch Verification.
 Validates 500+ standard mathematical operations across OpenKL NumPy Engine against
 external NumPy 2.x differential oracle baseline.
 """

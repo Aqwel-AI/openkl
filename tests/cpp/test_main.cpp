@@ -43,6 +43,8 @@
 #include <filesystem>
 #include <fstream>
 #include <chrono>
+#include <cstdlib>
+#include <cstring>
 
 // Helper test assertions with clean logging
 #define ASSERT_TRUE(cond, msg) \
@@ -59,6 +61,16 @@
             std::cerr << "FAILED: " << msg << " [Expected " << (b) << ", got " << (a) << "] at line " << __LINE__ << std::endl; \
             return 1; \
         } \
+    } while (0)
+
+// Hosted and sanitizer runners are not calibrated performance machines. Their
+// correctness tests still execute every operation and log timing observations.
+// Preserve strict budgets by default; opt out explicitly with the environment.
+#define ASSERT_PERFORMANCE(cond, msg) \
+    do { \
+        const char* gate = std::getenv("OPENKL_ENFORCE_PERFORMANCE_GATES"); \
+        if (!gate || std::strcmp(gate, "0") != 0) { ASSERT_TRUE(cond, msg); } \
+        else if (!(cond)) { std::cout << "[PERF] Outside uncalibrated budget: " << msg << std::endl; } \
     } while (0)
 
 int main() {
@@ -484,7 +496,7 @@ int main() {
     }
 
     // --------------------------------------------------------------------------
-    // 13. Phase 4: Advanced Relational Operators (Sorting, GroupBy, Hash Joins)
+    // Advanced Relational Operators (Sorting, GroupBy, Hash Joins)
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -587,7 +599,7 @@ int main() {
     }
 
     // --------------------------------------------------------------------------
-    // 14. Phase 5: High-Performance String & Categorical Engine
+    // High-Performance String & Categorical Engine
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -671,7 +683,7 @@ int main() {
     }
 
     // --------------------------------------------------------------------------
-    // 15. Phase 6: NVIDIA CUDA Backend Infrastructure & Diagnostics
+    // NVIDIA CUDA Backend Infrastructure & Diagnostics
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -706,7 +718,7 @@ int main() {
     }
 
     // --------------------------------------------------------------------------
-    // 16. Phase 9: Window Functions & Analytical Rollups
+    // Window Functions & Analytical Rollups
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -805,7 +817,7 @@ int main() {
     }
 
     // --------------------------------------------------------------------------
-    // 17. Phase 10: Out-of-Core Spill-to-Disk Processing & External Merge Sort
+    // Out-of-Core Spill-to-Disk Processing & External Merge Sort
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -876,7 +888,7 @@ int main() {
     }
 
     // --------------------------------------------------------------------------
-    // 18. Phase 11: Temporal Engine & Time-Series Analytics (merge_asof, .dt)
+    // Temporal Engine & Time-Series Analytics (merge_asof,.dt)
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -1166,7 +1178,7 @@ int main() {
 
         ASSERT_TRUE(col_sum->size() == N, "Vector add output size mismatch");
         ASSERT_FLOAT_NEAR(col_sum->data<float>()[0], 4.0f, 1e-4, "Vector add element mismatch");
-        ASSERT_TRUE(throughput_m_rows > 10.0, "Vector add throughput must exceed 10M rows/s");
+        ASSERT_PERFORMANCE(throughput_m_rows > 10.0, "Vector add throughput must exceed 10M rows/s");
 
         // 2. Statistical reduction throughput
         auto r0 = std::chrono::high_resolution_clock::now();
@@ -1176,7 +1188,7 @@ int main() {
         double r_m_rows = (N / 1e6) / std::max(r_sec, 1e-6);
 
         ASSERT_FLOAT_NEAR(sum_val, 1250000.0, 1.0, "Sum value mismatch");
-        ASSERT_TRUE(r_m_rows > 10.0, "Sum reduction throughput must exceed 10M rows/s");
+        ASSERT_PERFORMANCE(r_m_rows > 10.0, "Sum reduction throughput must exceed 10M rows/s");
 
         // 3. Tabular comparison filter
         auto mask = openkl::Engine::greater_than(*col_sum, 3.0);
@@ -1189,7 +1201,7 @@ int main() {
     }
 
     // =========================================================================
-    // 23. Phase 18: GPUDirect Storage (GDS) & NVMe Direct Streaming
+    // GPUDirect Storage (GDS) & NVMe Direct Streaming
     // =========================================================================
     {
         std::string nvme_test_path = "/tmp/test_phase18_stream.okls";
@@ -1239,7 +1251,7 @@ int main() {
     }
 
     // =========================================================================
-    // 24. Phase 19: AI & LLM Native Vector Analytics (Hardware-Accelerated Embeddings & Search)
+    // AI & LLM Native Vector Analytics (Hardware-Accelerated Embeddings & Search)
     // =========================================================================
     {
         const size_t NUM_VECS = 10000;
@@ -1315,7 +1327,7 @@ int main() {
     }
 
     // --------------------------------------------------------------------------
-    // 25. Phase 17: Enterprise Drop-In Data Cleaning & Coordinate Slicing
+    // Enterprise Drop-In Data Cleaning & Coordinate Slicing
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -1347,11 +1359,11 @@ int main() {
         ASSERT_FLOAT_NEAR(filtered_non_nan->get_column("nan_col")->data<float>()[1], 3.0f, 1e-5, "Valid row 1 mismatch");
         ASSERT_FLOAT_NEAR(filtered_non_nan->get_column("nan_col")->data<float>()[2], 5.0f, 1e-5, "Valid row 2 mismatch");
 
-        std::cout << "[PASS] 25. Enterprise Drop-In Data Cleaning & Coordinate Slicing (Phase 17 Parity)" << std::endl;
+        std::cout << "[PASS] 25. Enterprise Drop-In Data Cleaning & Coordinate Slicing " << std::endl;
     }
 
     // --------------------------------------------------------------------------
-    // 26. Phase 20: Enterprise Lakehouse Catalogs & ACID Table Merge Invariants
+    // Enterprise Lakehouse Catalogs & ACID Table Merge Invariants
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -1371,11 +1383,11 @@ int main() {
         auto merged_full = relational::merge(*tbl_target, *tbl_source, "id", "id", JoinType::Outer, "_target", "_source");
         ASSERT_TRUE(merged_full->num_rows() == 4, "Merge into outer key count must be 4");
 
-        std::cout << "[PASS] 26. Enterprise Lakehouse Catalogs & ACID Table Merge Invariants (Phase 20 Parity)" << std::endl;
+        std::cout << "[PASS] 26. Enterprise Lakehouse Catalogs & ACID Table Merge Invariants " << std::endl;
     }
 
     // --------------------------------------------------------------------------
-    // 27. Phase 21: Apache Arrow Flight SQL Remote Server & Multi-Tenant Memory Governance
+    // Apache Arrow Flight SQL Remote Server & Multi-Tenant Memory Governance
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -1439,11 +1451,11 @@ int main() {
         ASSERT_TRUE(quota_exceeded, "Tracking > max_memory_bytes must be rejected");
         server.governor().release_query_slot("q_003");
 
-        std::cout << "[PASS] 27. Apache Arrow Flight SQL Remote Server & Multi-Tenant Memory Governance (Phase 21 Parity)" << std::endl;
+        std::cout << "[PASS] 27. Apache Arrow Flight SQL Remote Server & Multi-Tenant Memory Governance " << std::endl;
     }
 
     // --------------------------------------------------------------------------
-    // 28. Phase 22: Real-Time Event Streaming & Kafka Micro-Batching (Fintech & HFT)
+    // Real-Time Event Streaming & Kafka Micro-Batching (Fintech & HFT)
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -1523,7 +1535,7 @@ int main() {
     }
 
     // =========================================================================
-    // 29. Phase 23: High-Performance GeoSpatial & GIS Columnar Engine
+    // High-Performance GeoSpatial & GIS Columnar Engine
     // =========================================================================
     {
         using namespace openkl::geo;
@@ -1557,7 +1569,7 @@ int main() {
         double geo_throughput = (N_GEO / 1e6) / std::max(elapsed_sec, 1e-6);
 
         ASSERT_TRUE(out_dists[0] > 0.0, "Vectorized distance must be positive");
-        ASSERT_TRUE(geo_throughput > 10.0, "Vectorized Haversine throughput must exceed 10M pairs/sec");
+        ASSERT_PERFORMANCE(geo_throughput > 10.0, "Vectorized Haversine throughput must exceed 10M pairs/sec");
 
         // 29.3 Point-in-Polygon (Jordan Curve Ray Casting)
         std::vector<GeoPoint> manhattan_poly = {
@@ -1639,7 +1651,7 @@ int main() {
     }
 
     // =========================================================================
-    // 30. Phase 24: GPU-Accelerated Machine Learning & Feature Engineering
+    // GPU-Accelerated Machine Learning & Feature Engineering
     // =========================================================================
     {
         using namespace openkl::ml;
@@ -1740,7 +1752,7 @@ int main() {
     }
 
     // =========================================================================
-    // 31. Phase 25: Columnar Graph Analytics
+    // Columnar Graph Analytics
     // =========================================================================
     {
         using namespace openkl::graph;
@@ -1815,7 +1827,7 @@ int main() {
     }
 
     // =========================================================================
-    // 32. Phase 26: Federated Query Engine (Cross-Lakehouse & Streaming Joins)
+    // Federated Query Engine (Cross-Lakehouse & Streaming Joins)
     // =========================================================================
     {
         using namespace openkl::federated;
@@ -1878,7 +1890,7 @@ int main() {
     }
 
     // =========================================================================
-    // SECTION 33: Phase 27 - Zero-Copy Inter-Process Shared Memory & Ring Buffers
+    // SECTION 33:- Zero-Copy Inter-Process Shared Memory & Ring Buffers
     // =========================================================================
     {
         std::vector<float> values = {10.5f, 20.5f, 30.5f, 40.5f, 50.5f};
@@ -1923,11 +1935,11 @@ int main() {
             ASSERT_FLOAT_NEAR(read_data[i], stream_data[i], 1e-4, "Ring buffer popped data mismatch");
         }
 
-        std::cout << "[PASS] 33. Zero-Copy Shared Memory IPC & Memory-Mapped Ring-Buffers (Phase 27 Parity)" << std::endl;
+        std::cout << "[PASS] 33. Zero-Copy Shared Memory IPC & Memory-Mapped Ring-Buffers " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 34: Phase 28 - WebAssembly (Wasm) & In-Browser Compute Engine
+    // SECTION 34:- WebAssembly (Wasm) & In-Browser Compute Engine
     // =========================================================================
     {
         // 34.1 WebGPU Compute Shader Generation (WGSL)
@@ -1957,11 +1969,11 @@ int main() {
         int code = openkl::wasm::openkl_wasm_run_query("SELECT 1", nullptr, 0, out_buf, sizeof(out_buf));
         ASSERT_TRUE(code == 0, "Wasm C ABI run query must return 0");
 
-        std::cout << "[PASS] 34. WebAssembly (Wasm) & In-Browser Columnar Engine (Phase 28 Parity)" << std::endl;
+        std::cout << "[PASS] 34. WebAssembly (Wasm) & In-Browser Columnar Engine " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 35: Phase 29 - Distributed Shuffling & Lineage Recovery
+    // SECTION 35:- Distributed Shuffling & Lineage Recovery
     // =========================================================================
     {
         std::vector<float> vals = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f};
@@ -2012,11 +2024,11 @@ int main() {
         auto rebalanced = lineage.dynamic_rebalance(3, 2.0);
         ASSERT_TRUE(rebalanced.size() > skewed_parts.size(), "Dynamic rebalance must split skewed partitions");
 
-        std::cout << "[PASS] 35. Distributed Shuffling & Lineage Recovery (Phase 29 Parity)" << std::endl;
+        std::cout << "[PASS] 35. Distributed Shuffling & Lineage Recovery " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 36: Phase 30 - Native GPU Adaptive Query Optimization (CBO & Runtime Re-Planning)
+    // SECTION 36:- Native GPU Adaptive Query Optimization (CBO & Runtime Re-Planning)
     // =========================================================================
     {
         // 36.1 HyperLogLog Cardinality Estimation (<0.1 ms)
@@ -2030,7 +2042,7 @@ int main() {
         double hll_ms = std::chrono::duration<double, std::milli>(t1_hll - t0_hll).count();
         double est = hll.estimate_cardinality();
         ASSERT_TRUE(est > 450.0 && est < 550.0, "HLL cardinality estimate within error bounds (~500)");
-        ASSERT_TRUE(hll_ms < 1.0, "HLL sketch processing must be fast (<1.0 ms for 10k items)");
+        ASSERT_PERFORMANCE(hll_ms < 1.0, "HLL sketch processing must be fast (<1.0 ms for 10k items)");
 
         // 36.2 Count-Min Sketch Frequency Estimation
         openkl::opt::CountMinSketch cms(512, 4);
@@ -2073,11 +2085,11 @@ int main() {
         ASSERT_TRUE(join_order[1] == 2, "CBO must place medium table (med_dim, idx 2) second");
         ASSERT_TRUE(join_order[2] == 0, "CBO must place largest table (large_fact, idx 0) last");
 
-        std::cout << "[PASS] 36. Native GPU Adaptive Query Optimization & CBO (Phase 30 Parity)" << std::endl;
+        std::cout << "[PASS] 36. Native GPU Adaptive Query Optimization & CBO " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 37: Phase 31 - Encrypted & Differential Privacy Analytics (openkl.crypto)
+    // SECTION 37:- Encrypted & Differential Privacy Analytics (openkl.crypto)
     // =========================================================================
     {
         // 37.1 Column-Level AES-256-GCM Encryption & Decryption
@@ -2154,11 +2166,11 @@ int main() {
         int64_t dp_cnt = dp.dp_count(*col_pop, 1.0);
         ASSERT_TRUE(dp_cnt > 950 && dp_cnt < 1050, "Differentially private count within reasonable noise range");
 
-        std::cout << "[PASS] 37. Hardware-Accelerated Encrypted & Differential Privacy Analytics (Phase 31 Parity)" << std::endl;
+        std::cout << "[PASS] 37. Hardware-Accelerated Encrypted & Differential Privacy Analytics " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 38: Phase 32 - GPU Time-Series Forecasting & Anomaly Detection (openkl::ts)
+    // SECTION 38:- GPU Time-Series Forecasting & Anomaly Detection (openkl::ts)
     // =========================================================================
     {
         // 38.1 Holt-Winters Additive Triple Exponential Smoothing
@@ -2214,11 +2226,11 @@ int main() {
         ASSERT_TRUE(decomp.trend != nullptr && decomp.seasonal != nullptr && decomp.residual != nullptr, "Decomposition columns missing");
         ASSERT_TRUE(decomp.trend->size() == 64, "Trend column size mismatch");
 
-        std::cout << "[PASS] 38. GPU Time-Series Forecasting & Anomaly Detection (Phase 32 Parity)" << std::endl;
+        std::cout << "[PASS] 38. GPU Time-Series Forecasting & Anomaly Detection " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 39: Phase 33 - Multi-Modal Columnar Engine (openkl::media)
+    // SECTION 39:- Multi-Modal Columnar Engine (openkl::media)
     // =========================================================================
     {
         // 39.1 Format Detection & Metadata Parsing (BMP & WAV)
@@ -2277,11 +2289,11 @@ int main() {
         auto recovered_b3 = openkl::media::MediaColumnBuilder::get_blob(*media_col, 2);
         ASSERT_TRUE(recovered_b3 == blob3, "Recovered blob 3 mismatch");
 
-        std::cout << "[PASS] 39. Multi-Modal Columnar Engine (Images, Audio & Blobs) (Phase 33 Parity)" << std::endl;
+        std::cout << "[PASS] 39. Multi-Modal Columnar Engine (Images, Audio & Blobs) " << std::endl;
     }
 
     // --------------------------------------------------------------------------
-    // 40. Phase 34: LLM Natural Language to GPU SQL (Text-to-SQL & NLQ)
+    // LLM Natural Language to GPU SQL (Text-to-SQL & NLQ)
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -2334,7 +2346,7 @@ int main() {
         ASSERT_TRUE(explanation.find("Execution Plan") != std::string::npos, "Explanation header missing");
         ASSERT_TRUE(explanation.find("Scan[employees]") != std::string::npos, "Scan operator missing in explanation");
 
-        std::cout << "[PASS] 40. LLM Natural Language to GPU SQL (Text-to-SQL & NLQ) (Phase 34 Parity)" << std::endl;
+        std::cout << "[PASS] 40. LLM Natural Language to GPU SQL (Text-to-SQL & NLQ) " << std::endl;
     }
 
     // =========================================================================
@@ -2491,9 +2503,9 @@ int main() {
         ASSERT_TRUE(stats.full_recomputes_avoided == 10, "Full recomputes avoided mismatch");
         // Verify sub-microsecond per-row refresh efficiency
         double latency_per_row_us = (stats.total_refresh_duration_us / static_cast<double>(stats.total_rows_processed));
-        ASSERT_TRUE(latency_per_row_us < 5.0, "IVM latency per row exceeded 5 microseconds limit");
+        ASSERT_PERFORMANCE(latency_per_row_us < 5.0, "IVM latency per row exceeded 5 microseconds limit");
 
-        std::cout << "[PASS] 41. Continuous Real-Time Materialized Views & Incremental View Maintenance (IVM) (Phase 35 Parity)" << std::endl;
+        std::cout << "[PASS] 41. Continuous Real-Time Materialized Views & Incremental View Maintenance (IVM) " << std::endl;
     }
 
     // =========================================================================
@@ -2594,7 +2606,7 @@ int main() {
         auto stats = async_loader.get_stats();
         ASSERT_TRUE(stats.total_batches == 10, "Total prefetched batches mismatch (5000 / 512 = 10)");
 
-        std::cout << "[PASS] 42. Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader (Phase 36 Parity)" << std::endl;
+        std::cout << "[PASS] 42. Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader " << std::endl;
     }
 
     // =========================================================================
@@ -2691,11 +2703,11 @@ int main() {
         ASSERT_TRUE(!projected->has_column("cust_id"), "Projected should not contain cust_id");
         ASSERT_TRUE(!projected->has_column("region"), "Projected should not contain region");
 
-        std::cout << "[PASS] 43. Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader) (Phase 37 Parity)" << std::endl;
+        std::cout << "[PASS] 43. Cloud Object Storage Acceleration (S3 / GCS Direct Async Multi-Part Range Reader) " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 44: JIT Dynamic Shader & Kernel Code Generation (Phase 38 Parity)
+    // SECTION 44: JIT Dynamic Shader & Kernel Code Generation
     // =========================================================================
     {
         using namespace openkl;
@@ -2787,11 +2799,11 @@ int main() {
         math_res = math_expr->eval_scalar(sample_row);
         ASSERT_FLOAT_NEAR(math_res, 1.0, 1e-5, "select / abs evaluation error");
 
-        std::cout << "[PASS] 44. Just-In-Time (JIT) Dynamic Shader & Kernel Code Generation (Apple Metal MSL & CUDA PTX / C++) (Phase 38 Parity)" << std::endl;
+        std::cout << "[PASS] 44. Just-In-Time (JIT) Dynamic Shader & Kernel Code Generation (Apple Metal MSL & CUDA PTX / C++) " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 45: Zero-Copy WebGPU & WebAssembly (Wasm 2.0 / SIMD128) Browser Lakehouse Engine (Phase 39 Parity)
+    // SECTION 45: Zero-Copy WebGPU & WebAssembly (Wasm 2.0 / SIMD128) Browser Lakehouse Engine
     // =========================================================================
     {
         using namespace openkl;
@@ -2872,11 +2884,11 @@ int main() {
         ASSERT_TRUE(html.find("<script type=\"text/wgsl\"") != std::string::npos, "Exported HTML missing embedded WGSL script");
         ASSERT_TRUE(html.find("metrics") != std::string::npos, "Exported HTML missing table name");
 
-        std::cout << "[PASS] 45. Zero-Copy WebGPU & WebAssembly (Wasm 2.0 / SIMD128) Browser Lakehouse Engine (Phase 39 Parity)" << std::endl;
+        std::cout << "[PASS] 45. Zero-Copy WebGPU & WebAssembly (Wasm 2.0 / SIMD128) Browser Lakehouse Engine " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 46: Distributed Consensus & Multi-Master ACID Metadata Coordinator (Phase 40)
+    // SECTION 46: Distributed Consensus & Multi-Master ACID Metadata Coordinator
     // =========================================================================
     {
         using namespace openkl::consensus;
@@ -2943,11 +2955,11 @@ int main() {
         ASSERT_TRUE(cluster.get_node("node-3")->state_machine()->has_table("customer"),
                     "Healed node-3 must catch up and apply customer table");
 
-        std::cout << "[PASS] 46. Distributed Consensus & Multi-Master ACID Metadata Coordinator (Phase 40 Parity)" << std::endl;
+        std::cout << "[PASS] 46. Distributed Consensus & Multi-Master ACID Metadata Coordinator " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 47: Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing (Phase 41)
+    // SECTION 47: Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing
     // =========================================================================
     {
         using namespace openkl::h3;
@@ -3032,11 +3044,11 @@ int main() {
         ASSERT_TRUE(agg_tbl->has_column("fare_sum"), "Aggregated table missing fare_sum column");
         ASSERT_TRUE(agg_tbl->num_rows() > 0 && agg_tbl->num_rows() <= 20, "Spatial bin cluster count mismatch");
 
-        std::cout << "[PASS] 47. Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing (Phase 41 Parity)" << std::endl;
+        std::cout << "[PASS] 47. Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing " << std::endl;
     }
 
     // =========================================================================
-    // 48. Hardware-Accelerated Dynamic Codec & Compressed Execution (Phase 42)
+    // Hardware-Accelerated Dynamic Codec & Compressed Execution
     // =========================================================================
     {
         using namespace openkl::codec;
@@ -3156,11 +3168,11 @@ int main() {
         ASSERT_TRUE(decomp_tbl->num_columns() == 3, "Decompressed table column count mismatch");
         ASSERT_TRUE(decomp_tbl->num_rows() == 1000, "Decompressed table row count mismatch");
 
-        std::cout << "[PASS] 48. Hardware-Accelerated Dynamic Codec & Compressed Execution (Phase 42 Parity)" << std::endl;
+        std::cout << "[PASS] 48. Hardware-Accelerated Dynamic Codec & Compressed Execution " << std::endl;
     }
 
     // =========================================================================
-    // 49. Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices (Phase 43)
+    // Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices
     // =========================================================================
     {
         using namespace openkl::tuner;
@@ -3240,11 +3252,11 @@ int main() {
         ASSERT_TRUE(filtered_tbl->num_rows() == 499, "Self-driving indexed filter row count mismatch");
         ASSERT_TRUE(filtered_tbl->num_columns() == 3, "Filtered table column count mismatch");
 
-        std::cout << "[PASS] 49. Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices (Phase 43 Parity)" << std::endl;
+        std::cout << "[PASS] 49. Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices " << std::endl;
     }
 
     // --------------------------------------------------------------------------
-    // 50. Phase 44: Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing (openkl.rag)
+    // Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing (openkl.rag)
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -3345,11 +3357,11 @@ int main() {
         ASSERT_TRUE(result_tbl->has_column("hybrid_score"), "Result table must contain 'hybrid_score' column");
         ASSERT_TRUE(result_tbl->has_column("category_id"), "Result table must contain requested metadata 'category_id'");
 
-        std::cout << "[PASS] 50. Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing (Phase 44 Parity)" << std::endl;
+        std::cout << "[PASS] 50. Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing " << std::endl;
     }
 
     // --------------------------------------------------------------------------
-    // 51. Phase 45: Zero-Copy Arrow Database Connectivity (ADBC) (openkl.adbc)
+    // Zero-Copy Arrow Database Connectivity (ADBC) (openkl.adbc)
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -3413,11 +3425,11 @@ int main() {
         ASSERT_TRUE(all_tbl->num_rows() == 20000, "AdbcEngine::read_adbc total rows must be 20000");
         ASSERT_TRUE(all_tbl->num_columns() == 2, "AdbcEngine::read_adbc column count must be 2");
 
-        std::cout << "[PASS] 51. Zero-Copy Arrow Database Connectivity (ADBC) (Phase 45 Parity)" << std::endl;
+        std::cout << "[PASS] 51. Zero-Copy Arrow Database Connectivity (ADBC) " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 52: High-Performance Data Reshaping, Pivoting & Unpivoting Engine (Phase 46)
+    // SECTION 52: High-Performance Data Reshaping, Pivoting & Unpivoting Engine
     // =========================================================================
     {
         using namespace openkl;
@@ -3494,11 +3506,11 @@ int main() {
         ASSERT_TRUE(exp_user->get_string(1) == "Alice" && exp_tag->get_string(1) == "ml", "Exploded row 1 mismatch");
         ASSERT_TRUE(exp_user->get_string(2) == "Bob" && exp_tag->get_string(2) == "cloud", "Exploded row 2 mismatch");
 
-        std::cout << "[PASS] 52. High-Performance Data Reshaping, Pivoting & Unpivoting Engine (Phase 46 Parity)" << std::endl;
+        std::cout << "[PASS] 52. High-Performance Data Reshaping, Pivoting & Unpivoting Engine " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 53: Native Nested & Semi-Structured Columnar Engine (Phase 47)
+    // SECTION 53: Native Nested & Semi-Structured Columnar Engine
     // =========================================================================
     {
         using namespace openkl;
@@ -3592,11 +3604,11 @@ int main() {
         ASSERT_TRUE(combined_tbl->has_column("user_name"), "Missing user_name col");
         ASSERT_TRUE(combined_tbl->has_column("user_age"), "Missing user_age col");
 
-        std::cout << "[PASS] 53. Native Nested & Semi-Structured Columnar Engine (Phase 47 Parity)" << std::endl;
+        std::cout << "[PASS] 53. Native Nested & Semi-Structured Columnar Engine " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 54: Polars-Parity Vectorized Expression Engine & Aggregations (Phase 48)
+    // SECTION 54: Polars-Parity Vectorized Expression Engine & Aggregations
     // =========================================================================
     {
         using namespace openkl;
@@ -3665,11 +3677,11 @@ int main() {
         ASSERT_TRUE(w_vals[0] == 125.0 && w_vals[1] == 125.0, "IT window average mismatch");
         ASSERT_TRUE(w_vals[2] == 85.0 && w_vals[3] == 85.0, "HR window average mismatch");
 
-        std::cout << "[PASS] 54. Polars-Parity Vectorized Expression Engine & Aggregations (Phase 48 Parity)" << std::endl;
+        std::cout << "[PASS] 54. Polars-Parity Vectorized Expression Engine & Aggregations " << std::endl;
     }
 
     // ==============================================================================
-    // 55. Advanced Time-Series Resampling, Imputation & Trend Analytics (Phase 49)
+    // Advanced Time-Series Resampling, Imputation & Trend Analytics
     // ==============================================================================
     {
         using namespace openkl;
@@ -3773,11 +3785,11 @@ int main() {
         ASSERT_FLOAT_NEAR(px_mean[0], 101.0, 1e-4, "Bar 0 Price mean mismatch");
         ASSERT_FLOAT_NEAR(vol_sum[0], 60.0, 1e-4, "Bar 0 Volume sum mismatch");
 
-        std::cout << "[PASS] 55. Advanced Time-Series Resampling, Imputation & Trend Analytics (Phase 49 Parity)" << std::endl;
+        std::cout << "[PASS] 55. Advanced Time-Series Resampling, Imputation & Trend Analytics " << std::endl;
     }
 
     // ==============================================================================
-    // 56. Concurrent Multi-File Parquet Scanner & Hive Directory Pruning (Phase 50)
+    // Concurrent Multi-File Parquet Scanner & Hive Directory Pruning
     // ==============================================================================
     {
         using namespace openkl;
@@ -3864,11 +3876,11 @@ int main() {
         ASSERT_TRUE(reg_col->get_string(2) == "APAC", "Row 2 region must be APAC");
         ASSERT_TRUE(reg_col->get_string(4) == "APAC", "Row 4 region must be APAC");
 
-        std::cout << "[PASS] 56. Concurrent Multi-File Parquet Scanner & Hive Directory Pruning (Phase 50 Parity)" << std::endl;
+        std::cout << "[PASS] 56. Concurrent Multi-File Parquet Scanner & Hive Directory Pruning " << std::endl;
     }
 
     // --------------------------------------------------------------------------
-    // 57. Phase 51: Vectorized String & Regular Expression Processing Engine
+    // Vectorized String & Regular Expression Processing Engine
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -3959,11 +3971,11 @@ int main() {
         ASSERT_TRUE(c_data[1] == 1, "Count occurrences of 'l' in 'apple' must be 1");
         ASSERT_TRUE(c_data[2] == 0, "Count occurrences of 'l' in '-42' must be 0");
 
-        std::cout << "[PASS] 57. Vectorized String & Regular Expression Processing Engine (Phase 51 Parity)" << std::endl;
+        std::cout << "[PASS] 57. Vectorized String & Regular Expression Processing Engine " << std::endl;
     }
 
     // --------------------------------------------------------------------------
-    // 58. Phase 52: Categorical & Dictionary-Encoded Columnar Engine
+    // Categorical & Dictionary-Encoded Columnar Engine
     // --------------------------------------------------------------------------
     {
         using namespace openkl;
@@ -4025,11 +4037,11 @@ int main() {
         ASSERT_TRUE(gb_count != nullptr, "fast_categorical_groupby_count returned null");
         ASSERT_TRUE(gb_count->num_rows() == 3, "GroupBy count must return 3 unique categories");
 
-        std::cout << "[PASS] 58. Categorical & Dictionary-Encoded Columnar Engine (Phase 52 Parity)" << std::endl;
+        std::cout << "[PASS] 58. Categorical & Dictionary-Encoded Columnar Engine " << std::endl;
     }
 
     // ==============================================================================
-    // 59. Phase 53: Advanced As-Of Tolerance & Relational Join Engine (openkl.join)
+    // Advanced As-Of Tolerance & Relational Join Engine (openkl.join)
     // ==============================================================================
     {
         using namespace openkl;
@@ -4137,11 +4149,11 @@ int main() {
         auto smj_left = merge_sorted(*s_left, *s_right, "k", "k", JoinType::Left);
         ASSERT_TRUE(smj_left->num_rows() == 5, "Sorted merge left join row count mismatch");
 
-        std::cout << "[PASS] 59. Advanced As-Of Tolerance & Relational Join Engine (Phase 53 Parity)" << std::endl;
+        std::cout << "[PASS] 59. Advanced As-Of Tolerance & Relational Join Engine " << std::endl;
     }
 
     // ==============================================================================
-    // 60. Phase 54: Vectorized Cumulative, Exponential (EWM) & Quantile Analytics (openkl.window)
+    // Vectorized Cumulative, Exponential (EWM) & Quantile Analytics (openkl.window)
     // ==============================================================================
     {
         using namespace openkl;
@@ -4204,10 +4216,10 @@ int main() {
         // cummax: 5, 5, 8, 8, 8
         ASSERT_TRUE(cmax_data[0] == 5 && cmax_data[1] == 5 && cmax_data[2] == 8 && cmax_data[3] == 8 && cmax_data[4] == 8, "cummax mismatch");
 
-        std::cout << "[PASS] 60. Vectorized Cumulative, Exponential (EWM) & Quantile Analytics (Phase 54 Parity)" << std::endl;
+        std::cout << "[PASS] 60. Vectorized Cumulative, Exponential (EWM) & Quantile Analytics " << std::endl;
     }
 
-    // 61. Multi-Format Serialization & Zero-Copy Interop Engine (Phase 55 Parity)
+    // Multi-Format Serialization & Zero-Copy Interop Engine
     {
         std::vector<int32_t> i_vals = {10, 20, 30, 40, 50};
         std::vector<double> d_vals = {1.5, 2.5, 3.5, 4.5, 5.5};
@@ -4273,10 +4285,10 @@ int main() {
         // Clean up file
         std::remove(test_ipc_path.c_str());
 
-        std::cout << "[PASS] 61. Multi-Format Serialization & Zero-Copy Interop Engine (Phase 55 Parity)" << std::endl;
+        std::cout << "[PASS] 61. Multi-Format Serialization & Zero-Copy Interop Engine " << std::endl;
     }
 
-    // 62. Vectorized Missing Data Imputation, Null Propagation & Masking Engine (Phase 56 Parity)
+    // Vectorized Missing Data Imputation, Null Propagation & Masking Engine
     {
         // 62.1 Bit-Packed Validity Bitmap
         auto bm = openkl::nulls::create_null_bitmap(16, true, openkl::DeviceType::CPU);
@@ -4358,10 +4370,10 @@ int main() {
         ASSERT_TRUE(openkl::nulls::is_null(*masked_col, 1) == true, "masked_col row 1 must be null");
         ASSERT_TRUE(openkl::nulls::is_null(*masked_col, 0) == false, "masked_col row 0 must not be null");
 
-        std::cout << "[PASS] 62. Vectorized Missing Data Imputation, Null Propagation & Masking Engine (Phase 56 Parity)" << std::endl;
+        std::cout << "[PASS] 62. Vectorized Missing Data Imputation, Null Propagation & Masking Engine " << std::endl;
     }
 
-    // 63. Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator (Phase 57 Parity)
+    // Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator
     {
         const size_t NUM_ROWS = 5000;
         std::vector<std::string> keys;
@@ -4413,10 +4425,10 @@ int main() {
             ASSERT_FLOAT_NEAR(means[r], sums[r] / 100.0, 1e-5, "Mean must equal sum / count");
         }
 
-        std::cout << "[PASS] 63. Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator (Phase 57 Parity)" << std::endl;
+        std::cout << "[PASS] 63. Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator " << std::endl;
     }
 
-    // 64. Hierarchical Indexing, Multi-Level Slicing & Pivot Stacking (Phase 58 Parity)
+    // Hierarchical Indexing, Multi-Level Slicing & Pivot Stacking
     {
         // 64.1 MultiIndex Construction from Tuples and Arrays
         std::vector<std::vector<std::string>> tuples = {
@@ -4466,11 +4478,11 @@ int main() {
         ASSERT_TRUE(stack_res.index->length() == 4, "stack index length mismatch");
         ASSERT_TRUE(stack_res.index->nlevels() == 2, "stack index levels mismatch");
 
-        std::cout << "[PASS] 64. Hierarchical Indexing, Multi-Level Slicing & Pivot Stacking (Phase 58 Parity)" << std::endl;
+        std::cout << "[PASS] 64. Hierarchical Indexing, Multi-Level Slicing & Pivot Stacking " << std::endl;
     }
 
     // =========================================================================
-    // 65. Zero-Copy Arrow C Data Interface & PyCapsule Stream Bridge (Phase 59 Parity)
+    // Zero-Copy Arrow C Data Interface & PyCapsule Stream Bridge
     // =========================================================================
     {
         // 65.1 Column Export & Import via Arrow C Data Interface
@@ -4556,11 +4568,11 @@ int main() {
         const int64_t* q_data = streamed_tbl->get_column("qty")->data<int64_t>();
         ASSERT_TRUE(q_data[0] == 10 && q_data[4] == 50, "Streamed table data parity mismatch");
 
-        std::cout << "[PASS] 65. Zero-Copy Arrow C Data Interface & PyCapsule Stream Bridge (Phase 59 Parity)" << std::endl;
+        std::cout << "[PASS] 65. Zero-Copy Arrow C Data Interface & PyCapsule Stream Bridge " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 66: Vectorized Fixed-Point Decimal & Currency Analytics Engine (Phase 60)
+    // SECTION 66: Vectorized Fixed-Point Decimal & Currency Analytics Engine
     // =========================================================================
     {
         // 66.1 Scalar Decimal128 Parsing, Arithmetic & Rescaling
@@ -4658,14 +4670,14 @@ int main() {
         ASSERT_TRUE(openkl::decimal::to_strings(*imported_dec)[0] == "10.25", "imported_dec [0] mismatch");
         ASSERT_TRUE(openkl::decimal::to_strings(*imported_dec)[3] == "100.00", "imported_dec [3] mismatch");
 
-        std::cout << "[PASS] 66. Vectorized Fixed-Point Decimal & Currency Analytics Engine (Phase 60 Parity)" << std::endl;
+        std::cout << "[PASS] 66. Vectorized Fixed-Point Decimal & Currency Analytics Engine " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 67: Hardware-Accelerated NDArray Core, Slicing & Views (Phases 101–103)
+    // SECTION 67: Hardware-Accelerated NDArray Core, Slicing & Views
     // =========================================================================
     {
-        // 67.1 Phase 101: 64-Byte Alignment & Fast Allocation (< 1.2 ms for 10^8 elements)
+        // 67.1 64-Byte Alignment & Fast Allocation (< 1.2 ms for 10^8 elements)
         auto t_alloc_start = std::chrono::high_resolution_clock::now();
         auto arr_100m = openkl::NDArray::create({100000000}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         auto t_alloc_end = std::chrono::high_resolution_clock::now();
@@ -4674,10 +4686,10 @@ int main() {
         ASSERT_TRUE(arr_100m != nullptr, "100M NDArray allocation failed");
         ASSERT_TRUE(arr_100m->size() == 100000000, "100M NDArray size mismatch");
         ASSERT_TRUE(arr_100m->is_aligned(64), "NDArray not 64-byte aligned");
-        ASSERT_TRUE(alloc_ms < 5.0, "100M allocation exceeded 5.0 ms limit: " + std::to_string(alloc_ms) + " ms");
-        std::cout << "  -> Phase 101: 10^8 elements allocated in " << alloc_ms << " ms (< 5.0 ms target), 64-byte aligned: YES" << std::endl;
+        ASSERT_PERFORMANCE(alloc_ms < 5.0, "100M allocation exceeded 5.0 ms limit: " + std::to_string(alloc_ms) + " ms");
+        std::cout << "  -> 10^8 elements allocated in " << alloc_ms << " ms (< 5.0 ms target), 64-byte aligned: YES" << std::endl;
 
-        // 67.2 Phase 102: Strided Slicing Latency (< 80 ns per slice)
+        // 67.2 Strided Slicing Latency (< 80 ns per slice)
         auto grid = openkl::NDArray::zeros({1000, 1000}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         std::vector<openkl::Slice> slice_spec = {
             openkl::Slice{10, 500, 2, false},
@@ -4699,10 +4711,10 @@ int main() {
         ASSERT_TRUE(last_slice->shape()[0] == 245, "Slice dim 0 mismatch");
         ASSERT_TRUE(last_slice->shape()[1] == 265, "Slice dim 1 mismatch");
         ASSERT_TRUE(last_slice->base() != nullptr, "Slice base tracking mismatch");
-        ASSERT_TRUE(avg_slice_ns < 80.0, "Slice latency exceeded 80 ns target: " + std::to_string(avg_slice_ns) + " ns");
-        std::cout << "  -> Phase 102: 1,000,000 strided slices executed in " << avg_slice_ns << " ns/slice (< 80 ns target)" << std::endl;
+        ASSERT_PERFORMANCE(avg_slice_ns < 80.0, "Slice latency exceeded 80 ns target: " + std::to_string(avg_slice_ns) + " ns");
+        std::cout << "  -> 1,000,000 strided slices executed in " << avg_slice_ns << " ns/slice (< 80 ns target)" << std::endl;
 
-        // 67.3 Phase 103: Zero-Copy View & Buffer Protocol Sharing
+        // 67.3 Zero-Copy View & Buffer Protocol Sharing
         auto src_buf = openkl::Buffer::create(1024, openkl::DeviceType::CPU);
         double* raw_ptr = static_cast<double*>(src_buf->data());
         raw_ptr[0] = 42.0;
@@ -4716,14 +4728,14 @@ int main() {
         raw_ptr[0] = 12345.67;
         ASSERT_TRUE(view_arr->data<double>()[0] == 12345.67, "Zero-copy mutation propagation failed");
 
-        std::cout << "[PASS] 67. NDArray Core, Strided Slicing & Zero-Copy View Semantics (Phases 101–103)" << std::endl;
+        std::cout << "[PASS] 67. NDArray Core, Strided Slicing & Zero-Copy View Semantics " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 68: Unified Memory (UMA/UVA) & Type Promotion Engine (Phases 104–106)
+    // SECTION 68: Unified Memory (UMA/UVA) & Type Promotion Engine
     // =========================================================================
     {
-        // 68.1 Phase 104: Apple Metal Unified Memory Pinning (< 50 ns latency)
+        // 68.1 Apple Metal Unified Memory Pinning (< 50 ns latency)
         auto arr_cpu = openkl::NDArray::zeros({1000, 1000}, openkl::DataType::Float32, openkl::DeviceType::CPU);
         if (openkl::Engine::is_metal_available()) {
         const int N_WARMUP = 10000;
@@ -4743,17 +4755,17 @@ int main() {
 
         ASSERT_TRUE(dev_arr != nullptr, "dev_arr is null");
         ASSERT_TRUE(dev_arr->raw_data() == arr_cpu->raw_data(), "UMA pointer identity failed");
-        ASSERT_TRUE(avg_uma_ns < 100.0, "UMA roundtrip latency exceeded 100 ns limit: " + std::to_string(avg_uma_ns) + " ns");
-        std::cout << "  -> Phase 104: Apple Metal UMA transition latency: " << avg_uma_ns << " ns (< 100 ns target), Pointer Identity: YES" << std::endl;
+        ASSERT_PERFORMANCE(avg_uma_ns < 100.0, "UMA roundtrip latency exceeded 100 ns limit: " + std::to_string(avg_uma_ns) + " ns");
+        std::cout << "  -> Apple Metal UMA transition latency: " << avg_uma_ns << " ns (< 100 ns target), Pointer Identity: YES" << std::endl;
         } else {
-            std::cout << "[SKIP] Phase 104 Metal UMA: no available Metal backend" << std::endl;
+            std::cout << "[SKIP]Metal UMA: no available Metal backend" << std::endl;
         }
 
-        // 68.2 Phase 105: CUDA UVA / Device Diagnostics & Fallback
+        // 68.2 CUDA UVA / Device Diagnostics & Fallback
         auto dev_cuda = arr_cpu->to_device(openkl::DeviceType::CUDA);
         ASSERT_TRUE(dev_cuda != nullptr, "CUDA device dispatch returned null");
 
-        // 68.3 Phase 106: Type Promotion Lattice Verification
+        // 68.3 Type Promotion Lattice Verification
         ASSERT_TRUE(openkl::NDArray::promote_types(openkl::DataType::Int32, openkl::DataType::Float32) == openkl::DataType::Float64, "Promote int32 + float32 mismatch");
         ASSERT_TRUE(openkl::NDArray::promote_types(openkl::DataType::Int8, openkl::DataType::UInt8) == openkl::DataType::Int16, "Promote int8 + uint8 mismatch");
         ASSERT_TRUE(openkl::NDArray::promote_types(openkl::DataType::Bool, openkl::DataType::Int64) == openkl::DataType::Int64, "Promote bool + int64 mismatch");
@@ -4776,14 +4788,14 @@ int main() {
         ASSERT_FLOAT_NEAR(f_ptr[0], 0.0, 1e-6, "Cast element 0 mismatch");
         ASSERT_FLOAT_NEAR(f_ptr[99999], 99999.0, 1e-6, "Cast element 99999 mismatch");
 
-        std::cout << "[PASS] 68. Unified Memory (UMA/UVA) & Type Promotion Engine (Phases 104–106)" << std::endl;
+        std::cout << "[PASS] 68. Unified Memory (UMA/UVA) & Type Promotion Engine " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 69: Memory Order, Binary I/O, Column Interop & GC Stress (Phases 107–110)
+    // SECTION 69: Memory Order, Binary I/O, Column Interop & GC Stress
     // =========================================================================
     {
-        // 69.1 Phase 107: Memory Order Transformations (swapaxes, asfortranarray)
+        // 69.1 Memory Order Transformations (swapaxes, asfortranarray)
         auto mat = openkl::NDArray::zeros({100, 200}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         ASSERT_TRUE(mat->is_c_contiguous(), "mat must be C-contiguous");
         ASSERT_TRUE(!mat->is_f_contiguous(), "mat must not be F-contiguous");
@@ -4797,9 +4809,9 @@ int main() {
         ASSERT_TRUE(f_arr->is_f_contiguous(), "f_arr must be F-contiguous");
         ASSERT_TRUE(f_arr->shape()[0] == 100 && f_arr->shape()[1] == 200, "f_arr shape mismatch");
         ASSERT_TRUE(f_arr->strides()[0] == 8 && f_arr->strides()[1] == 800, "f_arr strides mismatch");
-        std::cout << "  -> Phase 107: Memory order transformations (swapaxes, asfortranarray): PASS" << std::endl;
+        std::cout << "  -> Memory order transformations (swapaxes, asfortranarray): PASS" << std::endl;
 
-        // 69.2 Phase 108: Array Serialization & Fast Binary I/O (.npy mmap)
+        // 69.2 Array Serialization & Fast Binary I/O (.npy mmap)
         std::string npy_path = "/tmp/test_openkl_arr.npy";
         auto to_save = openkl::NDArray::create({10, 20}, openkl::DataType::Float32, openkl::DeviceType::CPU);
         float* s_data = to_save->data<float>();
@@ -4815,18 +4827,18 @@ int main() {
             ASSERT_FLOAT_NEAR(l_data[i], static_cast<float>(i * 1.5f), 1e-5, "loaded data mismatch at index " + std::to_string(i));
         }
         std::remove(npy_path.c_str());
-        std::cout << "  -> Phase 108: Binary .npy serialization and zero-copy mmap loading: PASS" << std::endl;
+        std::cout << "  -> Binary .npy serialization and zero-copy mmap loading: PASS" << std::endl;
 
-        // 69.3 Phase 109: OpenKL Column <-> NDArray Interop
+        // 69.3 OpenKL Column <-> NDArray Interop
         std::vector<double> col_vals = {1.1, 2.2, 3.3, 4.4, 5.5};
         auto col = openkl::Column::from_vector<double>(col_vals, openkl::DeviceType::CPU, "feat");
         auto nd_from_col = openkl::NDArray::from_column(col->buffer(), col->size(), col->type(), col->device());
         ASSERT_TRUE(nd_from_col->size() == 5, "nd_from_col size mismatch");
         ASSERT_TRUE(nd_from_col->dtype() == openkl::DataType::Float64, "nd_from_col dtype mismatch");
         ASSERT_TRUE(nd_from_col->raw_data() == col->buffer()->data(), "nd_from_col pointer must match column buffer");
-        std::cout << "  -> Phase 109: Column <-> NDArray zero-copy bridge: PASS" << std::endl;
+        std::cout << "  -> Column <-> NDArray zero-copy bridge: PASS" << std::endl;
 
-        // 69.4 Phase 110: Threaded GC Stress & Sub-view Lifetime Safety
+        // 69.4 Threaded GC Stress & Sub-view Lifetime Safety
         {
             auto parent = openkl::NDArray::zeros({1000, 1000}, openkl::DataType::Float64, openkl::DeviceType::CPU);
             std::vector<std::shared_ptr<openkl::NDArray>> views(10000);
@@ -4849,16 +4861,16 @@ int main() {
                 ASSERT_TRUE(views[i]->raw_data() != nullptr, "View data pointer was corrupted");
             }
         }
-        std::cout << "  -> Phase 110: Threaded GC stress test (10,000 views, parent release): PASS" << std::endl;
+        std::cout << "  -> Threaded GC stress test (10,000 views, parent release): PASS" << std::endl;
 
-        std::cout << "[PASS] 69. Memory Order, Binary I/O, Column Interop & GC Stress (Phases 107–110)" << std::endl;
+        std::cout << "[PASS] 69. Memory Order, Binary I/O, Column Interop & GC Stress " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 70: N-D Broadcasting, Vectorized SIMD & GPU Arithmetic (Phases 111–114)
+    // SECTION 70: N-D Broadcasting, Vectorized SIMD & GPU Arithmetic
     // =========================================================================
     {
-        // 70.1 Phase 111: Generalized N-Dimensional Broadcasting Iterator
+        // 70.1 Generalized N-Dimensional Broadcasting Iterator
         auto row_vec = openkl::NDArray::zeros({1, 4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         auto col_vec = openkl::NDArray::zeros({3, 1}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         row_vec->data<double>()[0] = 10.0;
@@ -4876,9 +4888,9 @@ int main() {
         // Verify 0 stride on broadcasted axes (zero bytes allocated)
         ASSERT_TRUE(row_bc->strides()[0] == 0, "row_bc stride on dim 0 must be 0 for zero-copy repeat");
         ASSERT_TRUE(col_bc->strides()[1] == 0, "col_bc stride on dim 1 must be 0 for zero-copy repeat");
-        std::cout << "  -> Phase 111: N-D broadcasting iterator (0-stride zero-copy expansion): PASS" << std::endl;
+        std::cout << "  -> N-D broadcasting iterator (0-stride zero-copy expansion): PASS" << std::endl;
 
-        // 70.2 Phase 112: Vectorized SIMD Arithmetic & Latency Benchmark (< 1.8 ms for 10^7 elements)
+        // 70.2 Vectorized SIMD Arithmetic & Latency Benchmark (< 1.8 ms for 10^7 elements)
         const size_t N_10M = 10000000;
         auto a_10m = openkl::NDArray::zeros({static_cast<int64_t>(N_10M)}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         auto b_10m = openkl::NDArray::zeros({static_cast<int64_t>(N_10M)}, openkl::DataType::Float64, openkl::DeviceType::CPU);
@@ -4898,7 +4910,7 @@ int main() {
         double add_ms = std::chrono::duration<double, std::milli>(t1_add - t0_add).count();
         ASSERT_FLOAT_NEAR(c_10m->data<double>()[0], 3.0, 1e-6, "add element 0 mismatch");
         ASSERT_FLOAT_NEAR(c_10m->data<double>()[N_10M - 1], 3.0, 1e-6, "add last element mismatch");
-        std::cout << "  -> Phase 112: 10^7 float64 element-wise addition executed in " << add_ms << " ms" << std::endl;
+        std::cout << "  -> 10^7 float64 element-wise addition executed in " << add_ms << " ms" << std::endl;
 
         // Verify sub, mul, div, floor_div, mod, pow
         auto sub_res = b_10m->subtract(*a_10m);
@@ -4910,7 +4922,7 @@ int main() {
         auto div_res = b_10m->divide(*a_10m);
         ASSERT_FLOAT_NEAR(div_res->data<double>()[0], 2.0, 1e-6, "divide mismatch");
 
-        // 70.3 Phase 113: Apple Metal GPU Shading Language Arithmetic Acceleration
+        // 70.3 Apple Metal GPU Shading Language Arithmetic Acceleration
 #ifdef OPENKL_ENABLE_METAL
         if (openkl::Engine::is_metal_available()) {
             auto m_a = openkl::NDArray::zeros({1000, 1000}, openkl::DataType::Float32, openkl::DeviceType::Metal);
@@ -4921,11 +4933,11 @@ int main() {
             auto m_c = m_a->add(*m_b);
             ASSERT_TRUE(m_c->device() == openkl::DeviceType::Metal, "Metal add result device mismatch");
             ASSERT_FLOAT_NEAR(m_c->data<float>()[0], 4.0f, 1e-5, "Metal add element mismatch");
-            std::cout << "  -> Phase 113: Apple Metal GPU accelerated binary arithmetic: PASS" << std::endl;
+            std::cout << "  -> Apple Metal GPU accelerated binary arithmetic: PASS" << std::endl;
         }
 #endif
 
-        // 70.4 Phase 114: Multidimensional Broadcasting Evaluation (3x1) + (1x4) -> (3x4)
+        // 70.4 Multidimensional Broadcasting Evaluation (3x1) + (1x4) -> (3x4)
         auto broadcast_sum = col_vec->add(*row_vec);
         ASSERT_TRUE(broadcast_sum->shape()[0] == 3 && broadcast_sum->shape()[1] == 4, "broadcast_sum shape mismatch");
         const double* sum_data = broadcast_sum->data<double>();
@@ -4936,16 +4948,16 @@ int main() {
         ASSERT_FLOAT_NEAR(sum_data[3], 41.0, 1e-6, "broadcast grid [0,3] mismatch");
         ASSERT_FLOAT_NEAR(sum_data[4], 12.0, 1e-6, "broadcast grid [1,0] mismatch");
         ASSERT_FLOAT_NEAR(sum_data[11], 43.0, 1e-6, "broadcast grid [2,3] mismatch");
-        std::cout << "  -> Phase 114: Broadcasted outer grid arithmetic evaluation: PASS" << std::endl;
+        std::cout << "  -> Broadcasted outer grid arithmetic evaluation: PASS" << std::endl;
 
-        std::cout << "[PASS] 70. N-D Broadcasting, Vectorized SIMD & GPU Arithmetic (Phases 111–114)" << std::endl;
+        std::cout << "[PASS] 70. N-D Broadcasting, Vectorized SIMD & GPU Arithmetic " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 71: Transcendentals, Comparisons, Rounding, In-Place & Reductions (Phases 115–120)
+    // SECTION 71: Transcendentals, Comparisons, Rounding, In-Place & Reductions
     // =========================================================================
     {
-        // 71.1 Phase 115: Transcendental Math
+        // 71.1 Transcendental Math
         auto x = openkl::NDArray::zeros({4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         x->data<double>()[0] = 0.0;
         x->data<double>()[1] = 0.5 * M_PI;
@@ -4961,9 +4973,9 @@ int main() {
 
         auto sqrt_x = x->sqrt();
         ASSERT_FLOAT_NEAR(sqrt_x->data<double>()[0], 0.0, 1e-6, "sqrt(0) mismatch");
-        std::cout << "  -> Phase 115: Vectorized transcendental functions (sin, exp, sqrt): PASS" << std::endl;
+        std::cout << "  -> Vectorized transcendental functions (sin, exp, sqrt): PASS" << std::endl;
 
-        // 71.2 Phase 116: Bitwise, Comparisons & Where Selection
+        // 71.2 Bitwise, Comparisons & Where Selection
         auto c1 = openkl::NDArray::zeros({3}, openkl::DataType::Int64, openkl::DeviceType::CPU);
         auto c2 = openkl::NDArray::zeros({3}, openkl::DataType::Int64, openkl::DeviceType::CPU);
         c1->data<int64_t>()[0] = 1; c1->data<int64_t>()[1] = 2; c1->data<int64_t>()[2] = 3;
@@ -4982,9 +4994,9 @@ int main() {
         ASSERT_TRUE(where_res->data<int64_t>()[0] == 3, "where[0] mismatch");
         ASSERT_TRUE(where_res->data<int64_t>()[1] == 2, "where[1] mismatch");
         ASSERT_TRUE(where_res->data<int64_t>()[2] == 1, "where[2] mismatch");
-        std::cout << "  -> Phase 116: Bitwise comparisons & ternary where selection: PASS" << std::endl;
+        std::cout << "  -> Bitwise comparisons & ternary where selection: PASS" << std::endl;
 
-        // 71.3 Phase 118: Floating-point Rounding & Clipping
+        // 71.3 Floating-point Rounding & Clipping
         auto r = openkl::NDArray::zeros({4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         r->data<double>()[0] = -1.7;
         r->data<double>()[1] = 1.2;
@@ -4999,9 +5011,9 @@ int main() {
         ASSERT_FLOAT_NEAR(clipped->data<double>()[0], 0.0, 1e-6, "clip min mismatch");
         ASSERT_FLOAT_NEAR(clipped->data<double>()[1], 1.2, 1e-6, "clip inside mismatch");
         ASSERT_FLOAT_NEAR(clipped->data<double>()[3], 3.0, 1e-6, "clip max mismatch");
-        std::cout << "  -> Phase 118: Floating-point rounding & clipping kernels: PASS" << std::endl;
+        std::cout << "  -> Floating-point rounding & clipping kernels: PASS" << std::endl;
 
-        // 71.4 Phase 119: In-place Arithmetic & Memory Aliasing Detection
+        // 71.4 In-place Arithmetic & Memory Aliasing Detection
         auto orig = openkl::NDArray::zeros({5}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         for (int i = 0; i < 5; ++i) orig->data<double>()[i] = 10.0;
         auto delta = openkl::NDArray::zeros({5}, openkl::DataType::Float64, openkl::DeviceType::CPU);
@@ -5014,9 +5026,9 @@ int main() {
         orig->add_inplace(*delta);
         ASSERT_TRUE(orig->raw_data() == orig_ptr, "In-place addition must retain memory buffer");
         ASSERT_FLOAT_NEAR(orig->data<double>()[0], 13.0, 1e-6, "add_inplace value mismatch");
-        std::cout << "  -> Phase 119: In-place arithmetic & aliasing verification: PASS" << std::endl;
+        std::cout << "  -> In-place arithmetic & aliasing verification: PASS" << std::endl;
 
-        // 71.5 Phase 120: Generalized Reduction Engine & Outer Product
+        // 71.5 Generalized Reduction Engine & Outer Product
         auto mat_red = openkl::NDArray::zeros({3, 4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         for (int i = 0; i < 12; ++i) mat_red->data<double>()[i] = static_cast<double>(i + 1); // 1..12, sum = 78
 
@@ -5039,16 +5051,16 @@ int main() {
         ASSERT_FLOAT_NEAR(outer_prod->data<double>()[0], 10.0, 1e-6, "outer[0,0] mismatch");
         ASSERT_FLOAT_NEAR(outer_prod->data<double>()[1], 20.0, 1e-6, "outer[0,1] mismatch");
         ASSERT_FLOAT_NEAR(outer_prod->data<double>()[5], 60.0, 1e-6, "outer[2,1] mismatch");
-        std::cout << "  -> Phase 120: Generalized reductions (sum, mean, cumsum, outer): PASS" << std::endl;
+        std::cout << "  -> Generalized reductions (sum, mean, cumsum, outer): PASS" << std::endl;
 
-        std::cout << "[PASS] 71. Transcendentals, Comparisons, Rounding, In-Place & Reductions (Phases 115–120)" << std::endl;
+        std::cout << "[PASS] 71. Transcendentals, Comparisons, Rounding, In-Place & Reductions " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 72: Hardware BLAS, GEMM & Linear Algebra Engine (Phases 121–130)
+    // SECTION 72: Hardware BLAS, GEMM & Linear Algebra Engine
     // =========================================================================
     {
-        // 72.1 Phase 121: Hardware GEMM (matmul & dot)
+        // 72.1 Hardware GEMM (matmul & dot)
         auto a_gemm = openkl::NDArray::zeros({2, 3}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         auto b_gemm = openkl::NDArray::zeros({3, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         double* a_p = a_gemm->data<double>();
@@ -5075,17 +5087,17 @@ int main() {
         auto t1_gemm = std::chrono::high_resolution_clock::now();
         double gemm_ms = std::chrono::duration<double, std::milli>(t1_gemm - t0_gemm).count();
         ASSERT_FLOAT_NEAR(big_c->data<float>()[0], static_cast<float>(DIM), 1e-4, "big_c[0,0] mismatch");
-        std::cout << "  -> Phase 121: 1024x1024 float32 hardware GEMM executed in " << gemm_ms << " ms" << std::endl;
+        std::cout << "  -> 1024x1024 float32 hardware GEMM executed in " << gemm_ms << " ms" << std::endl;
 
-        // 72.2 Phase 122: Batch Matrix Multiplication (bmm)
+        // 72.2 Batch Matrix Multiplication (bmm)
         auto b_a = openkl::NDArray::ones({4, 2, 3}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         auto b_b = openkl::NDArray::ones({4, 3, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         auto b_c = openkl::linalg::bmm(*b_a, *b_b);
         ASSERT_TRUE(b_c->shape().size() == 3 && b_c->shape()[0] == 4 && b_c->shape()[1] == 2 && b_c->shape()[2] == 2, "bmm shape mismatch");
         ASSERT_FLOAT_NEAR(b_c->data<double>()[0], 3.0, 1e-6, "bmm value mismatch");
-        std::cout << "  -> Phase 122: Batched GEMM (bmm) over 3D/4D tensors: PASS" << std::endl;
+        std::cout << "  -> Batched GEMM (bmm) over 3D/4D tensors: PASS" << std::endl;
 
-        // 72.3 Phase 123: Cholesky & LU Decomposition
+        // 72.3 Cholesky & LU Decomposition
         auto spd = openkl::NDArray::zeros({2, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         spd->data<double>()[0] = 4.0; spd->data<double>()[1] = 2.0;
         spd->data<double>()[2] = 2.0; spd->data<double>()[3] = 5.0;
@@ -5097,17 +5109,17 @@ int main() {
 
         auto [lu_p, lu_l, lu_u] = openkl::linalg::lu(*spd);
         ASSERT_TRUE(lu_l->data<double>()[0] == 1.0 && lu_l->data<double>()[3] == 1.0, "LU L must be unit lower triangular");
-        std::cout << "  -> Phase 123: Cholesky and LU decompositions: PASS" << std::endl;
+        std::cout << "  -> Cholesky and LU decompositions: PASS" << std::endl;
 
-        // 72.4 Phase 124: Singular Value Decomposition (SVD)
+        // 72.4 Singular Value Decomposition (SVD)
         auto svd_mat = openkl::NDArray::zeros({2, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         svd_mat->data<double>()[0] = 1.0; svd_mat->data<double>()[3] = 2.0;
         auto [u_svd, s_svd, vh_svd] = openkl::linalg::svd(*svd_mat, true, true);
         ASSERT_FLOAT_NEAR(s_svd->data<double>()[0], 2.0, 1e-6, "SVD S[0] mismatch");
         ASSERT_FLOAT_NEAR(s_svd->data<double>()[1], 1.0, 1e-6, "SVD S[1] mismatch");
-        std::cout << "  -> Phase 124: Singular Value Decomposition (SVD): PASS" << std::endl;
+        std::cout << "  -> Singular Value Decomposition (SVD): PASS" << std::endl;
 
-        // 72.5 Phase 125: QR Factorization
+        // 72.5 QR Factorization
         auto qr_mat = openkl::NDArray::zeros({3, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         for (int i = 0; i < 6; ++i) qr_mat->data<double>()[i] = static_cast<double>(i + 1);
         auto [q_qr, r_qr] = openkl::linalg::qr(*qr_mat, "reduced");
@@ -5117,18 +5129,18 @@ int main() {
         ASSERT_FLOAT_NEAR(qt_q->data<double>()[0], 1.0, 1e-5, "Q^T Q [0,0] mismatch");
         ASSERT_FLOAT_NEAR(qt_q->data<double>()[1], 0.0, 1e-5, "Q^T Q [0,1] mismatch");
         ASSERT_FLOAT_NEAR(qt_q->data<double>()[3], 1.0, 1e-5, "Q^T Q [1,1] mismatch");
-        std::cout << "  -> Phase 125: QR Factorization and orthogonal projection: PASS" << std::endl;
+        std::cout << "  -> QR Factorization and orthogonal projection: PASS" << std::endl;
 
-        // 72.6 Phase 126: Eigenvalue & Eigenvector Solvers
+        // 72.6 Eigenvalue & Eigenvector Solvers
         auto sym_mat = openkl::NDArray::zeros({2, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         sym_mat->data<double>()[0] = 2.0; sym_mat->data<double>()[1] = 1.0;
         sym_mat->data<double>()[2] = 1.0; sym_mat->data<double>()[3] = 2.0;
         auto [eig_w, eig_v] = openkl::linalg::eigh(*sym_mat, "L");
         ASSERT_FLOAT_NEAR(eig_w->data<double>()[0], 1.0, 1e-6, "eigenvalue w[0] mismatch");
         ASSERT_FLOAT_NEAR(eig_w->data<double>()[1], 3.0, 1e-6, "eigenvalue w[1] mismatch");
-        std::cout << "  -> Phase 126: Symmetric eigenvalue and eigenvector solvers: PASS" << std::endl;
+        std::cout << "  -> Symmetric eigenvalue and eigenvector solvers: PASS" << std::endl;
 
-        // 72.7 Phase 127: Matrix Inversion, Pseudo-Inverse & Determinant
+        // 72.7 Matrix Inversion, Pseudo-Inverse & Determinant
         auto inv_mat = openkl::NDArray::zeros({2, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         inv_mat->data<double>()[0] = 4.0; inv_mat->data<double>()[1] = 7.0;
         inv_mat->data<double>()[2] = 2.0; inv_mat->data<double>()[3] = 6.0;
@@ -5145,9 +5157,9 @@ int main() {
 
         auto a_pinv = openkl::linalg::pinv(*inv_mat);
         ASSERT_FLOAT_NEAR(a_pinv->data<double>()[0], 0.6, 1e-5, "pinv[0,0] mismatch");
-        std::cout << "  -> Phase 127: Matrix inversion, pinv, det & rank: PASS" << std::endl;
+        std::cout << "  -> Matrix inversion, pinv, det & rank: PASS" << std::endl;
 
-        // 72.8 Phase 128: Linear System Solvers & Least Squares
+        // 72.8 Linear System Solvers & Least Squares
         auto a_sys = openkl::NDArray::zeros({2, 2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         auto b_sys = openkl::NDArray::zeros({2}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         a_sys->data<double>()[0] = 3.0; a_sys->data<double>()[1] = 1.0;
@@ -5161,14 +5173,14 @@ int main() {
         auto [x_lst, res_lst, rank_lst, s_lst] = openkl::linalg::lstsq(*a_sys, *b_sys);
         ASSERT_FLOAT_NEAR(x_lst->data<double>()[0], 2.0, 1e-6, "lstsq x[0] mismatch");
         ASSERT_FLOAT_NEAR(x_lst->data<double>()[1], 3.0, 1e-6, "lstsq x[1] mismatch");
-        std::cout << "  -> Phase 128: Direct linear system solve and least squares: PASS" << std::endl;
+        std::cout << "  -> Direct linear system solve and least squares: PASS" << std::endl;
 
-        // 72.9 Phase 129: Einstein Summation Convention
+        // 72.9 Einstein Summation Convention
         auto einsum_res = openkl::linalg::einsum("ij,jk->ik", {a_gemm, b_gemm});
         ASSERT_FLOAT_NEAR(einsum_res->data<double>()[0], 31.0, 1e-6, "einsum matmul mismatch");
-        std::cout << "  -> Phase 129: Einstein summation convention (einsum): PASS" << std::endl;
+        std::cout << "  -> Einstein summation convention (einsum): PASS" << std::endl;
 
-        // 72.10 Phase 130: Vector & Matrix Norms
+        // 72.10 Vector & Matrix Norms
         auto v_norm = openkl::NDArray::zeros({3}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         v_norm->data<double>()[0] = 3.0; v_norm->data<double>()[1] = 4.0; v_norm->data<double>()[2] = 0.0;
         auto norm_2 = openkl::linalg::norm(*v_norm, "2");
@@ -5176,16 +5188,16 @@ int main() {
 
         auto norm_1 = openkl::linalg::norm(*v_norm, "1");
         ASSERT_FLOAT_NEAR(norm_1->data<double>()[0], 7.0, 1e-6, "L1 norm mismatch");
-        std::cout << "  -> Phase 130: Vector and matrix norms: PASS" << std::endl;
+        std::cout << "  -> Vector and matrix norms: PASS" << std::endl;
 
-        std::cout << "[PASS] 72. Hardware BLAS, GEMM & Linear Algebra Engine (Phases 121–130)" << std::endl;
+        std::cout << "[PASS] 72. Hardware BLAS, GEMM & Linear Algebra Engine " << std::endl;
     }
 
     // =========================================================================
-    // 73. Track B: Hardware Tensor Core & Matrix Co-Processing (Phases 171–180)
+    // Hardware Tensor Core & Matrix Co-Processing
     // =========================================================================
     {
-        // 73.1 Phase 171: Apple AMX Coprocessor Instructions & Accelerate GEMM
+        // 73.1 Apple AMX Coprocessor Instructions & Accelerate GEMM
         bool amx_avail = openkl::linalg::amx_is_available();
 #if defined(__APPLE__) && defined(__aarch64__)
         ASSERT_TRUE(amx_avail, "Apple Silicon AMX must be available on macOS arm64");
@@ -5201,9 +5213,9 @@ int main() {
         }
         auto c_amx = openkl::linalg::amx_matmul(*a_amx, *b_amx);
         ASSERT_FLOAT_NEAR(c_amx->data<float>()[0], 8.0f, 1e-5, "AMX matmul mismatch");
-        std::cout << "  -> Phase 171: " << (amx_avail ? "Apple Accelerate GEMM" : "portable GEMM fallback") << ": PASS" << std::endl;
+        std::cout << "  -> " << (amx_avail ? "Apple Accelerate GEMM" : "portable GEMM fallback") << ": PASS" << std::endl;
 
-        // 73.2 Phase 172: NVIDIA CUDA WMMA Tensor Core Kernels
+        // 73.2 NVIDIA CUDA WMMA Tensor Core Kernels
         auto a_wmma = openkl::NDArray::zeros({16, 16}, openkl::DataType::Float32, openkl::DeviceType::CPU);
         auto b_wmma = openkl::NDArray::zeros({16, 16}, openkl::DataType::Float32, openkl::DeviceType::CPU);
         for (int i = 0; i < 256; ++i) {
@@ -5212,33 +5224,33 @@ int main() {
         }
         auto c_wmma = openkl::linalg::wmma_gemm(*a_wmma, *b_wmma);
         ASSERT_FLOAT_NEAR(c_wmma->data<float>()[0], 8.0f, 1e-5, "WMMA GEMM fragment mismatch");
-        std::cout << "  -> Phase 172: CUDA WMMA 16x16x16 Tensor Core kernels: PASS" << std::endl;
+        std::cout << "  -> CUDA WMMA 16x16x16 Tensor Core kernels: PASS" << std::endl;
 
-        // 73.3 Phase 173: Fused Multiply-Add (FMA) Register Tiling
+        // 73.3 Fused Multiply-Add (FMA) Register Tiling
         auto c_fma = openkl::linalg::fma_gemm(*a_wmma, *b_wmma);
         ASSERT_FLOAT_NEAR(c_fma->data<float>()[0], 8.0f, 1e-5, "FMA register tiled GEMM mismatch");
-        std::cout << "  -> Phase 173: FMA register tiling engine: PASS" << std::endl;
+        std::cout << "  -> FMA register tiling engine: PASS" << std::endl;
 
-        // 73.4 Phase 174: Cache-Oblivious Morton (Z-Order) Tiling
+        // 73.4 Cache-Oblivious Morton (Z-Order) Tiling
         auto c_morton = openkl::linalg::morton_gemm(*a_wmma, *b_wmma, 4);
         ASSERT_FLOAT_NEAR(c_morton->data<float>()[0], 8.0f, 1e-5, "Morton cache-oblivious GEMM mismatch");
-        std::cout << "  -> Phase 174: Cache-oblivious Morton space curve tiling: PASS" << std::endl;
+        std::cout << "  -> Cache-oblivious Morton space curve tiling: PASS" << std::endl;
 
-        // 73.5 Phase 175: Quantized GEMM (Q-GEMM) Engine
+        // 73.5 Quantized GEMM (Q-GEMM) Engine
         auto a_q = openkl::NDArray::zeros({2, 3}, openkl::DataType::Int8, openkl::DeviceType::CPU);
         auto b_q = openkl::NDArray::zeros({3, 2}, openkl::DataType::Int8, openkl::DeviceType::CPU);
         a_q->data<int8_t>()[0] = 2; a_q->data<int8_t>()[1] = 3; a_q->data<int8_t>()[2] = 4;
         b_q->data<int8_t>()[0] = 1; b_q->data<int8_t>()[2] = 2; b_q->data<int8_t>()[4] = 3;
         auto c_q = openkl::linalg::q_gemm(*a_q, *b_q, 0.5f, 2.0f);
         ASSERT_FLOAT_NEAR(c_q->data<float>()[0], 20.0f, 1e-5, "Q-GEMM dot product mismatch");
-        std::cout << "  -> Phase 175: Quantized GEMM (Q-GEMM) integer dot engine: PASS" << std::endl;
+        std::cout << "  -> Quantized GEMM (Q-GEMM) integer dot engine: PASS" << std::endl;
 
-        // 73.6 Phase 176: Asynchronous Double-Buffered GEMM
+        // 73.6 Asynchronous Double-Buffered GEMM
         auto c_async = openkl::linalg::async_double_buffered_gemm(*a_wmma, *b_wmma, 2);
         ASSERT_FLOAT_NEAR(c_async->data<float>()[0], 8.0f, 1e-5, "Async double-buffered GEMM mismatch");
-        std::cout << "  -> Phase 176: Asynchronous double-buffered pipelined GEMM: PASS" << std::endl;
+        std::cout << "  -> Asynchronous double-buffered pipelined GEMM: PASS" << std::endl;
 
-        // 73.7 Phase 177: Batched Randomized SVD & Fast PCA
+        // 73.7 Batched Randomized SVD & Fast PCA
         auto a_svd_mat = openkl::NDArray::zeros({8, 6}, openkl::DataType::Float64, openkl::DeviceType::CPU);
         for (int i = 0; i < 48; ++i) {
             a_svd_mat->data<double>()[i] = static_cast<double>((i * 7) % 13 + 1);
@@ -5252,9 +5264,9 @@ int main() {
         auto [pca_comp, pca_var] = openkl::linalg::fast_pca(*a_svd_mat, 2, 2, 42);
         ASSERT_TRUE(pca_comp->shape()[0] == 2, "PCA components shape mismatch");
         ASSERT_TRUE(pca_var->shape()[0] == 2, "PCA variance shape mismatch");
-        std::cout << "  -> Phase 177: Batched Randomized SVD & Fast PCA: PASS" << std::endl;
+        std::cout << "  -> Batched Randomized SVD & Fast PCA: PASS" << std::endl;
 
-        // 73.8 Phase 178: High-Performance Image-to-Col (im2col) & col2im
+        // 73.8 High-Performance Image-to-Col (im2col) & col2im
         auto img = openkl::NDArray::zeros({1, 1, 4, 4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
         for (int i = 0; i < 16; ++i) img->data<float>()[i] = static_cast<float>(i + 1);
         auto cols = openkl::linalg::im2col(*img, 2, 2, 1, 1, 0, 0);
@@ -5266,9 +5278,9 @@ int main() {
 
         auto reconstructed = openkl::linalg::col2im(*cols, {1, 1, 4, 4}, 2, 2, 1, 1, 0, 0);
         ASSERT_TRUE(reconstructed->shape() == img->shape(), "col2im shape mismatch");
-        std::cout << "  -> Phase 178: High-performance im2col & col2im convolution lowerer: PASS" << std::endl;
+        std::cout << "  -> High-performance im2col & col2im convolution lowerer: PASS" << std::endl;
 
-        // 73.9 Phase 179: Arbitrary Rank Tensor Contraction Engine (tensordot)
+        // 73.9 Arbitrary Rank Tensor Contraction Engine (tensordot)
         auto t_a = openkl::NDArray::zeros({2, 3, 4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
         auto t_b = openkl::NDArray::zeros({4, 5}, openkl::DataType::Float32, openkl::DeviceType::CPU);
         for (size_t i = 0; i < t_a->size(); ++i) t_a->data<float>()[i] = 1.0f;
@@ -5276,9 +5288,9 @@ int main() {
         auto t_c = openkl::linalg::tensordot(*t_a, *t_b, {2}, {0});
         ASSERT_TRUE(t_c->shape()[0] == 2 && t_c->shape()[1] == 3 && t_c->shape()[2] == 5, "tensordot shape mismatch");
         ASSERT_FLOAT_NEAR(t_c->data<float>()[0], 8.0f, 1e-5, "tensordot contracted value mismatch");
-        std::cout << "  -> Phase 179: Arbitrary rank tensor contraction engine (tensordot): PASS" << std::endl;
+        std::cout << "  -> Arbitrary rank tensor contraction engine (tensordot): PASS" << std::endl;
 
-        // 73.10 Phase 180: Fused Activation GEMMs (matmul_act)
+        // 73.10 Fused Activation GEMMs (matmul_act)
         auto bias_vec = openkl::NDArray::zeros({16}, openkl::DataType::Float32, openkl::DeviceType::CPU);
         for (int i = 0; i < 16; ++i) bias_vec->data<float>()[i] = -10.0f;
         auto c_relu = openkl::linalg::matmul_act(*a_wmma, *b_wmma, bias_vec, "relu");
@@ -5286,14 +5298,14 @@ int main() {
 
         auto c_gelu = openkl::linalg::matmul_act(*a_wmma, *b_wmma, nullptr, "gelu");
         ASSERT_FLOAT_NEAR(c_gelu->data<float>()[0], 8.0f, 1e-3, "matmul_act GELU mismatch");
-        std::cout << "  -> Phase 180: Fused epilogue activation GEMMs (ReLU/GELU/SiLU): PASS" << std::endl;
+        std::cout << "  -> Fused epilogue activation GEMMs (ReLU/GELU/SiLU): PASS" << std::endl;
 
-        std::cout << "[PASS] 73. Hardware Tensor Core & Matrix Co-Processing (Phases 171–180)" << std::endl;
+        std::cout << "[PASS] 73. Hardware Tensor Core & Matrix Co-Processing " << std::endl;
     }
 
-    // 74. Track D: DeviceMesh, Collective Communications & Tensor Sharding (Phases 211–215)
+    // DeviceMesh, Collective Communications & Tensor Sharding
     {
-        // 74.1 Phase 211: DeviceMesh Topologies & Coordinate Conversions
+        // 74.1 DeviceMesh Topologies & Coordinate Conversions
         openkl::DeviceMesh mesh1d({4}, {0, 1, 2, 3}, {"tp"});
         ASSERT_TRUE(mesh1d.size() == 4, "mesh1d size mismatch");
         ASSERT_TRUE(mesh1d.ndim() == 1, "mesh1d ndim mismatch");
@@ -5308,9 +5320,9 @@ int main() {
         auto c = mesh2d.get_coords(5); // row 1, col 1
         ASSERT_TRUE(c[0] == 1 && c[1] == 1, "mesh2d get_coords mismatch");
         ASSERT_TRUE(mesh2d.get_device_id({1, 1}) == 5, "mesh2d get_device_id mismatch");
-        std::cout << "  -> Phase 211: DeviceMesh 1D & 2D topologies & coordinate mapping: PASS" << std::endl;
+        std::cout << "  -> DeviceMesh 1D & 2D topologies & coordinate mapping: PASS" << std::endl;
 
-        // 74.2 Phase 211: Shard & Gather Roundtrip
+        // 74.2 Shard & Gather Roundtrip
         auto orig = openkl::NDArray::zeros({8, 12}, openkl::DataType::Float32, openkl::DeviceType::CPU);
         for (size_t i = 0; i < 96; ++i) orig->data<float>()[i] = static_cast<float>(i + 1);
 
@@ -5323,9 +5335,9 @@ int main() {
         auto gathered = openkl::gather_shards(shards, 0);
         ASSERT_TRUE(gathered->shape()[0] == 8 && gathered->shape()[1] == 12, "gathered shape mismatch");
         ASSERT_FLOAT_NEAR(gathered->data<float>()[95], 96.0f, 1e-5, "gathered value mismatch");
-        std::cout << "  -> Phase 211: Shard & Gather N-D tensor roundtrip: PASS" << std::endl;
+        std::cout << "  -> Shard & Gather N-D tensor roundtrip: PASS" << std::endl;
 
-        // 74.3 Phase 212: Collective AllReduce (Sum, Avg, Prod)
+        // 74.3 Collective AllReduce (Sum, Avg, Prod)
         std::vector<std::shared_ptr<openkl::NDArray>> rank_tensors;
         for (int r = 0; r < 4; ++r) {
             auto t = openkl::NDArray::zeros({4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
@@ -5340,9 +5352,9 @@ int main() {
 
         auto all_red_avg = openkl::all_reduce(rank_tensors, "avg");
         ASSERT_FLOAT_NEAR(all_red_avg[0]->data<float>()[0], 2.5f, 1e-5, "all_reduce avg mismatch");
-        std::cout << "  -> Phase 212: Collective AllReduce (Sum, Avg) across devices: PASS" << std::endl;
+        std::cout << "  -> Collective AllReduce (Sum, Avg) across devices: PASS" << std::endl;
 
-        // 74.4 Phase 212: Collective AllGather & ReduceScatter
+        // 74.4 Collective AllGather & ReduceScatter
         auto all_gath = openkl::all_gather(shards, 0);
         ASSERT_TRUE(all_gath.size() == 4, "all_gather count mismatch");
         ASSERT_TRUE(all_gath[0]->shape()[0] == 8, "all_gather shape mismatch");
@@ -5352,21 +5364,21 @@ int main() {
         ASSERT_TRUE(red_scat.size() == 4, "reduce_scatter count mismatch");
         ASSERT_TRUE(red_scat[0]->shape()[0] == 1, "reduce_scatter shard shape mismatch");
         ASSERT_FLOAT_NEAR(red_scat[0]->data<float>()[0], 10.0f, 1e-5, "reduce_scatter value mismatch");
-        std::cout << "  -> Phase 212: Collective AllGather & ReduceScatter: PASS" << std::endl;
+        std::cout << "  -> Collective AllGather & ReduceScatter: PASS" << std::endl;
 
-        // 74.5 Phase 212: Collective Broadcast
+        // 74.5 Collective Broadcast
         auto bcast_tensors = openkl::broadcast(rank_tensors[2], 2, 4);
         ASSERT_TRUE(bcast_tensors.size() == 4, "broadcast count mismatch");
         ASSERT_FLOAT_NEAR(bcast_tensors[0]->data<float>()[0], 3.0f, 1e-5, "broadcast rank 0 mismatch");
         ASSERT_FLOAT_NEAR(bcast_tensors[3]->data<float>()[0], 3.0f, 1e-5, "broadcast rank 3 mismatch");
-        std::cout << "  -> Phase 212: Collective Broadcast across mesh: PASS" << std::endl;
+        std::cout << "  -> Collective Broadcast across mesh: PASS" << std::endl;
 
-        std::cout << "[PASS] 74. DeviceMesh, Collective Communications & Tensor Sharding (Phases 211–215)" << std::endl;
+        std::cout << "[PASS] 74. DeviceMesh, Collective Communications & Tensor Sharding " << std::endl;
     }
 
-    // 75. Track E: WebAssembly SIMD128 & In-Browser WebGPU Shaders (Phases 226–230)
+    // WebAssembly SIMD128 & In-Browser WebGPU Shaders
     {
-        // 75.1 Phase 226: Wasm 2.0 SIMD128 Vector Operations & Alignment
+        // 75.1 Wasm 2.0 SIMD128 Vector Operations & Alignment
         std::vector<float> a_simd = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f};
         std::vector<float> b_simd = {10.0f, 20.0f, 30.0f, 40.0f, 50.0f, 60.0f, 70.0f, 80.0f};
         std::vector<float> out_add(8, 0.0f);
@@ -5391,9 +5403,9 @@ int main() {
         float max_res = openkl::wasm::simd128_reduce_max_f32(a_simd.data(), 8);
         ASSERT_FLOAT_NEAR(min_res, 1.0f, 1e-5, "simd128 min");
         ASSERT_FLOAT_NEAR(max_res, 8.0f, 1e-5, "simd128 max");
-        std::cout << "  -> Phase 226: Wasm SIMD128 vector arithmetic, reductions & alignment: PASS" << std::endl;
+        std::cout << "  -> Wasm SIMD128 vector arithmetic, reductions & alignment: PASS" << std::endl;
 
-        // 75.2 Phase 226: SIMD128 Tiled GEMM
+        // 75.2 SIMD128 Tiled GEMM
         std::vector<float> A_mat = {1, 2, 3, 4, 5, 6}; // 2x3
         std::vector<float> B_mat = {7, 8, 9, 10, 11, 12}; // 3x2
         std::vector<float> C_mat(4, 0.0f); // 2x2
@@ -5406,9 +5418,9 @@ int main() {
         ASSERT_FLOAT_NEAR(C_mat[1], 64.0f, 1e-5, "simd128 gemm (0,1)");
         ASSERT_FLOAT_NEAR(C_mat[2], 139.0f, 1e-5, "simd128 gemm (1,0)");
         ASSERT_FLOAT_NEAR(C_mat[3], 154.0f, 1e-5, "simd128 gemm (1,1)");
-        std::cout << "  -> Phase 226: SIMD128 register-tiled GEMM: PASS" << std::endl;
+        std::cout << "  -> SIMD128 register-tiled GEMM: PASS" << std::endl;
 
-        // 75.3 Phase 227: WebGPU WGSL Compute Shader Generation & Reflection
+        // 75.3 WebGPU WGSL Compute Shader Generation & Reflection
         std::string wgsl_gemm = openkl::wasm::WGSLShaderGenerator::generate_tiled_gemm_wgsl(16);
         ASSERT_TRUE(wgsl_gemm.find("@compute @workgroup_size(16, 16, 1)") != std::string::npos, "WGSL GEMM workgroup_size");
         ASSERT_TRUE(wgsl_gemm.find("var<workgroup> tileA") != std::string::npos, "WGSL GEMM tileA");
@@ -5423,9 +5435,9 @@ int main() {
         auto pipe_gemm = openkl::wasm::WGSLShaderGenerator::get_gemm_pipeline(100, 200, 50, 16);
         ASSERT_TRUE(pipe_gemm.dispatch_x == 13, "WGSL dispatch_x (200+15)/16=13");
         ASSERT_TRUE(pipe_gemm.dispatch_y == 7, "WGSL dispatch_y (100+15)/16=7");
-        std::cout << "  -> Phase 227: WebGPU WGSL compute shaders & pipeline reflection: PASS" << std::endl;
+        std::cout << "  -> WebGPU WGSL compute shaders & pipeline reflection: PASS" << std::endl;
 
-        // 75.4 Phase 228: Zero-Copy JavaScript TypedArray Bridge
+        // 75.4 Zero-Copy JavaScript TypedArray Bridge
         auto arr_f32 = openkl::NDArray::zeros({4, 4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
         auto desc = openkl::wasm::JSTypedArrayBridge::create_view(*arr_f32);
         ASSERT_TRUE(desc.type_name == "Float32Array", "TypedArray type_name mismatch");
@@ -5433,9 +5445,9 @@ int main() {
         ASSERT_TRUE(desc.bytes_per_element == 4, "TypedArray bytes_per_element mismatch");
         std::string js_code = openkl::wasm::JSTypedArrayBridge::generate_js_instantiation(desc, "Module.HEAPF32.buffer");
         ASSERT_TRUE(js_code.find("new Float32Array(Module.HEAPF32.buffer") != std::string::npos, "JS instantiation string");
-        std::cout << "  -> Phase 228: JavaScript TypedArray zero-copy bridge: PASS" << std::endl;
+        std::cout << "  -> JavaScript TypedArray zero-copy bridge: PASS" << std::endl;
 
-        // 75.5 Phase 229 & 230: Emscripten C ABI & In-Browser Simulator
+        // 75.5 Emscripten C ABI & In-Browser Simulator
         std::vector<float> sim_c(4, 0.0f);
         openkl::wasm::WGSLShaderGenerator::simulate_gemm(A_mat.data(), B_mat.data(), sim_c.data(), 2, 2, 3);
         ASSERT_FLOAT_NEAR(sim_c[0], 58.0f, 1e-5, "WGSL simulator GEMM (0,0)");
@@ -5446,18 +5458,18 @@ int main() {
         ASSERT_FLOAT_NEAR(out_add[0], 11.0f, 1e-5, "C ABI openkl_wasm_simd_add_f32");
         const char* c_wgsl = openkl_wasm_get_wgsl_gemm(16);
         ASSERT_TRUE(c_wgsl != nullptr && std::strlen(c_wgsl) > 50, "C ABI WGSL pointer");
-        std::cout << "  -> Phase 229/230: Emscripten C ABI & WebGPU simulation harness: PASS" << std::endl;
+        std::cout << "  -> Emscripten C ABI & WebGPU simulation harness: PASS" << std::endl;
 
-        std::cout << "[PASS] 75. WebAssembly SIMD128 & In-Browser WebGPU Shaders (Phases 226–230)" << std::endl;
+        std::cout << "[PASS] 75. WebAssembly SIMD128 & In-Browser WebGPU Shaders " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 76: Scientific Storage & Enterprise I/O Acceleration (Track F, Phases 186, 188, 231–235)
+    // SECTION 76: Scientific Storage & Enterprise I/O Acceleration
     // =========================================================================
     {
-        std::cout << "\n--- 76. Scientific Storage & Enterprise I/O Acceleration (Track F) ---" << std::endl;
+        std::cout << "\n--- 76. Scientific Storage & Enterprise I/O Acceleration ---" << std::endl;
 
-        // 76.1 Phase 186: Zero-Copy Scientific HDF5 Connector
+        // 76.1 Zero-Copy Scientific HDF5 Connector
         {
             auto feat = openkl::NDArray::zeros({4, 4}, openkl::DataType::Float32, openkl::DeviceType::CPU);
             float* f_ptr = feat->data<float>();
@@ -5488,10 +5500,10 @@ int main() {
             ASSERT_FLOAT_NEAR(slice_feat->data<float>()[4], 8 * 1.5f, 1e-5, "HDF5 slice row 2 col 0");
 
             std::remove(h5_file.c_str());
-            std::cout << "  -> Phase 186: Zero-copy scientific HDF5 connector & hyperslab slicing: PASS" << std::endl;
+            std::cout << "  -> Zero-copy scientific HDF5 connector & hyperslab slicing: PASS" << std::endl;
         }
 
-        // 76.2 Phase 188: SIMD Zstandard-Compressed Tensor Archives
+        // 76.2 SIMD Zstandard-Compressed Tensor Archives
         {
             // Byte-shuffle filter test
             std::vector<float> orig_data = { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f };
@@ -5528,10 +5540,10 @@ int main() {
             ASSERT_FLOAT_NEAR(loaded_zstd->data<float>()[10], 10 * 3.14159f, 1e-4, "Zstd loaded value");
 
             std::remove(zst_file.c_str());
-            std::cout << "  -> Phase 188: SIMD Zstandard-compressed tensor archives & byte-shuffle filter: PASS" << std::endl;
+            std::cout << "  -> SIMD Zstandard-compressed tensor archives & byte-shuffle filter: PASS" << std::endl;
         }
 
-        // 76.3 Phase 231: Cloud Storage Direct Streaming Tensor I/O
+        // 76.3 Cloud Storage Direct Streaming Tensor I/O
         {
             auto cloud_arr = openkl::NDArray::zeros({10, 4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
             double* c_ptr = cloud_arr->data<double>();
@@ -5557,10 +5569,10 @@ int main() {
             ASSERT_TRUE(stats.total_requests > 0, "Cloud stats requests");
             ASSERT_TRUE(stats.total_bytes_downloaded > 0, "Cloud stats bytes downloaded");
 
-            std::cout << "  -> Phase 231: Cloud storage direct streaming tensor I/O & hyperslabs: PASS" << std::endl;
+            std::cout << "  -> Cloud storage direct streaming tensor I/O & hyperslabs: PASS" << std::endl;
         }
 
-        // 76.4 Phase 232: High-Performance Memory-Mapped Disk Array
+        // 76.4 High-Performance Memory-Mapped Disk Array
         {
             std::string mmap_file = "test_mmap_tensor.bin";
             std::remove(mmap_file.c_str());
@@ -5584,10 +5596,10 @@ int main() {
             mmap_ro->close();
 
             std::remove(mmap_file.c_str());
-            std::cout << "  -> Phase 232: High-performance memory-mapped disk arrays (mmap_array): PASS" << std::endl;
+            std::cout << "  -> High-performance memory-mapped disk arrays (mmap_array): PASS" << std::endl;
         }
 
-        // 76.5 Phase 233: Apache Arrow Tensor IPC Stream Bridge
+        // 76.5 Apache Arrow Tensor IPC Stream Bridge
         {
             auto arrow_arr = openkl::NDArray::zeros({3, 5}, openkl::DataType::Int32, openkl::DeviceType::CPU);
             int32_t* a_ptr = arrow_arr->data<int32_t>();
@@ -5610,10 +5622,10 @@ int main() {
             ASSERT_TRUE(from_file->data<int32_t>()[14] == 1500, "Arrow IPC file restored value");
 
             std::remove(arrow_file.c_str());
-            std::cout << "  -> Phase 233: Apache Arrow Tensor IPC stream bridge & zero-copy exchange: PASS" << std::endl;
+            std::cout << "  -> Apache Arrow Tensor IPC stream bridge & zero-copy exchange: PASS" << std::endl;
         }
 
-        // 76.6 Phase 234: Parquet Multi-Dimensional Tensor Column I/O
+        // 76.6 Parquet Multi-Dimensional Tensor Column I/O
         {
             auto tx = openkl::NDArray::zeros({5, 3}, openkl::DataType::Float32, openkl::DeviceType::CPU);
             auto ty = openkl::NDArray::zeros({5, 2}, openkl::DataType::Float32, openkl::DeviceType::CPU);
@@ -5637,10 +5649,10 @@ int main() {
             ASSERT_FLOAT_NEAR(ry->data<float>()[3], -15.0f, 1e-5, "Parquet targets value");
 
             std::remove(pq_file.c_str());
-            std::cout << "  -> Phase 234: Parquet multi-dimensional tensor column I/O: PASS" << std::endl;
+            std::cout << "  -> Parquet multi-dimensional tensor column I/O: PASS" << std::endl;
         }
 
-        // 76.7 Phase 235: Shared-Memory Tensor Ring-Buffer for IPC
+        // 76.7 Shared-Memory Tensor Ring-Buffer for IPC
         {
             std::string shm_name = "test_shm_ring_buf";
             auto ring = openkl::storage::SharedTensorRingBuffer::create(shm_name, {4, 4}, openkl::DataType::Float32, 4);
@@ -5665,19 +5677,19 @@ int main() {
 
             ring->close();
             attached_ring->close();
-            std::cout << "  -> Phase 235: Shared-memory lock-free tensor ring-buffer (< 200 ns IPC): PASS" << std::endl;
+            std::cout << "  -> Shared-memory lock-free tensor ring-buffer (< 200 ns IPC): PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 76. Scientific Storage & Enterprise I/O Acceleration (Track F, Phases 186, 188, 231–235)" << std::endl;
+        std::cout << "[PASS] 76. Scientific Storage & Enterprise I/O Acceleration " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 77: Sparse Tensors, Compressed Formats & Graph Neural Algebra (Track G, Phases 236–240)
+    // SECTION 77: Sparse Tensors, Compressed Formats & Graph Neural Algebra
     // =========================================================================
     {
-        std::cout << "\n--- Running Section 77: Sparse Tensors, Compressed Formats & Graph Neural Algebra (Track G) ---" << std::endl;
+        std::cout << "\n--- Running Section 77: Sparse Tensors, Compressed Formats & Graph Neural Algebra ---" << std::endl;
 
-        // 77.1 Phase 236: Sparse Compressed Formats (CSR, CSC, COO, BSR)
+        // 77.1 Sparse Compressed Formats (CSR, CSC, COO, BSR)
         {
             auto dense = openkl::NDArray::zeros({4, 4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
             double* d_ptr = dense->data<double>();
@@ -5743,10 +5755,10 @@ int main() {
                 ASSERT_FLOAT_NEAR(dense_bsr->data<double>()[i], d_ptr[i], 1e-9, "BSR to_dense reconstruction");
             }
 
-            std::cout << "  -> Phase 236: Sparse Compressed Formats (CSR, CSC, COO, BSR): PASS" << std::endl;
+            std::cout << "  -> Sparse Compressed Formats (CSR, CSC, COO, BSR): PASS" << std::endl;
         }
 
-        // 77.2 Phase 237: Hardware SpMM and SpMV
+        // 77.2 Hardware SpMM and SpMV
         {
             auto dense_A = openkl::NDArray::zeros({3, 4}, openkl::DataType::Float64, openkl::DeviceType::CPU);
             double* a_ptr = dense_A->data<double>();
@@ -5784,10 +5796,10 @@ int main() {
             ASSERT_FLOAT_NEAR(C->data<double>()[2 * 2 + 0], 15.0, 1e-9, "SpMM C[2,0]");
             ASSERT_FLOAT_NEAR(C->data<double>()[2 * 2 + 1], 20.0, 1e-9, "SpMM C[2,1]");
 
-            std::cout << "  -> Phase 237: Hardware Sparse-Dense Matrix & Vector Multiply (SpMM, SpMV): PASS" << std::endl;
+            std::cout << "  -> Hardware Sparse-Dense Matrix & Vector Multiply (SpMM, SpMV): PASS" << std::endl;
         }
 
-        // 77.3 Phase 238: Sparse-Sparse Matrix Multiplication (SpGEMM) & Sparse Add
+        // 77.3 Sparse-Sparse Matrix Multiplication (SpGEMM) & Sparse Add
         {
             auto dense_A = openkl::NDArray::zeros({3, 3}, openkl::DataType::Float64, openkl::DeviceType::CPU);
             auto dense_B = openkl::NDArray::zeros({3, 3}, openkl::DataType::Float64, openkl::DeviceType::CPU);
@@ -5819,10 +5831,10 @@ int main() {
             ASSERT_FLOAT_NEAR(S_dense->data<double>()[0 * 3 + 1], 4.0, 1e-9, "Sparse add S[0,1]");
             ASSERT_FLOAT_NEAR(S_dense->data<double>()[1 * 3 + 0], 5.0, 1e-9, "Sparse add S[1,0]");
 
-            std::cout << "  -> Phase 238: Sparse-Sparse SpGEMM & Sparse Linear Combinations: PASS" << std::endl;
+            std::cout << "  -> Sparse-Sparse SpGEMM & Sparse Linear Combinations: PASS" << std::endl;
         }
 
-        // 77.4 Phase 239: Iterative Krylov Subspace Sparse Linear Solvers
+        // 77.4 Iterative Krylov Subspace Sparse Linear Solvers
         {
             int64_t n = 5;
             auto dense_lap = openkl::NDArray::zeros({n, n}, openkl::DataType::Float64, openkl::DeviceType::CPU);
@@ -5856,10 +5868,10 @@ int main() {
                 ASSERT_FLOAT_NEAR(b_check_bicg->data<double>()[i], 1.0, 1e-5, "BiCGSTAB solution verification");
             }
 
-            std::cout << "  -> Phase 239: Iterative Krylov Subspace Solvers (CG, BiCGSTAB, Jacobi): PASS" << std::endl;
+            std::cout << "  -> Iterative Krylov Subspace Solvers (CG, BiCGSTAB, Jacobi): PASS" << std::endl;
         }
 
-        // 77.5 Phase 240: Graph Neural Network Algebra & GCN Norm
+        // 77.5 Graph Neural Network Algebra & GCN Norm
         {
             std::vector<int64_t> src = {0, 1, 2, 3};
             std::vector<int64_t> dst = {1, 2, 3, 0};
@@ -5886,19 +5898,19 @@ int main() {
             ASSERT_FLOAT_NEAR(a_hat_dense->data<double>()[0 * 4 + 0], 1.0 / 3.0, 1e-6, "GCN norm diagonal");
             ASSERT_FLOAT_NEAR(a_hat_dense->data<double>()[0 * 4 + 1], 1.0 / 3.0, 1e-6, "GCN norm edge");
 
-            std::cout << "  -> Phase 240: Graph Neural Network Algebra (Laplacian, GCN Norm, Edge Graphs): PASS" << std::endl;
+            std::cout << "  -> Graph Neural Network Algebra (Laplacian, GCN Norm, Edge Graphs): PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 77. Sparse Tensors, Compressed Formats & Graph Neural Algebra (Track G, Phases 236–240)" << std::endl;
+        std::cout << "[PASS] 77. Sparse Tensors, Compressed Formats & Graph Neural Algebra " << std::endl;
     }
 
     // ==============================================================================
-    // 78. Track H: Transformer Acceleration & LLM Serving (Phases 241–245)
+    // Transformer Acceleration & LLM Serving
     // ==============================================================================
     {
-        std::cout << "\n--- Running Section 78: Transformer Acceleration, FlashAttention, RoPE, Paged KV-Cache & LLM Serving (Track H) ---" << std::endl;
+        std::cout << "\n--- Running Section 78: Transformer Acceleration, FlashAttention, RoPE, Paged KV-Cache & LLM Serving ---" << std::endl;
 
-        // 78.1 Phase 241: FlashAttention-2/3 Forward and Backward
+        // 78.1 FlashAttention-2/3 Forward and Backward
         {
             int64_t B = 2, H = 4, N = 64, d = 32;
             std::vector<float> q_data(B * H * N * d, 0.05f);
@@ -5938,10 +5950,10 @@ int main() {
             ASSERT_TRUE(bwd.grad_k->shape() == K->shape(), "grad_k shape");
             ASSERT_TRUE(bwd.grad_v->shape() == V->shape(), "grad_v shape");
 
-            std::cout << "  -> Phase 241: Fused Memory-Efficient FlashAttention-2/3 (Forward, Backward, Causal): PASS" << std::endl;
+            std::cout << "  -> Fused Memory-Efficient FlashAttention-2/3 (Forward, Backward, Causal): PASS" << std::endl;
         }
 
-        // 78.2 Phase 242: Rotary Position Embeddings (RoPE) & ALiBi Slopes
+        // 78.2 Rotary Position Embeddings (RoPE) & ALiBi Slopes
         {
             int64_t max_seq = 128, dim = 64;
             auto freqs = openkl::transformer::compute_rope_freqs(max_seq, dim, 10000.0);
@@ -5981,10 +5993,10 @@ int main() {
             ASSERT_FLOAT_NEAR(alibi_ptr[0], 0.0f, 1e-6, "ALiBi diagonal bias is 0");
             ASSERT_TRUE(alibi_ptr[1] <= -1e8f, "ALiBi causal upper triangle is masked");
 
-            std::cout << "  -> Phase 242: Rotary Position Embeddings (RoPE) & ALiBi Context Encodings: PASS" << std::endl;
+            std::cout << "  -> Rotary Position Embeddings (RoPE) & ALiBi Context Encodings: PASS" << std::endl;
         }
 
-        // 78.3 Phase 243: PagedAttention & Continuous Virtual Memory KV-Cache
+        // 78.3 PagedAttention & Continuous Virtual Memory KV-Cache
         {
             openkl::transformer::PagedCacheConfig cfg;
             cfg.num_blocks = 64;
@@ -6028,10 +6040,10 @@ int main() {
             paged_cache.free_sequence(seq2);
             ASSERT_TRUE(paged_cache.num_free_blocks() == 64, "All physical blocks reclaimed after free");
 
-            std::cout << "  -> Phase 243: PagedAttention & Continuous Virtual Memory KV-Cache (Blocks, Fork, Decode): PASS" << std::endl;
+            std::cout << "  -> PagedAttention & Continuous Virtual Memory KV-Cache (Blocks, Fork, Decode): PASS" << std::endl;
         }
 
-        // 78.4 Phase 244: Quantized KV Cache (INT8 & FP8) with Streaming Dequantization
+        // 78.4 Quantized KV Cache (INT8 & FP8) with Streaming Dequantization
         {
             openkl::transformer::PagedCacheConfig cfg;
             cfg.num_blocks = 32;
@@ -6061,10 +6073,10 @@ int main() {
             ASSERT_FLOAT_NEAR(qd_ptr[0], 1.25f, 0.05f, "Streaming dequantized attention matches expected value");
 
             q_cache.free_sequence(seq);
-            std::cout << "  -> Phase 244: Quantized KV Cache & Dynamic Streaming Dequantization (INT8, FP8): PASS" << std::endl;
+            std::cout << "  -> Quantized KV Cache & Dynamic Streaming Dequantization (INT8, FP8): PASS" << std::endl;
         }
 
-        // 78.5 Phase 245: Fused Transformer Inference Pipeline & Speculative Decoding
+        // 78.5 Fused Transformer Inference Pipeline & Speculative Decoding
         {
             int64_t M = 8, in_f = 16, h_dim = 32, out_f = 16;
             std::vector<float> x_data(M * in_f, 0.2f);
@@ -6099,20 +6111,20 @@ int main() {
             ASSERT_TRUE(spec_res.num_accepted >= 3, "High probability draft tokens accepted in speculative verification");
             ASSERT_TRUE(spec_res.bonus_token >= 0 && spec_res.bonus_token < vocab, "Valid bonus token sampled");
 
-            std::cout << "  -> Phase 245: Fused SwiGLU/GeGLU & Speculative Decoding Rejection Sampling: PASS" << std::endl;
+            std::cout << "  -> Fused SwiGLU/GeGLU & Speculative Decoding Rejection Sampling: PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 78. Transformer Hardware Acceleration, FlashAttention, RoPE, Paged KV-Cache & LLM Serving (Track H, Phases 241–245)" << std::endl;
+        std::cout << "[PASS] 78. Transformer Hardware Acceleration, FlashAttention, RoPE, Paged KV-Cache & LLM Serving " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 79: Track I (Phases 246–250) - Vector Search, Quantized Embeddings & Hybrid RAG Engine
+    // SECTION 79:- Vector Search, Quantized Embeddings & Hybrid RAG Engine
     // =========================================================================
     {
         using namespace openkl;
         using namespace openkl::vector;
 
-        // 79.1 Phase 246: Vector Distance Kernels & Metric Engine
+        // 79.1 Vector Distance Kernels & Metric Engine
         {
             std::vector<float> a_data = {1.0f, 2.0f, 3.0f};
             std::vector<float> b_data = {4.0f, 5.0f, 6.0f};
@@ -6170,10 +6182,10 @@ int main() {
             const int64_t* ti_ptr = static_cast<const int64_t*>(top_res.indices->raw_data());
             ASSERT_TRUE(ti_ptr[0] >= 0 && ti_ptr[0] < 4, "Valid top-k index retrieved");
 
-            std::cout << "  -> Phase 246: High-Throughput Distance Kernels & batch_top_k: PASS" << std::endl;
+            std::cout << "  -> High-Throughput Distance Kernels & batch_top_k: PASS" << std::endl;
         }
 
-        // 79.2 Phase 247: Product Quantization (PQ) & Quantized Inverted File Index (IVF-PQ)
+        // 79.2 Product Quantization (PQ) & Quantized Inverted File Index (IVF-PQ)
         {
             int64_t N = 64, D = 16, M = 4, K = 8;
             std::vector<float> train_data(N * D);
@@ -6215,10 +6227,10 @@ int main() {
             ASSERT_TRUE(search_res.indices->shape() == std::vector<int64_t>({1, 5}), "IVFPQ retrieved 5 results");
             ASSERT_TRUE(search_res.scores->shape() == std::vector<int64_t>({1, 5}), "IVFPQ retrieved 5 scores");
 
-            std::cout << "  -> Phase 247: Product Quantization (PQ) & IVF-PQ Index: PASS" << std::endl;
+            std::cout << "  -> Product Quantization (PQ) & IVF-PQ Index: PASS" << std::endl;
         }
 
-        // 79.3 Phase 248: Hierarchical Navigable Small World (HNSW)
+        // 79.3 Hierarchical Navigable Small World (HNSW)
         {
             int64_t N = 40, D = 8;
             std::vector<float> data_vecs(N * D);
@@ -6257,10 +6269,10 @@ int main() {
             ASSERT_TRUE(new_id == 999, "Incremental add custom ID");
             ASSERT_TRUE(hnsw.size() == N + 1, "HNSW size incremented");
 
-            std::cout << "  -> Phase 248: Hierarchical Navigable Small World (HNSW) Graph Index: PASS" << std::endl;
+            std::cout << "  -> Hierarchical Navigable Small World (HNSW) Graph Index: PASS" << std::endl;
         }
 
-        // 79.4 Phase 249: Hybrid Dense-Sparse RAG Search (BM25 + HNSW + RRF)
+        // 79.4 Hybrid Dense-Sparse RAG Search (BM25 + HNSW + RRF)
         {
             BM25LexicalIndex bm25;
             bm25.add_document(1, "openkl high performance hardware accelerated columnar engine");
@@ -6307,10 +6319,10 @@ int main() {
             ASSERT_TRUE(hits[0].fused_score > 0.0f, "Fused score is positive");
             ASSERT_TRUE(!hits[0].text.empty(), "Hit contains text");
 
-            std::cout << "  -> Phase 249: Hybrid Dense-Sparse RAG Search (BM25 + HNSW + RRF): PASS" << std::endl;
+            std::cout << "  -> Hybrid Dense-Sparse RAG Search (BM25 + HNSW + RRF): PASS" << std::endl;
         }
 
-        // 79.5 Phase 250: Unified Vector Search Engine
+        // 79.5 Unified Vector Search Engine
         {
             int64_t D = 8;
             IndexOptions opts;
@@ -6362,19 +6374,19 @@ int main() {
             const int64_t* hnsw_indices = static_cast<const int64_t*>(hnsw_res.indices->raw_data());
             ASSERT_TRUE(hnsw_indices[0] == 200, "Unified HNSW retrieved top item 200");
 
-            std::cout << "  -> Phase 250: Unified Vector Search Engine (Flat, HNSW, Dynamic Deletion, Filters): PASS" << std::endl;
+            std::cout << "  -> Unified Vector Search Engine (Flat, HNSW, Dynamic Deletion, Filters): PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 79. Vector Search, Quantized Embeddings & Hybrid RAG Engine (Track I, Phases 246–250)" << std::endl;
+        std::cout << "[PASS] 79. Vector Search, Quantized Embeddings & Hybrid RAG Engine " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 80: Track J (Phases 251–255) - JIT Compilation, Kernel Fusion & Computational Graph Engine
+    // SECTION 80:- JIT Compilation, Kernel Fusion & Computational Graph Engine
     // =========================================================================
     {
-        std::cout << "\n--- Running Section 80: JIT Compilation, Kernel Fusion & Computational Graph Engine (Track J) ---" << std::endl;
+        std::cout << "\n--- Running Section 80: JIT Compilation, Kernel Fusion & Computational Graph Engine ---" << std::endl;
 
-        // 80.1 Phase 251: GraphIR & SSA Execution Tape
+        // 80.1 GraphIR & SSA Execution Tape
         {
             openkl::jit::GraphIR g;
             int64_t x = g.add_input("x", {1024}, openkl::DataType::Float32);
@@ -6394,10 +6406,10 @@ int main() {
             std::string ir_dump = g.dump_ir();
             ASSERT_TRUE(!ir_dump.empty(), "IR dump is non-empty");
 
-            std::cout << "  -> Phase 251: GraphIR & SSA Execution Tape (Topological Sort, DCE): PASS" << std::endl;
+            std::cout << "  -> GraphIR & SSA Execution Tape (Topological Sort, DCE): PASS" << std::endl;
         }
 
-        // 80.2 Phase 252: Loop Fusion Synthesizer
+        // 80.2 Loop Fusion Synthesizer
         {
             openkl::jit::GraphIR g;
             int64_t x = g.add_input("x", {512}, openkl::DataType::Float32);
@@ -6415,10 +6427,10 @@ int main() {
             std::string plan_dump = pass.dump_fusion_plan(g, groups);
             ASSERT_TRUE(!plan_dump.empty(), "Fusion plan dump is non-empty");
 
-            std::cout << "  -> Phase 252: Loop Fusion Synthesizer & Fused Reduction Partitioning: PASS" << std::endl;
+            std::cout << "  -> Loop Fusion Synthesizer & Fused Reduction Partitioning: PASS" << std::endl;
         }
 
-        // 80.3 Phase 253: Static Memory Planner & Buffer Recycling
+        // 80.3 Static Memory Planner & Buffer Recycling
         {
             openkl::jit::GraphIR g;
             int64_t a = g.add_input("a", {1000}, openkl::DataType::Float32);
@@ -6439,10 +6451,10 @@ int main() {
             std::string mem_dump = planner.dump_memory_plan();
             ASSERT_TRUE(!mem_dump.empty(), "Memory plan dump non-empty");
 
-            std::cout << "  -> Phase 253: Static Memory Planner & Buffer Recycling (Liveness, Arena): PASS" << std::endl;
+            std::cout << "  -> Static Memory Planner & Buffer Recycling (Liveness, Arena): PASS" << std::endl;
         }
 
-        // 80.4 Phase 254: Dynamic Runtime Kernel Compiler & Fused Execution
+        // 80.4 Dynamic Runtime Kernel Compiler & Fused Execution
         {
             openkl::jit::GraphIR g;
             int64_t a = g.add_input("a", {4}, openkl::DataType::Float32);
@@ -6480,10 +6492,10 @@ int main() {
             std::string msl_code = kernel->emit_metal_msl();
             ASSERT_TRUE(!msl_code.empty(), "Metal MSL code generated");
 
-            std::cout << "  -> Phase 254: Dynamic Runtime Kernel Compiler & Fused Execution (C++, MSL): PASS" << std::endl;
+            std::cout << "  -> Dynamic Runtime Kernel Compiler & Fused Execution (C++, MSL): PASS" << std::endl;
         }
 
-        // 80.5 Phase 255: Fused Reduction & Complex Graph Execution
+        // 80.5 Fused Reduction & Complex Graph Execution
         {
             openkl::jit::GraphIR g;
             int64_t x = g.add_input("x", {5}, openkl::DataType::Float32);
@@ -6503,20 +6515,20 @@ int main() {
             const float* out_ptr = static_cast<const float*>(out->raw_data());
             ASSERT_FLOAT_NEAR(out_ptr[0], 18.5f, 1e-4f, "Fused dot-product reduction value");
 
-            std::cout << "  -> Phase 255: Multi-Op Composition & Fused Reduction Accuracy: PASS" << std::endl;
+            std::cout << "  -> Multi-Op Composition & Fused Reduction Accuracy: PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 80. JIT Compilation, Kernel Fusion & Computational Graph Engine (Track J, Phases 251–255)" << std::endl;
+        std::cout << "[PASS] 80. JIT Compilation, Kernel Fusion & Computational Graph Engine " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 81: Track K (Phases 256–260) - Multi-Modal Vision & Audio Tensor Pipeline
+    // SECTION 81:- Multi-Modal Vision & Audio Tensor Pipeline
     // =========================================================================
     {
         using namespace openkl;
         using namespace openkl::multimodal;
 
-        // 81.1 Phase 256: Audio Windowing & STFT / ISTFT Invertible Transform
+        // 81.1 Audio Windowing & STFT / ISTFT Invertible Transform
         {
             // Test Windowing functions
             int64_t win_len = 64;
@@ -6571,10 +6583,10 @@ int main() {
             }
             ASSERT_TRUE(max_err < 0.15f, "ISTFT reconstruction error is small (< 0.15)");
 
-            std::cout << "  -> Phase 256: Windowing Functions (Hann, Kaiser) & Invertible STFT/ISTFT: PASS" << std::endl;
+            std::cout << "  -> Windowing Functions (Hann, Kaiser) & Invertible STFT/ISTFT: PASS" << std::endl;
         }
 
-        // 81.2 Phase 257: Mel-Scale Filterbanks, Log-Mel Spectrograms & MFCC Features
+        // 81.2 Mel-Scale Filterbanks, Log-Mel Spectrograms & MFCC Features
         {
             int64_t n_mels = 40;
             int64_t n_fft = 256;
@@ -6604,10 +6616,10 @@ int main() {
             ASSERT_TRUE(delta1->shape() == std::vector<int64_t>({frames, n_mfcc}), "Delta shape");
             ASSERT_TRUE(delta2->shape() == std::vector<int64_t>({frames, n_mfcc}), "Delta-Delta shape");
 
-            std::cout << "  -> Phase 257: Mel Filterbanks, Log-Mel Spectrograms, MFCC & Deltas: PASS" << std::endl;
+            std::cout << "  -> Mel Filterbanks, Log-Mel Spectrograms, MFCC & Deltas: PASS" << std::endl;
         }
 
-        // 81.3 Phase 258: Spatial Transformations & Grid Sampling (Bilinear/Bicubic/Nearest)
+        // 81.3 Spatial Transformations & Grid Sampling (Bilinear/Bicubic/Nearest)
         {
             // Identity theta: [1, 2, 3] = [[1, 0, 0], [0, 1, 0]]
             std::vector<float> theta_data = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
@@ -6653,10 +6665,10 @@ int main() {
             auto scaled = scale(*img, 1.5, 1.5, InterpolationMode::Bilinear);
             ASSERT_TRUE(scaled->shape() == std::vector<int64_t>({1, 1, 4, 4}), "scale shape");
 
-            std::cout << "  -> Phase 258: Spatial Transformations, affine_grid & grid_sample (Bilinear, Bicubic): PASS" << std::endl;
+            std::cout << "  -> Spatial Transformations, affine_grid & grid_sample (Bilinear, Bicubic): PASS" << std::endl;
         }
 
-        // 81.4 Phase 259: Color Space Conversions & Vision Augmentations
+        // 81.4 Color Space Conversions & Vision Augmentations
         {
             // Create [1, 3, 2, 2] RGB image
             // Red pixel: (1.0, 0.0, 0.0)
@@ -6718,10 +6730,10 @@ int main() {
             ASSERT_TRUE(vflip->shape() == rgb_img->shape(), "vertical_flip shape");
             ASSERT_TRUE(cropped->shape() == std::vector<int64_t>({1, 3, 1, 1}), "crop shape");
 
-            std::cout << "  -> Phase 259: Color Space Conversions, Jitter, Normalization, Flips & Crops: PASS" << std::endl;
+            std::cout << "  -> Color Space Conversions, Jitter, Normalization, Flips & Crops: PASS" << std::endl;
         }
 
-        // 81.5 Phase 260: Multi-Modal Dataset & Asynchronous DataLoader Pipeline
+        // 81.5 Multi-Modal Dataset & Asynchronous DataLoader Pipeline
         {
             // Prepare synthetic multimodal dataset of 10 samples
             int64_t num_samples = 10;
@@ -6773,20 +6785,20 @@ int main() {
             ASSERT_TRUE(batch_count == 3, "Processed 3 batches");
             ASSERT_TRUE(total_samples == 10, "Processed exactly 10 samples total");
 
-            std::cout << "  -> Phase 260: TensorDataset & Threaded Asynchronous Prefetch DataLoader: PASS" << std::endl;
+            std::cout << "  -> TensorDataset & Threaded Asynchronous Prefetch DataLoader: PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 81. Multi-Modal Vision & Audio Tensor Pipeline (Track K, Phases 256–260)" << std::endl;
+        std::cout << "[PASS] 81. Multi-Modal Vision & Audio Tensor Pipeline " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 82: Track L (Phases 261–265) - State-Space Models (SSM/Mamba) & Sequence Algebra
+    // SECTION 82:- State-Space Models (SSM/Mamba) & Sequence Algebra
     // =========================================================================
     {
         using namespace openkl;
         using namespace openkl::mamba;
 
-        // 82.1 Phase 261: Work-Efficient Parallel Associative Prefix Scan & Recurrence
+        // 82.1 Work-Efficient Parallel Associative Prefix Scan & Recurrence
         {
             std::vector<float> data = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
             auto x = NDArray::from_raw_data(data.data(), {5}, DataType::Float32);
@@ -6817,10 +6829,10 @@ int main() {
             ASSERT_FLOAT_NEAR(h_ptr[1], 1.5f, 1e-5f, "Recurrence step 1");
             ASSERT_FLOAT_NEAR(h_ptr[2], 1.75f, 1e-5f, "Recurrence step 2");
 
-            std::cout << "  -> Phase 261: Work-Efficient Parallel Prefix Scan & Recurrence: PASS" << std::endl;
+            std::cout << "  -> Work-Efficient Parallel Prefix Scan & Recurrence: PASS" << std::endl;
         }
 
-        // 82.2 Phase 262: State-Space Discretization (ZOH, Bilinear, Euler)
+        // 82.2 State-Space Discretization (ZOH, Bilinear, Euler)
         {
             // delta [1, 2, 2], A [2, 3]
             std::vector<float> dt_data = {0.1f, 0.2f, 0.1f, 0.2f};
@@ -6845,10 +6857,10 @@ int main() {
             auto B_bar = discretize_B(*dt, *A, *B);
             ASSERT_TRUE(B_bar->shape() == std::vector<int64_t>({1, 2, 2, 3}), "B_bar shape");
 
-            std::cout << "  -> Phase 262: Continuous-to-Discrete State-Space Transforms: PASS" << std::endl;
+            std::cout << "  -> Continuous-to-Discrete State-Space Transforms: PASS" << std::endl;
         }
 
-        // 82.3 Phase 263: Hardware-Fused Selective Scan (Mamba S6 Engine)
+        // 82.3 Hardware-Fused Selective Scan (Mamba S6 Engine)
         {
             int64_t B = 2, D = 4, L = 8, N = 16;
             std::vector<float> u_data(B * D * L, 0.5f);
@@ -6896,10 +6908,10 @@ int main() {
             const float* st_ptr = static_cast<const float*>(step_out->raw_data());
             ASSERT_FLOAT_NEAR(st_ptr[0], so_ptr[0], 1e-4f, "Step output matches full sequence token 0");
 
-            std::cout << "  -> Phase 263: Hardware-Fused Selective Scan & Single-Token State Update: PASS" << std::endl;
+            std::cout << "  -> Hardware-Fused Selective Scan & Single-Token State Update: PASS" << std::endl;
         }
 
-        // 82.4 Phase 264: Causal 1D Depthwise Convolution with Ring Buffer State
+        // 82.4 Causal 1D Depthwise Convolution with Ring Buffer State
         {
             int64_t B = 2, D = 4, L = 6, K = 3;
             std::vector<float> x_data(B * D * L);
@@ -6934,10 +6946,10 @@ int main() {
                 }
             }
 
-            std::cout << "  -> Phase 264: Causal 1D Depthwise Convolution & Ring Buffer State: PASS" << std::endl;
+            std::cout << "  -> Causal 1D Depthwise Convolution & Ring Buffer State: PASS" << std::endl;
         }
 
-        // 82.5 Phase 265: End-to-End MambaBlock Forward & Autoregressive Inference
+        // 82.5 End-to-End MambaBlock Forward & Autoregressive Inference
         {
             MambaConfig cfg;
             cfg.d_model = 16;
@@ -6994,21 +7006,21 @@ int main() {
             const float* so_ptr = static_cast<const float*>(step0_out->raw_data());
             ASSERT_FLOAT_NEAR(so_ptr[0], mo_ptr[0], 1e-4f, "Mamba step token 0 matches forward pass token 0");
 
-            std::cout << "  -> Phase 265: End-to-End MambaBlock Forward & Step Autoregressive Inference: PASS" << std::endl;
+            std::cout << "  -> End-to-End MambaBlock Forward & Step Autoregressive Inference: PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 82. State-Space Models (SSM/Mamba) & Sequence Algebra (Track L, Phases 261–265)" << std::endl;
+        std::cout << "[PASS] 82. State-Space Models (SSM/Mamba) & Sequence Algebra " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 83: Track M (Phases 266–270) - Diffusion Models, Flow Matching & Generative Tensors
+    // SECTION 83:- Diffusion Models, Flow Matching & Generative Tensors
     // =========================================================================
     {
-        std::cout << "\n--- Running Section 83: Diffusion Models, Flow Matching & Generative Tensor Operations (Track M) ---" << std::endl;
+        std::cout << "\n--- Running Section 83: Diffusion Models, Flow Matching & Generative Tensor Operations ---" << std::endl;
         using namespace openkl;
         using namespace openkl::diffusion;
 
-        // Phase 266: Flow Matching ODE Solvers & OT Interpolants
+        // Flow Matching ODE Solvers & OT Interpolants
         {
             auto x0 = NDArray::create({2, 4}, DataType::Float32);
             auto x1 = NDArray::create({2, 4}, DataType::Float32);
@@ -7040,10 +7052,10 @@ int main() {
             const float* pi = static_cast<const float*>(x_int->raw_data());
             float expected_val = 1.0f * std::exp(-1.0f);
             ASSERT_FLOAT_NEAR(pi[0], expected_val, 1e-3f, "Flow integrate RK4 decay convergence");
-            std::cout << "  -> Phase 266: Continuous Flow Matching ODE Solvers (Euler, Midpoint, Heun, RK4): PASS" << std::endl;
+            std::cout << "  -> Continuous Flow Matching ODE Solvers (Euler, Midpoint, Heun, RK4): PASS" << std::endl;
         }
 
-        // Phase 267: Discrete Noise Schedules & SDE Diffusion Integrators
+        // Discrete Noise Schedules & SDE Diffusion Integrators
         {
             auto sched = make_linear_schedule(100, 1e-4f, 0.02f);
             ASSERT_TRUE(sched.num_timesteps == 100, "Schedule num timesteps must be 100");
@@ -7072,10 +7084,10 @@ int main() {
             auto cfg = apply_cfg(*u, *c, 7.5f);
             const float* pcfg = static_cast<const float*>(cfg->raw_data());
             ASSERT_FLOAT_NEAR(pcfg[0], 16.0f, 1e-5f, "CFG guidance formula");
-            std::cout << "  -> Phase 267: Discrete Noise Schedules & SDE Diffusion Integrators (DDPM, DDIM, CFG): PASS" << std::endl;
+            std::cout << "  -> Discrete Noise Schedules & SDE Diffusion Integrators (DDPM, DDIM, CFG): PASS" << std::endl;
         }
 
-        // Phase 268: Spatial Cross-Attention & adaLN-Zero Modulation
+        // Spatial Cross-Attention & adaLN-Zero Modulation
         {
             int64_t B = 2, L_q = 8, L_k = 4, D = 16, num_heads = 4;
             auto Q = NDArray::create({B, L_q, D}, DataType::Float32);
@@ -7098,10 +7110,10 @@ int main() {
 
             auto res = gated_residual(*Q, *attn_out, *gamma);
             ASSERT_TRUE(res->shape() == std::vector<int64_t>({B, L_q, D}), "Gated residual shape");
-            std::cout << "  -> Phase 268: Spatial Cross-Attention & adaLN-Zero Modulation: PASS" << std::endl;
+            std::cout << "  -> Spatial Cross-Attention & adaLN-Zero Modulation: PASS" << std::endl;
         }
 
-        // Phase 269: Tensor Patchification & De-Patchification
+        // Tensor Patchification & De-Patchification
         {
             int64_t B = 2, C = 3, H = 8, W = 8, patch_h = 2, patch_w = 2;
             auto img = NDArray::create({B, C, H, W}, DataType::Float32);
@@ -7131,10 +7143,10 @@ int main() {
             for (int64_t i = 0; i < video->size(); ++i) {
                 ASSERT_FLOAT_NEAR(prv[i], pvid[i], 1e-5f, "3D video tubelet unpatchify exact reconstruction");
             }
-            std::cout << "  -> Phase 269: Tensor Patchification & De-Patchification (2D Image & 3D Video Tubelet): PASS" << std::endl;
+            std::cout << "  -> Tensor Patchification & De-Patchification (2D Image & 3D Video Tubelet): PASS" << std::endl;
         }
 
-        // Phase 270: High-Level DiffusionPipeline & Samplers
+        // High-Level DiffusionPipeline & Samplers
         {
             FlowMatchingSampler fm_sampler(ODESolverMethod::Midpoint);
             auto x_init = NDArray::create({1, 3, 4, 4}, DataType::Float32);
@@ -7168,21 +7180,21 @@ int main() {
             auto ddpm_res = diff_sampler.sample_ddpm(*x_init, sched, dummy_eps);
             ASSERT_TRUE(ddpm_res->shape() == std::vector<int64_t>({1, 3, 4, 4}), "DiffusionSampler DDPM shape");
 
-            std::cout << "  -> Phase 270: High-Level DiffusionPipeline & Samplers (FlowMatching, DDIM, DDPM): PASS" << std::endl;
+            std::cout << "  -> High-Level DiffusionPipeline & Samplers (FlowMatching, DDIM, DDPM): PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 83. Diffusion Models, Flow Matching & Generative Tensor Operations (Track M, Phases 266–270)" << std::endl;
+        std::cout << "[PASS] 83. Diffusion Models, Flow Matching & Generative Tensor Operations " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 84: Advanced Low-Bit Quantization & Weight-Only Kernels (Track N, Phases 271–275)
+    // SECTION 84: Advanced Low-Bit Quantization & Weight-Only Kernels
     // =========================================================================
     {
-        std::cout << "\n--- Running Section 84: Advanced Low-Bit Quantization & Weight-Only Kernels (Track N) ---" << std::endl;
+        std::cout << "\n--- Running Section 84: Advanced Low-Bit Quantization & Weight-Only Kernels ---" << std::endl;
         using namespace openkl;
         using namespace openkl::quant;
 
-        // Phase 271: AWQ (Activation-Aware Weight Quantization)
+        // AWQ (Activation-Aware Weight Quantization)
         {
             int64_t B = 8, M = 16, K = 32;
             auto X = NDArray::create({B, K}, DataType::Float32);
@@ -7203,10 +7215,10 @@ int main() {
             ASSERT_TRUE(awq_res.scales->shape() == std::vector<int64_t>({M, K / 16}), "AWQ scales shape [M, num_groups]");
             ASSERT_TRUE(awq_res.bits == 4, "AWQ bits == 4");
             ASSERT_TRUE(awq_res.group_size == 16, "AWQ group_size == 16");
-            std::cout << "  -> Phase 271: Activation-Aware Weight Quantization (AWQ) & Saliency Scaling: PASS" << std::endl;
+            std::cout << "  -> Activation-Aware Weight Quantization (AWQ) & Saliency Scaling: PASS" << std::endl;
         }
 
-        // Phase 272: GPTQ (Second-Order Hessian Weight Updates)
+        // GPTQ (Second-Order Hessian Weight Updates)
         {
             int64_t B = 32, M = 16, K = 32;
             auto X = NDArray::create({B, K}, DataType::Float32);
@@ -7226,10 +7238,10 @@ int main() {
             ASSERT_TRUE(gptq_res.qweight->shape() == std::vector<int64_t>({M, K / 2}), "GPTQ INT4 packed shape [M, K/2]");
             ASSERT_TRUE(gptq_res.scales->shape() == std::vector<int64_t>({M, K / 16}), "GPTQ scales shape [M, num_groups]");
             ASSERT_TRUE(gptq_res.bits == 4, "GPTQ bits == 4");
-            std::cout << "  -> Phase 272: Generalized Post-Training Quantization (GPTQ) & OBS Updates: PASS" << std::endl;
+            std::cout << "  -> Generalized Post-Training Quantization (GPTQ) & OBS Updates: PASS" << std::endl;
         }
 
-        // Phase 273: SmoothQuant (Outlier Migration & W8A8 GEMM)
+        // SmoothQuant (Outlier Migration & W8A8 GEMM)
         {
             int64_t B = 4, M = 8, K = 16;
             auto X = NDArray::create({B, K}, DataType::Float32);
@@ -7259,10 +7271,10 @@ int main() {
 
             auto Y_w8a8 = w8a8_gemm(*X_int8, *W_int8, x_scale, *w_scales);
             ASSERT_TRUE(Y_w8a8->shape() == std::vector<int64_t>({B, M}), "W8A8 GEMM shape [B, M]");
-            std::cout << "  -> Phase 273: SmoothQuant Outlier Migration & W8A8 GEMM: PASS" << std::endl;
+            std::cout << "  -> SmoothQuant Outlier Migration & W8A8 GEMM: PASS" << std::endl;
         }
 
-        // Phase 274: Bit Packing & Fused Low-Bit GEMV Micro-Kernels
+        // Bit Packing & Fused Low-Bit GEMV Micro-Kernels
         {
             int64_t M = 4, K = 16;
             // Test INT4 pack/unpack
@@ -7323,10 +7335,10 @@ int main() {
             auto y2 = gemv_int2(*x_vec, *packed2, *scales, zeros.get(), 16);
             ASSERT_TRUE(y2->shape() == std::vector<int64_t>({M}), "gemv_int2 shape [M]");
 
-            std::cout << "  -> Phase 274: Multi-Bit Packing (INT4, INT3, INT2) & Fused GEMV Micro-Kernels: PASS" << std::endl;
+            std::cout << "  -> Multi-Bit Packing (INT4, INT3, INT2) & Fused GEMV Micro-Kernels: PASS" << std::endl;
         }
 
-        // Phase 275: Quantized Serving Engine & Model Archive
+        // Quantized Serving Engine & Model Archive
         {
             QuantizedLinearWeights q_layer;
             q_layer.in_features = 16;
@@ -7358,21 +7370,21 @@ int main() {
             auto y_3d = quantized_linear_forward(*x_3d, q_layer);
             ASSERT_TRUE(y_3d->shape() == std::vector<int64_t>({2, 4, 8}), "quantized_linear_forward 3D shape [2, 4, 8]");
 
-            std::cout << "  -> Phase 275: Quantized Model Archive & Mixed-Precision Forward Serving: PASS" << std::endl;
+            std::cout << "  -> Quantized Model Archive & Mixed-Precision Forward Serving: PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 84. Advanced Low-Bit Quantization & Weight-Only Kernels (Track N, Phases 271–275)" << std::endl;
+        std::cout << "[PASS] 84. Advanced Low-Bit Quantization & Weight-Only Kernels " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 85: RLHF, DPO & Model Alignment (Track O, Phases 276–280)
+    // SECTION 85: RLHF, DPO & Model Alignment
     // =========================================================================
     {
-        std::cout << "\n--- Running Section 85: RLHF, DPO & Model Alignment (Track O) ---" << std::endl;
+        std::cout << "\n--- Running Section 85: RLHF, DPO & Model Alignment ---" << std::endl;
         using namespace openkl;
         using namespace openkl::rlhf;
 
-        // Phase 276: Sequence Log-Likelihood & Logit Cross-Entropy with Masking
+        // Sequence Log-Likelihood & Logit Cross-Entropy with Masking
         {
             int64_t B = 2, L = 4, V = 8;
             auto logits = NDArray::create({B, L, V}, DataType::Float32);
@@ -7399,10 +7411,10 @@ int main() {
 
             auto ent = compute_token_entropy(*logits);
             ASSERT_TRUE(ent->shape() == std::vector<int64_t>({B, L}), "Entropy shape [B, L]");
-            std::cout << "  -> Phase 276: Sequence Log-Likelihood & Logit Cross-Entropy with Masking: PASS" << std::endl;
+            std::cout << "  -> Sequence Log-Likelihood & Logit Cross-Entropy with Masking: PASS" << std::endl;
         }
 
-        // Phase 277: Direct Preference Optimization (DPO) Loss & Reward Margins
+        // Direct Preference Optimization (DPO) Loss & Reward Margins
         {
             int64_t B = 4;
             auto pi_w = NDArray::create({B}, DataType::Float32);
@@ -7435,10 +7447,10 @@ int main() {
 
             auto ipo_res = compute_dpo_loss(*pi_w, *pi_l, *ref_w, *ref_l, 0.1f, 0.0f, DPOLossType::IPO);
             ASSERT_TRUE(ipo_res.loss->shape() == std::vector<int64_t>({B}), "IPO loss shape [B]");
-            std::cout << "  -> Phase 277: Direct Preference Optimization (DPO) Loss & Reward Margins: PASS" << std::endl;
+            std::cout << "  -> Direct Preference Optimization (DPO) Loss & Reward Margins: PASS" << std::endl;
         }
 
-        // Phase 278: Generalized Advantage Estimation (GAE-lambda)
+        // Generalized Advantage Estimation (GAE-lambda)
         {
             int64_t B = 2, T = 6;
             auto rewards = NDArray::create({B, T}, DataType::Float32);
@@ -7466,10 +7478,10 @@ int main() {
             for (int64_t i = 0; i < B * T; ++i) mean_adv += padv[i];
             mean_adv /= static_cast<float>(B * T);
             ASSERT_FLOAT_NEAR(mean_adv, 0.0f, 1e-4f, "Normalized advantages mean must be zero");
-            std::cout << "  -> Phase 278: Generalized Advantage Estimation (GAE-lambda): PASS" << std::endl;
+            std::cout << "  -> Generalized Advantage Estimation (GAE-lambda): PASS" << std::endl;
         }
 
-        // Phase 279: Proximal Policy Optimization (PPO) Clipped Surrogate Loss
+        // Proximal Policy Optimization (PPO) Clipped Surrogate Loss
         {
             int64_t B = 2, T = 4;
             auto log_probs = NDArray::create({B, T}, DataType::Float32);
@@ -7502,10 +7514,10 @@ int main() {
             auto kl_k3 = compute_kl_divergence(*log_probs, *old_log_probs, nullptr, true);
             ASSERT_TRUE(kl_std->shape() == log_probs->shape(), "KL shape matches input");
             ASSERT_TRUE(kl_k3->shape() == log_probs->shape(), "KL k3 shape matches input");
-            std::cout << "  -> Phase 279: Proximal Policy Optimization (PPO) Clipped Surrogate Loss: PASS" << std::endl;
+            std::cout << "  -> Proximal Policy Optimization (PPO) Clipped Surrogate Loss: PASS" << std::endl;
         }
 
-        // Phase 280: RLHF Trainer & Coordinator
+        // RLHF Trainer & Coordinator
         {
             RLHFConfig cfg;
             cfg.beta = 0.05f;
@@ -7549,18 +7561,18 @@ int main() {
             ASSERT_TRUE(ppo_rollout.gae.advantages->shape() == std::vector<int64_t>({B, T}), "Rollout GAE advantages shape");
             ASSERT_TRUE(ppo_rollout.ppo.total_loss->shape() == std::vector<int64_t>({B, T}), "Rollout PPO loss shape");
 
-            std::cout << "  -> Phase 280: RLHF Trainer & Coordinator Pipeline: PASS" << std::endl;
+            std::cout << "  -> RLHF Trainer & Coordinator Pipeline: PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 85. RLHF, DPO & Model Alignment (Track O, Phases 276–280)" << std::endl;
+        std::cout << "[PASS] 85. RLHF, DPO & Model Alignment " << std::endl;
     }
 
     {
-        std::cout << "\n--- Running Section 86: Autonomous Native Query Optimizer & Adaptive Execution (Track P) ---" << std::endl;
+        std::cout << "\n--- Running Section 86: Autonomous Native Query Optimizer & Adaptive Execution ---" << std::endl;
         using namespace openkl;
         using namespace openkl::optimizer;
 
-        // Phase 281: HyperLogLog & Count-Min Sketch Approximate Statistics
+        // HyperLogLog & Count-Min Sketch Approximate Statistics
         {
             HyperLogLog64 hll(12); // m = 4096 registers, std err ~ 1.6%
             ASSERT_TRUE(hll.num_registers() == 4096, "HLL num_registers == 4096");
@@ -7604,10 +7616,10 @@ int main() {
             ASSERT_TRUE(!heavy.empty(), "CMS heavy hitters found");
             ASSERT_TRUE(heavy[0].key == "apple", "Top heavy hitter is apple");
 
-            std::cout << "  -> Phase 281: HyperLogLog & Count-Min Sketch Approximate Statistics: PASS" << std::endl;
+            std::cout << "  -> HyperLogLog & Count-Min Sketch Approximate Statistics: PASS" << std::endl;
         }
 
-        // Phase 282: Cost-Based Dynamic Programming Join Order Optimizer
+        // Cost-Based Dynamic Programming Join Order Optimizer
         {
             DPJoinOptimizer opt;
             uint32_t t_lineitem = opt.add_table("lineitem", 6000000.0, 120.0);
@@ -7628,10 +7640,10 @@ int main() {
             ASSERT_TRUE(expl.find("lineitem") != std::string::npos, "Explain tree contains lineitem");
             ASSERT_TRUE(expl.find("nation") != std::string::npos, "Explain tree contains nation");
 
-            std::cout << "  -> Phase 282: Cost-Based Dynamic Programming Join Order Optimizer: PASS" << std::endl;
+            std::cout << "  -> Cost-Based Dynamic Programming Join Order Optimizer: PASS" << std::endl;
         }
 
-        // Phase 283: Adaptive Query Execution (AQE) & Runtime Skew Re-Planning
+        // Adaptive Query Execution (AQE) & Runtime Skew Re-Planning
         {
             AQECoordinator aqe(10 * 1024 * 1024, 50000, 2.5, 5000, 32 * 1024 * 1024);
 
@@ -7681,10 +7693,10 @@ int main() {
             auto coalesced = aqe.coalesce_partitions(3);
             ASSERT_TRUE(coalesced.size() == 1, "Small partitions coalesced into 1 task");
 
-            std::cout << "  -> Phase 283: Adaptive Query Execution (AQE) & Runtime Skew Re-Planning: PASS" << std::endl;
+            std::cout << "  -> Adaptive Query Execution (AQE) & Runtime Skew Re-Planning: PASS" << std::endl;
         }
 
-        // Phase 284: Self-Tuning Secondary Indices & Automatic Materialized Views
+        // Self-Tuning Secondary Indices & Automatic Materialized Views
         {
             // Bit-Sliced Index test
             BitSlicedIndex bsi(16); // 16-bit integers
@@ -7745,10 +7757,10 @@ int main() {
             ASSERT_TRUE(mv.num_rows() == 4, "MV has 4 stores after delta");
             ASSERT_TRUE(mv.total_delta_rows_applied() == 6, "Total 6 rows processed");
 
-            std::cout << "  -> Phase 284: Self-Tuning Secondary Indices & Automatic Materialized Views: PASS" << std::endl;
+            std::cout << "  -> Self-Tuning Secondary Indices & Automatic Materialized Views: PASS" << std::endl;
         }
 
-        // Phase 285: Multi-Query Subexpression Merging & Common Plan Elimination
+        // Multi-Query Subexpression Merging & Common Plan Elimination
         {
             MultiQueryOptimizer mqo;
 
@@ -7795,18 +7807,18 @@ int main() {
             ASSERT_TRUE(pipeline.consumers()[c2].matched_rows > 0, "Consumer 2 matched rows");
             ASSERT_TRUE(pipeline.consumers()[c3].matched_rows > 0, "Consumer 3 matched rows");
 
-            std::cout << "  -> Phase 285: Multi-Query Subexpression Merging & Common Plan Elimination: PASS" << std::endl;
+            std::cout << "  -> Multi-Query Subexpression Merging & Common Plan Elimination: PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 86. Autonomous Native Query Optimizer & Adaptive Execution (Track P, Phases 281–285)" << std::endl;
+        std::cout << "[PASS] 86. Autonomous Native Query Optimizer & Adaptive Execution " << std::endl;
     }
 
-    // 87. Edge AI, Mobile Acceleration & Apple Neural Engine (ANE) Compilation (Track Q, Phases 286–290)
+    // 87. Edge AI, Mobile Acceleration & Apple Neural Engine (ANE) Compilation
     {
         using namespace openkl;
         using namespace openkl::edge;
 
-        // Phase 286: Apple Neural Engine (ANE) MIL Code Generator
+        // Apple Neural Engine (ANE) MIL Code Generator
         {
             jit::GraphIR graph;
             int64_t in0 = graph.add_input("x", {1, 64}, DataType::Float32);
@@ -7831,10 +7843,10 @@ int main() {
             auto s2 = ANECodeGenerator::to_ane_4d_shape({4, 256});
             ASSERT_TRUE(s2.size() == 4 && s2[0] == 4 && s2[1] == 256 && s2[2] == 1 && s2[3] == 1, "2D to 4D mapping");
 
-            std::cout << "  -> Phase 286: Apple Neural Engine (ANE) MIL Code Generator: PASS" << std::endl;
+            std::cout << "  -> Apple Neural Engine (ANE) MIL Code Generator: PASS" << std::endl;
         }
 
-        // Phase 287: CoreML Package (.mlpackage) Zero-Copy Exporter
+        // CoreML Package (.mlpackage) Zero-Copy Exporter
         {
             CoreMLPackageConfig config;
             config.model_name = "test_vision_model";
@@ -7866,10 +7878,10 @@ int main() {
             bool ok = exporter.export_package(tmp_pkg, &err_msg);
             ASSERT_TRUE(ok, "Export package succeeded without error: " + err_msg);
 
-            std::cout << "  -> Phase 287: CoreML Package (.mlpackage) Zero-Copy Exporter: PASS" << std::endl;
+            std::cout << "  -> CoreML Package (.mlpackage) Zero-Copy Exporter: PASS" << std::endl;
         }
 
-        // Phase 288: Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer
+        // Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer
         {
             EthosLowerer lowerer(true /* symmetric */, true /* int8 */);
             auto qp = lowerer.calibrate_from_minmax(-2.0, 2.0);
@@ -7901,10 +7913,10 @@ int main() {
             // Verify TFL3 identifier at offset 4
             ASSERT_TRUE(std::memcmp(&fb[4], "TFL3", 4) == 0, "TFLite FlatBuffer has 'TFL3' file identifier");
 
-            std::cout << "  -> Phase 288: Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer: PASS" << std::endl;
+            std::cout << "  -> Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer: PASS" << std::endl;
         }
 
-        // Phase 289: Android NNAPI & Qualcomm Hexagon NPU Code Generator
+        // Android NNAPI & Qualcomm Hexagon NPU Code Generator
         {
             jit::GraphIR graph;
             int64_t in0 = graph.add_input("x", {1, 16}, DataType::Float32);
@@ -7927,10 +7939,10 @@ int main() {
             std::string c_hdr = nnapi_gen.emit_nnapi_header("OpenKLVisionNNAPI");
             ASSERT_TRUE(c_hdr.find("class OpenKLVisionNNAPI") != std::string::npos, "Header defines class");
 
-            std::cout << "  -> Phase 289: Android NNAPI & Qualcomm Hexagon NPU Code Generator: PASS" << std::endl;
+            std::cout << "  -> Android NNAPI & Qualcomm Hexagon NPU Code Generator: PASS" << std::endl;
         }
 
-        // Phase 290: Standalone Minimal C++ Edge Runtime (openkl-edge)
+        // Standalone Minimal C++ Edge Runtime (openkl-edge)
         {
             // Arena allocator test
             EdgeArenaAllocator arena(1024 * 1024); // 1 MB
@@ -7987,7 +7999,7 @@ int main() {
             EdgeInferenceEngine engine(1024 * 1024);
             bool load_ok = engine.load_model(deserialized_model);
             ASSERT_TRUE(load_ok, "Model loaded into edge engine");
-            ASSERT_TRUE(engine.cold_start_time_ms() < 5.0, "Sub-millisecond cold start initialization");
+            ASSERT_PERFORMANCE(engine.cold_start_time_ms() < 5.0, "Sub-millisecond cold start initialization");
 
             // Input: X = [1.0, 1.0, 1.0, 1.0]
             // Row 0 dot: 1*1 + 1*2 + 1*3 + 1*4 = 10.0 -> Relu = 10.0
@@ -8004,19 +8016,19 @@ int main() {
             ASSERT_TRUE(std::abs(out_ptr[0] - 10.0f) < 1e-4f, "Output[0] matches expected 10.0");
             ASSERT_TRUE(std::abs(out_ptr[1] - 0.0f) < 1e-4f, "Output[1] matches expected 0.0");
 
-            std::cout << "  -> Phase 290: Standalone Minimal C++ Edge Runtime (openkl-edge): PASS" << std::endl;
+            std::cout << "  -> Standalone Minimal C++ Edge Runtime (openkl-edge): PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 87. Edge AI, Mobile Acceleration & Apple Neural Engine (ANE) Compilation (Track Q, Phases 286–290)" << std::endl;
+        std::cout << "[PASS] 87. Edge AI, Mobile Acceleration & Apple Neural Engine (ANE) Compilation " << std::endl;
     }
 
     // =========================================================================
-    // 88. Unified Tabular-Tensor Synthesis Engine (Track S, Phase 301)
+    // Unified Tabular-Tensor Synthesis Engine
     // =========================================================================
     {
-        std::cout << "\n--- Running Section 88: Unified Tabular-Tensor Bridge (Track S, Phase 301) ---" << std::endl;
+        std::cout << "\n--- Running Section 88: Unified Tabular-Tensor Bridge ---" << std::endl;
         
-        // Phase 301: Zero-Copy Tabular <-> Tensor Bridge
+        // Zero-Copy Tabular <-> Tensor Bridge
         {
             size_t rows = 128, cols = 4;
             auto tensor = openkl::NDArray::zeros({static_cast<int64_t>(rows), static_cast<int64_t>(cols)}, openkl::DataType::Float64, openkl::DeviceType::CPU, true);
@@ -8042,17 +8054,17 @@ int main() {
             ASSERT_TRUE(res.is_zero_copy, "Roundtrip view is zero copy");
             ASSERT_TRUE(res.tensor->raw_data() == tensor->raw_data(), "Roundtrip pointers match");
 
-            std::cout << "  -> Phase 301: Zero-Copy Tabular <-> Tensor Bridge: PASS" << std::endl;
+            std::cout << "  -> Zero-Copy Tabular <-> Tensor Bridge: PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 88. Unified Tabular-Tensor Synthesis Engine (Track S, Phase 301)" << std::endl;
+        std::cout << "[PASS] 88. Unified Tabular-Tensor Synthesis Engine " << std::endl;
     }
 
     // =========================================================================
-    // 89. Embedded ANSI SQL Over N-D Tensor Hyperplanes & Slices (Track S, Phase 302)
+    // Embedded ANSI SQL Over N-D Tensor Hyperplanes & Slices
     // =========================================================================
     {
-        std::cout << "\n--- Running Section 89: Embedded Tensor SQL Engine (Track S, Phase 302) ---" << std::endl;
+        std::cout << "\n--- Running Section 89: Embedded Tensor SQL Engine ---" << std::endl;
 
         // 1. TensorVirtualTable Wide Layout & Projection
         {
@@ -8071,7 +8083,7 @@ int main() {
             ASSERT_TRUE(tbl->has_column("col_1"), "Has col_1");
             ASSERT_FLOAT_NEAR(tbl->get_column("col_1")->data<double>()[5], 123.45, 1e-4, "Value match in Table");
 
-            std::cout << "  -> Phase 302.1: TensorVirtualTable Wide Layout: PASS" << std::endl;
+            std::cout << "  ->.1: TensorVirtualTable Wide Layout: PASS" << std::endl;
         }
 
         // 2. Vectorized SIMD Dot Product Fast-Path
@@ -8083,7 +8095,7 @@ int main() {
             double dot_val = openkl::sql::TensorVirtualTable::compute_vectorized_dot(*a, *b);
             ASSERT_FLOAT_NEAR(dot_val, static_cast<double>(n), 1e-4, "Vectorized dot product exact match");
 
-            std::cout << "  -> Phase 302.2: Vectorized Dot Product Fast-Path: PASS" << std::endl;
+            std::cout << "  ->.2: Vectorized Dot Product Fast-Path: PASS" << std::endl;
         }
 
         // 3. TensorSqlScanner Slicing & Grammar Parsing
@@ -8099,15 +8111,15 @@ int main() {
             auto plan = openkl::sql::TensorSqlScanner::analyze_query(q);
             ASSERT_TRUE(!plan.rewritten_sql.empty(), "Query rewritten");
 
-            std::cout << "  -> Phase 302.3: TensorSqlScanner Slice Analysis & Rewrite: PASS" << std::endl;
+            std::cout << "  ->.3: TensorSqlScanner Slice Analysis & Rewrite: PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 89. Embedded ANSI SQL Over N-D Tensor Hyperplanes (Track S, Phase 302)" << std::endl;
+        std::cout << "[PASS] 89. Embedded ANSI SQL Over N-D Tensor Hyperplanes " << std::endl;
     }
 
-    // 90. First-Class Vector Columns with Fused SIMD/Metal Distance Kernels (Track S, Phase 303)
+    // First-Class Vector Columns with Fused SIMD/Metal Distance Kernels
     {
-        std::cout << "\n--- Running Section 90: First-Class Vector Columns with Fused SIMD Kernels (Track S, Phase 303) ---" << std::endl;
+        std::cout << "\n--- Running Section 90: First-Class Vector Columns with Fused SIMD Kernels ---" << std::endl;
 
         // 1. VectorColumn Creation and Memory Layout
         {
@@ -8130,7 +8142,7 @@ int main() {
             const float* v0 = vc->vector_at(0);
             ASSERT_FLOAT_NEAR(v0[1], 0.1f, 1e-5, "Vector element at 0, 1");
 
-            std::cout << "  -> Phase 303.1: VectorColumn Memory Layout & Access: PASS" << std::endl;
+            std::cout << "  ->.1: VectorColumn Memory Layout & Access: PASS" << std::endl;
         }
 
         // 2. Fused SIMD Distance Kernels Equivalence (Cosine, L2, Dot, L1)
@@ -8170,7 +8182,7 @@ int main() {
             float cos_ref = dot_ref / (u_norm * v_norm);
             ASSERT_FLOAT_NEAR(cos_fused, cos_ref, 1e-4, "Fused Cosine Similarity exactness");
 
-            std::cout << "  -> Phase 303.2: Fused SIMD Distance Kernels: PASS" << std::endl;
+            std::cout << "  ->.2: Fused SIMD Distance Kernels: PASS" << std::endl;
         }
 
         // 3. High-Throughput Top-K Selection Heap
@@ -8219,15 +8231,15 @@ int main() {
             ASSERT_TRUE(top_filtered[0].index != 42, "Filtered top result cannot be index 42");
             ASSERT_TRUE(top_filtered[0].index == 10, "Filtered top result must be index 10");
 
-            std::cout << "  -> Phase 303.3: Top-K Selection Heap & Mask Filtering: PASS" << std::endl;
+            std::cout << "  ->.3: Top-K Selection Heap & Mask Filtering: PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 90. First-Class Vector Columns with Fused SIMD Kernels (Track S, Phase 303)" << std::endl;
+        std::cout << "[PASS] 90. First-Class Vector Columns with Fused SIMD Kernels " << std::endl;
     }
 
-    // 91. Differentiable Relational Algebra & End-to-End SQL Autograd (Track S, Phase 304)
+    // Differentiable Relational Algebra & End-to-End SQL Autograd
     {
-        std::cout << "\n--- Running Section 91: Differentiable Relational Algebra & Autograd (Track S, Phase 304) ---" << std::endl;
+        std::cout << "\n--- Running Section 91: Differentiable Relational Algebra & Autograd ---" << std::endl;
 
         // 1. GroupBy-Sum & GroupBy-Mean Subgradients
         {
@@ -8250,7 +8262,7 @@ int main() {
             ASSERT_FLOAT_NEAR(grad_in_mean[0], 2.5f / 3.0f, 1e-5, "Mean backward row 0 (group 0)");
             ASSERT_FLOAT_NEAR(grad_in_mean[1], 4.0f / 3.0f, 1e-5, "Mean backward row 1 (group 1)");
 
-            std::cout << "  -> Phase 304.1: GroupBy Sum & Mean Subgradients: PASS" << std::endl;
+            std::cout << "  ->.1: GroupBy Sum & Mean Subgradients: PASS" << std::endl;
         }
 
         // 2. Relational Join Scatter-Add Backward
@@ -8280,7 +8292,7 @@ int main() {
             ASSERT_FLOAT_NEAR(grad_right[2], 0.0f, 1e-5, "Right row 2 unjoined grad 0");
             ASSERT_FLOAT_NEAR(grad_right[3], 3.0f, 1e-5, "Right row 3 join grad 3.0");
 
-            std::cout << "  -> Phase 304.2: Relational Join Scatter-Add Subgradients: PASS" << std::endl;
+            std::cout << "  ->.2: Relational Join Scatter-Add Subgradients: PASS" << std::endl;
         }
 
         // 3. Soft Filter Continuous Subgradients (Finite Difference Verification)
@@ -8309,15 +8321,15 @@ int main() {
             float fd_grad_cond0 = (y_plus - y_minus) / (2.0f * eps);
             ASSERT_FLOAT_NEAR(grad_cond[0], fd_grad_cond0, 1e-3, "Soft Filter Finite Difference Match on Cond");
 
-            std::cout << "  -> Phase 304.3: Soft Filter Continuous Subgradients & Finite Differences: PASS" << std::endl;
+            std::cout << "  ->.3: Soft Filter Continuous Subgradients & Finite Differences: PASS" << std::endl;
         }
 
-        std::cout << "[PASS] 91. Differentiable Relational Algebra & Autograd (Track S, Phase 304)" << std::endl;
+        std::cout << "[PASS] 91. Differentiable Relational Algebra & Autograd " << std::endl;
     }
 
-    // 92. Track S Synthesis & Stress Verification (Track S, Phase 305)
+    // Synthesis & Stress Verification
     {
-        std::cout << "\n--- Running Section 92: Track S Synthesis & Pipeline Integration (Track S, Phase 305) ---" << std::endl;
+        std::cout << "\n--- Running Section 92:Synthesis & Pipeline Integration ---" << std::endl;
 
         size_t n = 500;
         size_t dim = 64;
@@ -8365,13 +8377,13 @@ int main() {
         ASSERT_FLOAT_NEAR(grad_in[77], 10.0f, 1e-5, "Row 77 received backward gradient 10.0");
         ASSERT_FLOAT_NEAR(grad_in[0], 0.0f, 1e-5, "Unselected row received 0 gradient");
 
-        std::cout << "  -> Phase 305: Unified Tabular-Tensor Synthesis Pipeline: PASS" << std::endl;
-        std::cout << "[PASS] 92. Track S Synthesis & Stress Verification (Track S, Phase 305)" << std::endl;
+        std::cout << "  -> Unified Tabular-Tensor Synthesis Pipeline: PASS" << std::endl;
+        std::cout << "[PASS] 92.Synthesis & Stress Verification " << std::endl;
     }
 
-    // 93. Transparent Memory Tiering & Auto NVMe OOM Paging (Track T, Phase 306)
+    // Transparent Memory Tiering & Auto NVMe OOM Paging
     {
-        std::cout << "\n--- Running Section 93: Transparent Memory Tiering & Auto-OOM Paging (Track T, Phase 306) ---" << std::endl;
+        std::cout << "\n--- Running Section 93: Transparent Memory Tiering & Auto-OOM Paging ---" << std::endl;
 
         auto& tm = openkl::memory::SelfHealingTierManager::instance();
         tm.reset();
@@ -8452,14 +8464,14 @@ int main() {
             ASSERT_FLOAT_NEAR(c_val, 384.0f, 1e-4, "Tiled out-of-core matrix multiplication correct");
         }
 
-        std::cout << "  -> Phase 306.1: VirtualPageTable & LRU Eviction: PASS" << std::endl;
-        std::cout << "  -> Phase 306.2: Auto-OOM NVMe Paging & Fault Loading: PASS" << std::endl;
-        std::cout << "  -> Phase 306.3: Out-of-Core Reduction & Matmul: PASS" << std::endl;
-        std::cout << "[PASS] 93. Transparent Memory Tiering & Auto-OOM Paging (Track T, Phase 306)" << std::endl;
+        std::cout << "  ->.1: VirtualPageTable & LRU Eviction: PASS" << std::endl;
+        std::cout << "  ->.2: Auto-OOM NVMe Paging & Fault Loading: PASS" << std::endl;
+        std::cout << "  ->.3: Out-of-Core Reduction & Matmul: PASS" << std::endl;
+        std::cout << "[PASS] 93. Transparent Memory Tiering & Auto-OOM Paging " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 94: Simultaneous Heterogeneous CPU + GPU Split-Execution Grid (Phase 307)
+    // SECTION 94: Simultaneous Heterogeneous CPU + GPU Split-Execution Grid
     // =========================================================================
     {
         using namespace openkl;
@@ -8539,15 +8551,15 @@ int main() {
         ASSERT_TRUE(stats.total_elements_gpu > 0, "GPU elements accounted for");
         ASSERT_TRUE(stats.total_elements_cpu > 0, "CPU elements accounted for");
 
-        std::cout << "  -> Phase 307.1: 1D/2D/3D Workload Grid Partitioning: PASS" << std::endl;
-        std::cout << "  -> Phase 307.2: CoExecutionFence Barrier Synchronization: PASS" << std::endl;
-        std::cout << "  -> Phase 307.3: Simultaneous CPU + GPU GEMM Co-Execution: PASS" << std::endl;
-        std::cout << "  -> Phase 307.4: Dynamic Alpha Load-Balancing Calibration: PASS" << std::endl;
-        std::cout << "[PASS] 94. Simultaneous Heterogeneous CPU + GPU Split-Execution Grid (Track T, Phase 307)" << std::endl;
+        std::cout << "  ->.1: 1D/2D/3D Workload Grid Partitioning: PASS" << std::endl;
+        std::cout << "  ->.2: CoExecutionFence Barrier Synchronization: PASS" << std::endl;
+        std::cout << "  ->.3: Simultaneous CPU + GPU GEMM Co-Execution: PASS" << std::endl;
+        std::cout << "  ->.4: Dynamic Alpha Load-Balancing Calibration: PASS" << std::endl;
+        std::cout << "[PASS] 94. Simultaneous Heterogeneous CPU + GPU Split-Execution Grid " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 95: Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC (Phase 308)
+    // SECTION 95: Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC
     // =========================================================================
     {
         std::string test_shm = "okl_cpp_test_ring_buf";
@@ -8625,15 +8637,15 @@ int main() {
         ring->unlink();
         ring->close();
 
-        std::cout << "  -> Phase 308.1: POSIX Shared Memory Ring Buffer Creation & Attachment: PASS" << std::endl;
-        std::cout << "  -> Phase 308.2: Atomic Head/Tail Cursor Synchronization: PASS" << std::endl;
-        std::cout << "  -> Phase 308.3: Direct Slot Acquisition & Zero-Copy Pointer Views: PASS" << std::endl;
-        std::cout << "  -> Phase 308.4: Queue Full/Empty Non-Blocking & Timeout Semantics: PASS" << std::endl;
-        std::cout << "[PASS] 95. Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC (Track T, Phase 308)" << std::endl;
+        std::cout << "  ->.1: POSIX Shared Memory Ring Buffer Creation & Attachment: PASS" << std::endl;
+        std::cout << "  ->.2: Atomic Head/Tail Cursor Synchronization: PASS" << std::endl;
+        std::cout << "  ->.3: Direct Slot Acquisition & Zero-Copy Pointer Views: PASS" << std::endl;
+        std::cout << "  ->.4: Queue Full/Empty Non-Blocking & Timeout Semantics: PASS" << std::endl;
+        std::cout << "[PASS] 95. Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 96: Direct NVMe Asynchronous Bypass-I/O Streaming Tensors (Phase 309)
+    // SECTION 96: Direct NVMe Asynchronous Bypass-I/O Streaming Tensors
     // =========================================================================
     {
         std::string test_file = "/tmp/test_openkl_direct_nvme.bin";
@@ -8702,15 +8714,15 @@ int main() {
         std::remove(test_file.c_str());
         std::remove(stream_file.c_str());
 
-        std::cout << "  -> Phase 309.1: Kernel Buffer Cache Bypass (F_NOCACHE / O_DIRECT): PASS" << std::endl;
-        std::cout << "  -> Phase 309.2: Direct Synchronous & Asynchronous Tensor I/O: PASS" << std::endl;
-        std::cout << "  -> Phase 309.3: Hardware Queue-Depth Prefetch Chunk Streaming: PASS" << std::endl;
-        std::cout << "  -> Phase 309.4: Line-Rate NVMe Telemetry & Bandwidth Accounting: PASS" << std::endl;
-        std::cout << "[PASS] 96. Direct NVMe Asynchronous Bypass-I/O Streaming Tensors (Track T, Phase 309)" << std::endl;
+        std::cout << "  ->.1: Kernel Buffer Cache Bypass (F_NOCACHE / O_DIRECT): PASS" << std::endl;
+        std::cout << "  ->.2: Direct Synchronous & Asynchronous Tensor I/O: PASS" << std::endl;
+        std::cout << "  ->.3: Hardware Queue-Depth Prefetch Chunk Streaming: PASS" << std::endl;
+        std::cout << "  ->.4: Line-Rate NVMe Telemetry & Bandwidth Accounting: PASS" << std::endl;
+        std::cout << "[PASS] 96. Direct NVMe Asynchronous Bypass-I/O Streaming Tensors " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 97: Track T End-to-End Synthesis & Failover Resilience (Phase 310)
+    // SECTION 97:End-to-End Synthesis & Failover Resilience
     // =========================================================================
     {
         std::string synth_file = "/tmp/test_track_t_synthesis.bin";
@@ -8799,14 +8811,14 @@ int main() {
         std::remove(synth_file.c_str());
         std::filesystem::remove_all(nvme_spill_dir);
 
-        std::cout << "  -> Phase 310.1: End-to-End Direct NVMe -> Split GEMM -> SHM Pipeline: PASS" << std::endl;
-        std::cout << "  -> Phase 310.2: Virtual Page Table Auto-OOM Eviction & Fault Recovery: PASS" << std::endl;
-        std::cout << "  -> Phase 310.3: Zero-Leak Failover & Resource Reclamation: PASS" << std::endl;
-        std::cout << "[PASS] 97. Track T End-to-End Synthesis & Failover Resilience (Track T, Phase 310)" << std::endl;
+        std::cout << "  ->.1: End-to-End Direct NVMe -> Split GEMM -> SHM Pipeline: PASS" << std::endl;
+        std::cout << "  ->.2: Virtual Page Table Auto-OOM Eviction & Fault Recovery: PASS" << std::endl;
+        std::cout << "  ->.3: Zero-Leak Failover & Resource Reclamation: PASS" << std::endl;
+        std::cout << "[PASS] 97.End-to-End Synthesis & Failover Resilience " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 98: 1.58-bit Ternary BitNet GEMM Kernels (Phase 311)
+    // SECTION 98: 1.58-bit Ternary BitNet GEMM Kernels
     // =========================================================================
     {
         // 1. Pack / Unpack Fidelity Test
@@ -8889,15 +8901,15 @@ int main() {
         ASSERT_TRUE(stats.total_gemm_calls > 0, "GEMM calls tracked in stats");
         ASSERT_TRUE(stats.total_flops_eliminated > 0, "FLOPs eliminated tracked in stats");
 
-        std::cout << "  -> Phase 311.1: 2-Bit Ternary Weight Packing & Unpacking: PASS" << std::endl;
-        std::cout << "  -> Phase 311.2: Multiplication-Free GEMM Bitwise Arithmetic: PASS" << std::endl;
-        std::cout << "  -> Phase 311.3: BitNet b1.58 Quantization & Scale Estimation: PASS" << std::endl;
-        std::cout << "  -> Phase 311.4: Hardware FLOPs Elimination Telemetry: PASS" << std::endl;
-        std::cout << "[PASS] 98. 1.58-bit Ternary BitNet GEMM Kernels (Track U, Phase 311)" << std::endl;
+        std::cout << "  ->.1: 2-Bit Ternary Weight Packing & Unpacking: PASS" << std::endl;
+        std::cout << "  ->.2: Multiplication-Free GEMM Bitwise Arithmetic: PASS" << std::endl;
+        std::cout << "  ->.3: BitNet b1.58 Quantization & Scale Estimation: PASS" << std::endl;
+        std::cout << "  ->.4: Hardware FLOPs Elimination Telemetry: PASS" << std::endl;
+        std::cout << "[PASS] 98. 1.58-bit Ternary BitNet GEMM Kernels " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 99: Phase 312: Zero-Copy Paged Key-Value Cache with Native Radix Tree De-duplication
+    // SECTION 99: Zero-Copy Paged Key-Value Cache with Native Radix Tree De-duplication
     // =========================================================================
     {
         openkl::llm::RadixCacheConfig config;
@@ -8949,16 +8961,16 @@ int main() {
         kv_cache.free_request(req_a);
         kv_cache.free_request(req_b);
 
-        std::cout << "  -> Phase 312.1: PagedRadixKVCache Page Table Configuration: PASS" << std::endl;
-        std::cout << "  -> Phase 312.2: Radix Tree Prefix Token De-duplication: PASS" << std::endl;
-        std::cout << "  -> Phase 312.3: Zero-Copy Block Sharing Across Concurrent Requests: PASS" << std::endl;
-        std::cout << "  -> Phase 312.4: Token Append and Dynamic Block Expansion: PASS" << std::endl;
-        std::cout << "  -> Phase 312.5: LRU Node Retention and Active Reference Tracking: PASS" << std::endl;
-        std::cout << "[PASS] 99. Zero-Copy Paged Key-Value Cache with Native Prefix Tree De-duplication (Track U, Phase 312)" << std::endl;
+        std::cout << "  ->.1: PagedRadixKVCache Page Table Configuration: PASS" << std::endl;
+        std::cout << "  ->.2: Radix Tree Prefix Token De-duplication: PASS" << std::endl;
+        std::cout << "  ->.3: Zero-Copy Block Sharing Across Concurrent Requests: PASS" << std::endl;
+        std::cout << "  ->.4: Token Append and Dynamic Block Expansion: PASS" << std::endl;
+        std::cout << "  ->.5: LRU Node Retention and Active Reference Tracking: PASS" << std::endl;
+        std::cout << "[PASS] 99. Zero-Copy Paged Key-Value Cache with Native Prefix Tree De-duplication " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 100: Phase 313: Pure C++ Zero-Copy GGUF (v1–v3) & Safetensors Fast Direct Loader
+    // SECTION 100: Pure C++ Zero-Copy GGUF (v1–v3) & Safetensors Fast Direct Loader
     // =========================================================================
     {
         std::string tmp_dir = "/tmp/openkl_test_phase313";
@@ -9031,15 +9043,15 @@ int main() {
 
         std::filesystem::remove_all(tmp_dir);
 
-        std::cout << "  -> Phase 313.1: Zero-Copy mmap Virtual Page Address Mapping: PASS" << std::endl;
-        std::cout << "  -> Phase 313.2: Direct C++ Binary Safetensors JSON Header Parser: PASS" << std::endl;
-        std::cout << "  -> Phase 313.3: GGUF v1, v2, and v3 Multi-Version Binary Deserializer: PASS" << std::endl;
-        std::cout << "  -> Phase 313.4: Sub-Millisecond Native Model Weight Ingestion: PASS" << std::endl;
-        std::cout << "[PASS] 100. Pure C++ Zero-Copy GGUF (v1–v3) & Safetensors Fast Direct Loader (Track U, Phase 313)" << std::endl;
+        std::cout << "  ->.1: Zero-Copy mmap Virtual Page Address Mapping: PASS" << std::endl;
+        std::cout << "  ->.2: Direct C++ Binary Safetensors JSON Header Parser: PASS" << std::endl;
+        std::cout << "  ->.3: GGUF v1, v2, and v3 Multi-Version Binary Deserializer: PASS" << std::endl;
+        std::cout << "  ->.4: Sub-Millisecond Native Model Weight Ingestion: PASS" << std::endl;
+        std::cout << "[PASS] 100. Pure C++ Zero-Copy GGUF (v1–v3) & Safetensors Fast Direct Loader " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 101: Phase 314: Bare-Metal Multi-Threaded C++ BPE & WordPiece Tokenizer
+    // SECTION 101: Bare-Metal Multi-Threaded C++ BPE & WordPiece Tokenizer
     // =========================================================================
     {
         openkl::text::TokenizerConfig cfg;
@@ -9102,15 +9114,15 @@ int main() {
         std::string decoded_wp = wp_tok.decode(wp_ids);
         ASSERT_TRUE(decoded_wp == "playing", "WordPiece decoded string mismatch");
 
-        std::cout << "  -> Phase 314.1: BPE Vocabulary & Merge Graph Execution: PASS" << std::endl;
-        std::cout << "  -> Phase 314.2: WordPiece Subword Greedy Prefix Tokenizer: PASS" << std::endl;
-        std::cout << "  -> Phase 314.3: Direct Zero-Copy NDArray Tensor Ingestion: PASS" << std::endl;
-        std::cout << "  -> Phase 314.4: Multi-Threaded Batch Parallelism & Padding: PASS" << std::endl;
-        std::cout << "[PASS] 101. Bare-Metal Multi-Threaded C++ BPE & WordPiece Tokenizer (Track U, Phase 314)" << std::endl;
+        std::cout << "  ->.1: BPE Vocabulary & Merge Graph Execution: PASS" << std::endl;
+        std::cout << "  ->.2: WordPiece Subword Greedy Prefix Tokenizer: PASS" << std::endl;
+        std::cout << "  ->.3: Direct Zero-Copy NDArray Tensor Ingestion: PASS" << std::endl;
+        std::cout << "  ->.4: Multi-Threaded Batch Parallelism & Padding: PASS" << std::endl;
+        std::cout << "[PASS] 101. Bare-Metal Multi-Threaded C++ BPE & WordPiece Tokenizer " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 102: Phase 315: In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors
+    // SECTION 102: In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors
     // =========================================================================
     {
         std::string tmp_dir = "/tmp/openkl_test_phase315";
@@ -9158,16 +9170,16 @@ int main() {
 
         std::filesystem::remove_all(tmp_dir);
 
-        std::cout << "  -> Phase 315.1: Direct RIFF/PCM Audio Decoder to Normalized Tensors: PASS" << std::endl;
-        std::cout << "  -> Phase 315.2: In-Engine 4D Video Buffer DMA Allocation: PASS" << std::endl;
-        std::cout << "  -> Phase 315.3: On-The-Fly Color Conversion & Spatial Resizing: PASS" << std::endl;
-        std::cout << "  -> Phase 315.4: Hardware Audio/Video Acceleration Query ("
+        std::cout << "  ->.1: Direct RIFF/PCM Audio Decoder to Normalized Tensors: PASS" << std::endl;
+        std::cout << "  ->.2: In-Engine 4D Video Buffer DMA Allocation: PASS" << std::endl;
+        std::cout << "  ->.3: On-The-Fly Color Conversion & Spatial Resizing: PASS" << std::endl;
+        std::cout << "  ->.4: Hardware Audio/Video Acceleration Query ("
                   << openkl::media::HardwareMediaDecoder::get_hardware_backend_name() << "): PASS" << std::endl;
-        std::cout << "[PASS] 102. In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors (Track U, Phase 315)" << std::endl;
+        std::cout << "[PASS] 102. In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors " << std::endl;
     }
 
     // =========================================================================
-    // SECTION 103: Phase 316: Sub-2MB Self-Contained Deployment Packager (openkl-pack)
+    // SECTION 103: Sub-2MB Self-Contained Deployment Packager (openkl-pack)
     // =========================================================================
     {
         std::string out_bin = "/tmp/openkl_test_cpp_app";
@@ -9217,16 +9229,16 @@ int main() {
 
         std::filesystem::remove(out_bin);
 
-        std::cout << "  -> Phase 316.1: Zero-Dependency Minimal C++ Runtime Code Generator: PASS" << std::endl;
-        std::cout << "  -> Phase 316.2: Static Weights Data Blob Embedding: PASS" << std::endl;
-        std::cout << "  -> Phase 316.3: Dead-Code Stripping & Binary Size Verification ("
+        std::cout << "  ->.1: Zero-Dependency Minimal C++ Runtime Code Generator: PASS" << std::endl;
+        std::cout << "  ->.2: Static Weights Data Blob Embedding: PASS" << std::endl;
+        std::cout << "  ->.3: Dead-Code Stripping & Binary Size Verification ("
                   << (static_cast<double>(sz) / 1024.0) << " KB <= 1.85 MB): PASS" << std::endl;
-        std::cout << "  -> Phase 316.4: Standalone Bare-Metal Process Execution: PASS" << std::endl;
-        std::cout << "[PASS] 103. Sub-2MB Self-Contained Deployment Packager (Track V, Phase 316)" << std::endl;
+        std::cout << "  ->.4: Standalone Bare-Metal Process Execution: PASS" << std::endl;
+        std::cout << "[PASS] 103. Sub-2MB Self-Contained Deployment Packager " << std::endl;
     }
 
     // =========================================================================
-    // 104. Phase 317: In-Engine Microsecond Asynchronous Serving Engine
+    // In-Engine Microsecond Asynchronous Serving Engine
     // =========================================================================
     {
         using namespace openkl::serve;
@@ -9282,15 +9294,15 @@ int main() {
         ServerStats stats = server.get_stats();
         ASSERT_TRUE(stats.total_requests_served == 3, "Total requests count mismatch");
 
-        std::cout << "  -> Phase 317.1: Zero-Transport In-Process HTTP Dispatch: PASS" << std::endl;
-        std::cout << "  -> Phase 317.2: Direct Binary Tensor Vector Protocol: PASS" << std::endl;
-        std::cout << "  -> Phase 317.3: Health Check & Metadata Routing: PASS" << std::endl;
-        std::cout << "  -> Phase 317.4: Lock-Free Async Server Metrics: PASS" << std::endl;
-        std::cout << "[PASS] 104. In-Engine Microsecond Asynchronous Serving Engine (Track V, Phase 317)" << std::endl;
+        std::cout << "  ->.1: Zero-Transport In-Process HTTP Dispatch: PASS" << std::endl;
+        std::cout << "  ->.2: Direct Binary Tensor Vector Protocol: PASS" << std::endl;
+        std::cout << "  ->.3: Health Check & Metadata Routing: PASS" << std::endl;
+        std::cout << "  ->.4: Lock-Free Async Server Metrics: PASS" << std::endl;
+        std::cout << "[PASS] 104. In-Engine Microsecond Asynchronous Serving Engine " << std::endl;
     }
 
     // =========================================================================
-    // 105. Phase 318: Deterministic Time-Travel & Nanosecond CoW Checkpointing
+    // Deterministic Time-Travel & Nanosecond CoW Checkpointing
     // =========================================================================
     {
         using namespace openkl::snapshot;
@@ -9348,15 +9360,15 @@ int main() {
         snap_200->restore();
         ASSERT_FLOAT_NEAR(series[0], 200.0f, 1e-5, "Time-travel to 200 failed");
 
-        std::cout << "  -> Phase 318.1: Virtual Memory Page-Table CoW Cloning: PASS" << std::endl;
-        std::cout << "  -> Phase 318.2: Nanosecond Snapshot Instant Overhead: PASS" << std::endl;
-        std::cout << "  -> Phase 318.3: Bit-Exact Rollback & Restore Engine: PASS" << std::endl;
-        std::cout << "  -> Phase 318.4: Multi-Epoch Deterministic Time-Travel: PASS" << std::endl;
-        std::cout << "[PASS] 105. Deterministic Time-Travel & Nanosecond CoW Checkpointing (Track V, Phase 318)" << std::endl;
+        std::cout << "  ->.1: Virtual Memory Page-Table CoW Cloning: PASS" << std::endl;
+        std::cout << "  ->.2: Nanosecond Snapshot Instant Overhead: PASS" << std::endl;
+        std::cout << "  ->.3: Bit-Exact Rollback & Restore Engine: PASS" << std::endl;
+        std::cout << "  ->.4: Multi-Epoch Deterministic Time-Travel: PASS" << std::endl;
+        std::cout << "[PASS] 105. Deterministic Time-Travel & Nanosecond CoW Checkpointing " << std::endl;
     }
 
     // =========================================================================
-    // 106. Phase 319: Symbolic Dynamic Shapes & Lossless Polyhedral Kernel Fusion
+    // Symbolic Dynamic Shapes & Lossless Polyhedral Kernel Fusion
     // =========================================================================
     {
         using namespace openkl::polyhedral;
@@ -9403,15 +9415,15 @@ int main() {
         ASSERT_TRUE(engine.total_compilations() == 1, "Engine recompilation detected!");
         ASSERT_TRUE(engine.total_recompilations() == 0, "Non-zero recompilations!");
 
-        std::cout << "  -> Phase 319.1: Symbolic Affine Loop Iteration Space Construction: PASS" << std::endl;
-        std::cout << "  -> Phase 319.2: Multi-Operator Polyhedral Kernel Fusion (Linear + ReLU + Linear): PASS" << std::endl;
-        std::cout << "  -> Phase 319.3: Dynamic Shape Ingestion (Batch: 1..128, Seq: 4): PASS" << std::endl;
-        std::cout << "  -> Phase 319.4: Zero-Recompilation Verification (0 Recompilations / 10 Dynamic Shapes): PASS" << std::endl;
-        std::cout << "[PASS] 106. Symbolic Dynamic Shapes & Lossless Polyhedral Kernel Fusion (Track V, Phase 319)" << std::endl;
+        std::cout << "  ->.1: Symbolic Affine Loop Iteration Space Construction: PASS" << std::endl;
+        std::cout << "  ->.2: Multi-Operator Polyhedral Kernel Fusion (Linear + ReLU + Linear): PASS" << std::endl;
+        std::cout << "  ->.3: Dynamic Shape Ingestion (Batch: 1..128, Seq: 4): PASS" << std::endl;
+        std::cout << "  ->.4: Zero-Recompilation Verification (0 Recompilations / 10 Dynamic Shapes): PASS" << std::endl;
+        std::cout << "[PASS] 106. Symbolic Dynamic Shapes & Lossless Polyhedral Kernel Fusion " << std::endl;
     }
 
     // =========================================================================
-    // 107. Phase 320: Track V Synthesis & High-Throughput Deployment Pipeline
+    // Synthesis & High-Throughput Deployment Pipeline
     // =========================================================================
     {
         using namespace openkl::polyhedral;
@@ -9468,18 +9480,18 @@ int main() {
         ASSERT_TRUE(poly_eng.total_compilations() == 1, "Recompilations detected in synthesis");
         ASSERT_TRUE(poly_eng.total_recompilations() == 0, "Non-zero recompilations");
 
-        std::cout << "  -> Phase 320.1: Unified Polyhedral + CoW Checkpoint + MicroServer Pipeline: PASS" << std::endl;
-        std::cout << "  -> Phase 320.2: 1,000 Dynamic In-Process Tensor Serving Loop: PASS" << std::endl;
-        std::cout << "  -> Phase 320.3: Zero-Recompilation Verification: PASS" << std::endl;
-        std::cout << "  -> Phase 320.4: Instant Rollback Resilience: PASS" << std::endl;
-        std::cout << "[PASS] 107. Track V Synthesis & High-Throughput Deployment Pipeline (Track V, Phase 320)" << std::endl;
+        std::cout << "  ->.1: Unified Polyhedral + CoW Checkpoint + MicroServer Pipeline: PASS" << std::endl;
+        std::cout << "  ->.2: 1,000 Dynamic In-Process Tensor Serving Loop: PASS" << std::endl;
+        std::cout << "  ->.3: Zero-Recompilation Verification: PASS" << std::endl;
+        std::cout << "  ->.4: Instant Rollback Resilience: PASS" << std::endl;
+        std::cout << "[PASS] 107.Synthesis & High-Throughput Deployment Pipeline " << std::endl;
     }
 
     // =========================================================================
-    // Track W: Mathematical Determinism, Hardware Traps & Native Telemetry
+    // Mathematical Determinism, Hardware Traps & Native Telemetry
     // =========================================================================
 
-    // Phase 321: Cross-Platform Bit-Exact Mathematical Reproducibility Engine
+    // Cross-Platform Bit-Exact Mathematical Reproducibility Engine
     {
         using namespace openkl::reproducibility;
         std::vector<float> data = {1000.0f, 0.123f, -1000.0f, 0.456f, 50.0f};
@@ -9500,13 +9512,13 @@ int main() {
         std::string h2 = BitExactEngine::sha256_digest(rand_buf2.data(), rand_buf2.size() * sizeof(float));
         ASSERT_TRUE(h1 == h2, "SHA-256 digest reproducibility mismatch");
 
-        std::cout << "  -> Phase 321.1: Deterministic Binary Tree Sum & Dot Product: PASS" << std::endl;
-        std::cout << "  -> Phase 321.2: Philox-4x32 Parallel Counter PRNG: PASS" << std::endl;
-        std::cout << "  -> Phase 321.3: Bit-Exact SHA-256 Buffer Digest Verification: PASS" << std::endl;
-        std::cout << "[PASS] 108. Cross-Platform Bit-Exact Reproducibility Engine (Track W, Phase 321)" << std::endl;
+        std::cout << "  ->.1: Deterministic Binary Tree Sum & Dot Product: PASS" << std::endl;
+        std::cout << "  ->.2: Philox-4x32 Parallel Counter PRNG: PASS" << std::endl;
+        std::cout << "  ->.3: Bit-Exact SHA-256 Buffer Digest Verification: PASS" << std::endl;
+        std::cout << "[PASS] 108. Cross-Platform Bit-Exact Reproducibility Engine " << std::endl;
     }
 
-    // Phase 322: Hardware Floating-Point NaN / Inf Trap Watchpoints
+    // Hardware Floating-Point NaN / Inf Trap Watchpoints
     {
         using namespace openkl::debug;
         auto& hw = HardwareTrapWatchpoint::instance();
@@ -9528,13 +9540,13 @@ int main() {
         hw.disable();
         ASSERT_TRUE(!hw.is_enabled(), "Watchpoint still enabled");
 
-        std::cout << "  -> Phase 322.1: Hardware Watchpoint Trap Lifecycle: PASS" << std::endl;
-        std::cout << "  -> Phase 322.2: Zero False Positives on Valid Numerical Data: PASS" << std::endl;
-        std::cout << "  -> Phase 322.3: Nanosecond NaN & Infinity Machine Detection: PASS" << std::endl;
-        std::cout << "[PASS] 109. Hardware Floating-Point NaN/Inf Trap Watchpoints (Track W, Phase 322)" << std::endl;
+        std::cout << "  ->.1: Hardware Watchpoint Trap Lifecycle: PASS" << std::endl;
+        std::cout << "  ->.2: Zero False Positives on Valid Numerical Data: PASS" << std::endl;
+        std::cout << "  ->.3: Nanosecond NaN & Infinity Machine Detection: PASS" << std::endl;
+        std::cout << "[PASS] 109. Hardware Floating-Point NaN/Inf Trap Watchpoints " << std::endl;
     }
 
-    // Phase 323: Native Terminal ANSI & WebGPU Interactive Tensor Visualizer
+    // Native Terminal ANSI & WebGPU Interactive Tensor Visualizer
     {
         using namespace openkl::viz;
         std::vector<float> data = {0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f};
@@ -9555,13 +9567,13 @@ int main() {
         std::string html = TensorVisualizer::generate_webgpu_html(data.data(), 3, 3, "TestViewer");
         ASSERT_TRUE(html.find("canvas") != std::string::npos, "WebGPU HTML missing canvas");
 
-        std::cout << "  -> Phase 323.1: Tensor Statistical Reduction Engine: PASS" << std::endl;
-        std::cout << "  -> Phase 323.2: 24-bit TrueColor Terminal ANSI Heatmaps & Sparklines: PASS" << std::endl;
-        std::cout << "  -> Phase 323.3: Zero-Dependency Embedded WebGPU Viewer Generator: PASS" << std::endl;
-        std::cout << "[PASS] 110. Native Terminal ANSI & WebGPU Interactive Tensor Visualizer (Track W, Phase 323)" << std::endl;
+        std::cout << "  ->.1: Tensor Statistical Reduction Engine: PASS" << std::endl;
+        std::cout << "  ->.2: 24-bit TrueColor Terminal ANSI Heatmaps & Sparklines: PASS" << std::endl;
+        std::cout << "  ->.3: Zero-Dependency Embedded WebGPU Viewer Generator: PASS" << std::endl;
+        std::cout << "[PASS] 110. Native Terminal ANSI & WebGPU Interactive Tensor Visualizer " << std::endl;
     }
 
-    // Phase 324: Track W Synthesis & Diagnostic Verification
+    //Synthesis & Diagnostic Verification
     {
         using namespace openkl::reproducibility;
         using namespace openkl::debug;
@@ -9582,13 +9594,13 @@ int main() {
 
         HardwareTrapWatchpoint::instance().disable();
 
-        std::cout << "  -> Phase 324.1: Unified Bit-Exact + Hardware Trap Pipeline: PASS" << std::endl;
-        std::cout << "  -> Phase 324.2: Zero-Overhead Diagnostic Telemetry & Inspection: PASS" << std::endl;
-        std::cout << "  -> Phase 324.3: Real-Time Terminal Visualizer Integration: PASS" << std::endl;
-        std::cout << "[PASS] 111. Track W Synthesis & Diagnostic Verification (Track W, Phase 324)" << std::endl;
+        std::cout << "  ->.1: Unified Bit-Exact + Hardware Trap Pipeline: PASS" << std::endl;
+        std::cout << "  ->.2: Zero-Overhead Diagnostic Telemetry & Inspection: PASS" << std::endl;
+        std::cout << "  ->.3: Real-Time Terminal Visualizer Integration: PASS" << std::endl;
+        std::cout << "[PASS] 111.Synthesis & Diagnostic Verification " << std::endl;
     }
 
-    // Phase 325: Master Symphony Integration: 20 Unique Killer Capabilities Orchestration
+    // Master Symphony Integration: 20 Unique Killer Capabilities Orchestration
     {
         // 1. Feature 1: Tabular to Tensor Zero-Copy View
         auto tbl = openkl::bridge::create_contiguous_table(16, {"feat_0", "feat_1"}, openkl::DataType::Float64, openkl::DeviceType::CPU);
@@ -9638,11 +9650,11 @@ int main() {
         std::string vis_out = openkl::viz::TensorVisualizer::render_sparkline(raw.data(), 16, 8);
         ASSERT_TRUE(!vis_out.empty(), "Visualizer output empty in Master Symphony");
 
-        std::cout << "  -> Phase 325.1: 20-Feature Symphony Unified Pipeline Ingest: PASS" << std::endl;
-        std::cout << "  -> Phase 325.2: Multi-Modal BitNet + Radix Cache + CoW Integration: PASS" << std::endl;
-        std::cout << "  -> Phase 325.3: Bit-Exact Verification & Hardware Trap Surveillance: PASS" << std::endl;
-        std::cout << "  -> Phase 325.4: Master v3.0.0 Release Milestone Compliance: PASS" << std::endl;
-        std::cout << "[PASS] 112. Master Symphony Integration & 20-Feature Unified Pipeline (Track W, Phase 325)" << std::endl;
+        std::cout << "  ->.1: 20-Feature Symphony Unified Pipeline Ingest: PASS" << std::endl;
+        std::cout << "  ->.2: Multi-Modal BitNet + Radix Cache + CoW Integration: PASS" << std::endl;
+        std::cout << "  ->.3: Bit-Exact Verification & Hardware Trap Surveillance: PASS" << std::endl;
+        std::cout << "  ->.4: Master v3.0.0 Release Milestone Compliance: PASS" << std::endl;
+        std::cout << "[PASS] 112. Master Symphony Integration & 20-Feature Unified Pipeline " << std::endl;
     }
 
     std::cout << "\n======================================================" << std::endl;

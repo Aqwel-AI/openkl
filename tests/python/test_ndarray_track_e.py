@@ -1,5 +1,5 @@
 """
-Track E Unit Tests: WebAssembly SIMD128 & In-Browser WebGPU Compute Shaders (Phases 226–230).
+Unit Tests: WebAssembly SIMD128 & In-Browser WebGPU Compute Shaders .
 """
 
 import pytest
@@ -22,7 +22,7 @@ from openkl.wasm import (
 
 
 def test_phase_226_wasm_simd128_vector_arithmetic():
-    """Phase 226: Wasm 2.0 SIMD128 128-bit vector arithmetic kernels."""
+    """Wasm 2.0 SIMD128 128-bit vector arithmetic kernels."""
     a_np = np.random.randn(100).astype(np.float32)
     b_np = np.random.randn(100).astype(np.float32)
     c_np = np.random.randn(100).astype(np.float32)
@@ -55,7 +55,7 @@ def test_phase_226_wasm_simd128_vector_arithmetic():
 
 
 def test_phase_226_wasm_simd128_reductions():
-    """Phase 226: Wasm 2.0 SIMD128 horizontal reductions."""
+    """Wasm 2.0 SIMD128 horizontal reductions."""
     a_np = np.random.uniform(1.0, 10.0, 128).astype(np.float32)
     b_np = np.random.uniform(1.0, 10.0, 128).astype(np.float32)
     a_knp = knp.array(a_np)
@@ -77,7 +77,7 @@ def test_phase_226_wasm_simd128_reductions():
 
 
 def test_phase_226_wasm_simd128_gemm():
-    """Phase 226: Wasm 2.0 SIMD128 micro-kernel tiled GEMM."""
+    """Wasm 2.0 SIMD128 micro-kernel tiled GEMM."""
     M, K, N = 32, 24, 40
     a_np = np.random.randn(M, K).astype(np.float32)
     b_np = np.random.randn(K, N).astype(np.float32)
@@ -98,7 +98,7 @@ def test_phase_226_wasm_simd128_gemm():
 
 
 def test_phase_227_wgsl_shader_generation():
-    """Phase 227: In-Browser WebGPU WGSL shader code generation."""
+    """In-Browser WebGPU WGSL shader code generation."""
     # GEMM Shader
     gemm_wgsl = generate_gemm_shader(16)
     assert "@compute @workgroup_size(16, 16, 1)" in gemm_wgsl
@@ -125,7 +125,7 @@ def test_phase_227_wgsl_shader_generation():
 
 
 def test_phase_227_wgsl_pipeline_reflection():
-    """Phase 227: WebGPU pipeline descriptor reflection and dispatch dimensions."""
+    """WebGPU pipeline descriptor reflection and dispatch dimensions."""
     # GEMM Pipeline
     desc_gemm = get_gemm_pipeline_descriptor(M=100, N=200, K=50, tile_size=16)
     assert desc_gemm.name == "webgpu_tiled_gemm_16x16"
@@ -151,7 +151,7 @@ def test_phase_227_wgsl_pipeline_reflection():
 
 
 def test_phase_227_wgsl_software_simulation():
-    """Phase 227: WebGPU WGSL software simulator verifying exact numerical parity."""
+    """WebGPU WGSL software simulator verifying exact numerical parity."""
     a_np = np.random.randn(8, 6).astype(np.float32)
     b_np = np.random.randn(6, 10).astype(np.float32)
     a_knp = knp.array(a_np)
@@ -173,7 +173,7 @@ def test_phase_227_wgsl_software_simulation():
 
 
 def test_phase_228_typed_array_bridge():
-    """Phase 228: Zero-copy JavaScript TypedArray bridge."""
+    """Zero-copy JavaScript TypedArray bridge."""
     arr = knp.array([10.0, 20.0, 30.0, 40.0], dtype="float32")
     view = to_typed_array(arr)
 
@@ -194,7 +194,7 @@ def test_phase_228_typed_array_bridge():
 
 
 def test_phase_228_typed_array_multi_dtypes():
-    """Phase 228: JavaScript TypedArray support across integer and float data types."""
+    """JavaScript TypedArray support across integer and float data types."""
     types_to_check = [
         ("float64", "Float64Array", 8),
         ("int32", "Int32Array", 4),
@@ -210,7 +210,7 @@ def test_phase_228_typed_array_multi_dtypes():
 
 
 def test_phase_229_emscripten_pyodide_manifest():
-    """Phase 229: Emscripten/Pyodide manifest and compiler options generation."""
+    """Emscripten/Pyodide manifest and compiler options generation."""
     manifest = export_emscripten_manifest()
     assert manifest["name"] == "openkl-wasm"
     assert manifest["features"]["simd128"] is True
@@ -228,7 +228,7 @@ def test_phase_229_emscripten_pyodide_manifest():
 
 
 def test_phase_230_in_browser_harness_html():
-    """Phase 230: In-browser test harness HTML document generation."""
+    """In-browser test harness HTML document generation."""
     html = generate_in_browser_harness_html("Custom Title OpenKL")
     assert "<!DOCTYPE html>" in html
     assert "Custom Title OpenKL" in html
@@ -238,7 +238,7 @@ def test_phase_230_in_browser_harness_html():
 
 
 def test_phase_230_in_browser_benchmark_execution():
-    """Phase 230: In-browser software simulation benchmark execution."""
+    """In-browser software simulation benchmark execution."""
     bench = run_in_browser_benchmark(M=32, N=32, K=32, trials=3)
     assert "simd128_latency_ms" in bench
     assert "scalar_latency_ms" in bench

@@ -1,6 +1,6 @@
 """
 OpenKL Memory Management & Resilience Subsystem
-Phase 306: Transparent Memory Tiering & Automatic NVMe OOM Paging
+ Transparent Memory Tiering & Automatic NVMe OOM Paging
 """
 
 from typing import Union, Tuple, Optional, Dict, Any

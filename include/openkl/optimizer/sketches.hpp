@@ -55,7 +55,7 @@ inline uint64_t hash_bytes64(const void* data, size_t len, uint64_t seed = 0x9e3
 }
 
 /**
- * Phase 281: HyperLogLog 64-bit Approximate Distinct Counting.
+ * HyperLogLog 64-bit Approximate Distinct Counting.
  * Precision p in [4, 18], m = 2^p registers.
  * Standard error <= 1.04 / sqrt(m).
  */
@@ -97,7 +97,7 @@ private:
 };
 
 /**
- * Phase 281: Count-Min Sketch with Heavy Hitters.
+ * Count-Min Sketch with Heavy Hitters.
  * Frequency estimation and top-k heavy hitters detection.
  */
 struct HeavyHitter {

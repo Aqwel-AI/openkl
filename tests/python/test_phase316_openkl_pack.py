@@ -1,5 +1,5 @@
 """
-Unit and integration test suite for Phase 316:
+Unit and integration test suite for
 Sub-2MB Self-Contained Deployment Packager (openkl-pack).
 """
 

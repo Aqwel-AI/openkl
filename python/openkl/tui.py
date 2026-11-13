@@ -17,7 +17,7 @@ from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import ConditionalContainer, Float, FloatContainer, HSplit, Layout, Window
 from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.layout.menus import CompletionsMenu
-from prompt_toolkit.lexers import DynamicLexer, SimpleLexer
+from prompt_toolkit.lexers import DynamicLexer, Lexer, SimpleLexer
 from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth
 from prompt_toolkit.widgets import TextArea
@@ -25,29 +25,21 @@ from prompt_toolkit.widgets import TextArea
 from . import __version__
 from .tui_runtime import DEVICES, HELP, Runtime, device_choices
 
-COMMANDS = ("/help", "/info", "/load", "/datasets", "/inspect", "/device", "/mode", "/settings", "/clear", "/reset", "/exit")
+COMMANDS = ("/help", "/info", "/load", "/save", "/datasets", "/inspect", "/drop", "/vars",
+            "/sql", "/history", "/device", "/mode", "/settings", "/clear", "/reset", "/exit")
 SETTING_KEYS = ("device", "mode", "threads", "rows", "profile")
 DEFAULTS = {"device": "auto", "threads": 4, "rows": 10, "profile": True, "mode": "python"}
 CLI_UI_VERSION = "0.1.0"
 _TITLE_LETTERS = (
-    (" ███ ", "█   █", "█   █", "█   █", " ███ "),
-    ("████ ", "█   █", "████ ", "█    ", "█    "),
-    ("█████", "█    ", "████ ", "█    ", "█████"),
-    ("█   █", "██  █", "█ █ █", "█  ██", "█   █"),
-    ("█   █", "█  █ ", "███  ", "█  █ ", "█   █"),
-    ("█    ", "█    ", "█    ", "█    ", "█████"),
+    (" ███ ", "█ █", "█ █", "█ █", " ███ "),
+    ("████ ", "█ █", "████ ", "█ ", "█ "),
+    ("█████", "█ ", "████ ", "█ ", "█████"),
+    ("█ █", "██ █", "█ █ █", "█ ██", "█ █"),
+    ("█ █", "█ █ ", "███ ", "█ █ ", "█ █"),
+    ("█ ", "█ ", "█ ", "█ ", "█████"),
 )
-LARGE_TITLE = tuple("  ".join(letter[row] for letter in _TITLE_LETTERS) for row in range(5))
-# Kilo: OpenKL's original little compute-chip character. These are terminal
-# cells, so the mascot stays sharp without image/font dependencies.
-MASCOT = (
-    "   ▄██▄   ",
-    " ▄█    █▄ ",
-    " █ ▀  ▀ █ ",
-    " █  ▄▄  █ ",
-    "  ▀█▄▄█▀  ",
-    "   ▌  ▐   ",
-)
+LARGE_TITLE = tuple(" ".join(letter[row] for letter in _TITLE_LETTERS) for row in range(5))
+WELCOME_LINE = "W E L C O M E T O O P E N K L"
 
 
 def state_directory():
@@ -89,16 +81,38 @@ def save_settings(path, settings):
             temporary.unlink(missing_ok=True)
 
 
+class TurnLexer(Lexer):
+    """Color transcript lines that start a user turn."""
+
+    def lex_document(self, document):
+        def get_line(lineno):
+            line = document.lines[lineno] if lineno < len(document.lines) else ""
+            if line.startswith("> "):
+                return [("class:brand", line)]
+            return [("", line)]
+        return get_line
+
+
 class WorkspaceCompleter(Completer):
     def __init__(self, ui):
         self.ui = ui
 
     def get_completions(self, document, complete_event):
         text = document.text_before_cursor
+        datasets = list(getattr(self.ui, "datasets", {}))
         if text.startswith("/load "):
             # PathCompleter handles a single unquoted path. Quoted paths with
             # spaces can be entered manually and are parsed with shlex.
             yield from PathCompleter(expanduser=True).get_completions(Document(text[6:]), complete_event)
+        elif text.startswith("/save "):
+            rest = text[6:]
+            if " " not in rest:
+                yield from WordCompleter(datasets, WORD=True).get_completions(Document(rest), complete_event)
+            else:
+                yield from PathCompleter(expanduser=True).get_completions(Document(rest.split(None, 1)[1]), complete_event)
+        elif text.startswith("/drop ") or text.startswith("/inspect "):
+            rest = text.split(None, 1)[1]
+            yield from WordCompleter(datasets, WORD=True).get_completions(Document(rest), complete_event)
         else:
             words = list(COMMANDS)
             if text.startswith("/device "):
@@ -116,6 +130,8 @@ class TerminalWorkspace:
         self.settings_path = self.state_dir / "settings.json"
         self.settings = load_settings(self.settings_path)
         self.available = device_choices()
+        self._title_shown = len(_TITLE_LETTERS)
+        self._welcome_shown = 6
         self.status = "Ready · /help for commands"
         if not self.available[self.settings["device"]]:
             self.status = f"Saved {self.settings['device']} backend unavailable; using Auto"
@@ -137,13 +153,13 @@ class TerminalWorkspace:
             history = InMemoryHistory()
         self.editor = TextArea(height=lambda: self._text_height(self.editor.text, 5, prefix=2),
                                multiline=True, scrollbar=False,
-                               prompt=lambda: [("class:brand", "❯ ")],
+                               prompt=lambda: [("class:brand", "> ")],
                                history=history, completer=WorkspaceCompleter(self),
                                complete_while_typing=Condition(lambda: self.editor.text.startswith("/")),
                                read_only=Condition(lambda: self.busy or self.settings_open), lexer=self._lexer())
         self.results = TextArea(text="",
                                 height=lambda: self._text_height(self.results.text, 12),
-                                read_only=True, scrollbar=False, wrap_lines=True)
+                                read_only=True, scrollbar=False, wrap_lines=True, lexer=TurnLexer())
         self.dataset_view = TextArea(text="No datasets loaded. Use /load path [name].", read_only=True, height=4, scrollbar=False, wrap_lines=False)
         self.settings_control = FormattedTextControl(self._settings_text, focusable=True)
         self.bindings = self._bindings()
@@ -154,13 +170,12 @@ class TerminalWorkspace:
                                  filter=Condition(lambda: self.settings_open)),
             ConditionalContainer(self.dataset_view, filter=Condition(lambda: self.datasets_open and not self.settings_open)),
             ConditionalContainer(self.results, filter=Condition(lambda: not self.settings_open and bool(self.results.text))),
-            ConditionalContainer(Window(height=1, char="─", style="class:rule"),
+            ConditionalContainer(Window(FormattedTextControl(self._prompt_top), height=1),
                                  filter=Condition(lambda: not self.settings_open)),
             ConditionalContainer(self.editor, filter=Condition(lambda: not self.settings_open)),
-            ConditionalContainer(Window(height=1, char="─", style="class:rule"),
+            ConditionalContainer(Window(FormattedTextControl(self._prompt_bottom), height=1),
                                  filter=Condition(lambda: not self.settings_open)),
-            Window(FormattedTextControl(lambda: [("class:status", self.status)]), height=1),
-            Window(FormattedTextControl(lambda: [("class:status", "/settings · /help · Tab complete · Ctrl+C stop/clear · Ctrl+Q quit")]), height=1),
+            Window(FormattedTextControl(self._status_line), height=1),
         ])
         root = FloatContainer(content=root, floats=[Float(xcursor=True, ycursor=True,
                               content=ConditionalContainer(CompletionsMenu(max_height=8, scroll_offset=1),
@@ -170,7 +185,7 @@ class TerminalWorkspace:
                                input=input, output=output, style=Style.from_dict({
                                    "header": "bold #74ef9b", "brand": "bold #74ef9b",
                                    "selected": "bg:#123d28 #7fe7a0 bold", "disabled": "#888888",
-                                   "status": "#aaaaaa", "footer": "reverse",
+                                   "status": "#A8A29E", "footer": "reverse",
                                    "rule": "#315f43",
                                    "completion-menu.completion.current": "bg:#123d28 #7fe7a0 bold",
                                }))
@@ -207,29 +222,60 @@ class TerminalWorkspace:
             return self._welcome_panel()
         return self._character_header(truncate=truncate)
 
+    def _welcome_lines(self):
+        backends = ", ".join(name.upper() for name in DEVICES[1:] if self.available[name])
+        return [
+            ("class:brand", WELCOME_LINE),
+            ("class:brand", "Welcome to OpenKL · CPU & GPU analytics"),
+            ("class:status", f"Engine {__version__} · Python {platform.python_version()} · Apache-2.0"),
+            ("class:brand", "/settings   Pick a device, threads, and preview size"),
+            ("class:brand", "/load       Open CSV or Parquet, then query it in SQL"),
+            ("class:status", f"/help       Commands and /info · Available backends: {backends}"),
+        ]
+
     def _welcome_panel(self):
         width = min(78, self.app.output.get_size().columns - 2) if hasattr(self, "app") else 78
-        backends = ", ".join(name.upper() for name in DEVICES[1:] if self.available[name])
-        fragments = [("class:brand", " " + line + "\n") for line in LARGE_TITLE]
+        fragments = [("class:brand", " " + line + "\n") for line in self._visible_title()]
         fragments.append(("class:brand", f" OpenKL version {CLI_UI_VERSION}v · Aqwel AI · Apache-2.0\n"))
         fragments.append(("class:brand", " ╭" + "─" * (width - 2) + "╮\n"))
-        menu = (
-            "Welcome to OpenKL · CPU & GPU analytics",
-            f"Kilo · Engine {__version__} · Python {platform.python_version()}",
-            "/settings   Preferences, devices, and input mode",
-            "/load       Open a CSV or Parquet dataset",
-            "/help       All commands · /info System details",
-            f"Available backends: {backends}",
-        )
-        for mascot, text in zip(MASCOT, menu):
-            prefix = " " + mascot + "  "
-            available = width - 2 - get_cwidth(prefix)
-            text = self._clip(text, available)
-            style = "class:brand" if text.startswith("/") else "class:status"
-            fragments.extend([("class:brand", " │" + prefix), (style, text),
-                              ("class:brand", " " * (available - get_cwidth(text)) + "│\n")])
+        inner = width - 2
+        for index, (style, text) in enumerate(self._welcome_lines()):
+            shown = text if index < self._welcome_shown else ""
+            shown = self._clip(shown, inner)
+            fragments.extend([("class:brand", " │ "), (style, shown),
+                              ("class:brand", " " * (inner - get_cwidth(shown)) + "│\n")])
         fragments.append(("class:brand", " ╰" + "─" * (width - 2) + "╯"))
         return fragments
+
+    def _visible_title(self):
+        """Block letters revealed so far, padded so the welcome box stays put."""
+        lines = []
+        for row in range(5):
+            parts = []
+            for index, letter in enumerate(_TITLE_LETTERS):
+                glyph = letter[row]
+                parts.append(glyph if index < self._title_shown else " " * len(glyph))
+            lines.append(" ".join(parts))
+        return tuple(lines)
+
+    async def _animate_title(self):
+        self._title_shown = 0
+        self._welcome_shown = 0
+        self.app.invalidate
+        try:
+            for step in range(1, len(_TITLE_LETTERS) + 1):
+                await asyncio.sleep(0.12)
+                self._title_shown = step
+                self.app.invalidate
+            total = len(self._welcome_lines())
+            for step in range(1, total + 1):
+                await asyncio.sleep(0.12)
+                self._welcome_shown = step
+                self.app.invalidate
+        except asyncio.CancelledError:
+            self._title_shown = len(_TITLE_LETTERS)
+            self._welcome_shown = len(self._welcome_lines())
+            raise
 
     @staticmethod
     def _clip(text, width):
@@ -247,27 +293,34 @@ class TerminalWorkspace:
                              for name in DEVICES[1:] if self.available[name])
         details = [
             ("class:brand", f"OpenKL version {CLI_UI_VERSION}v"),
-            ("class:brand", "CPU & GPU analytics · Python and SQL workspace"),
-            ("class:status", f"Kilo · Engine {__version__} · Aqwel AI · Apache-2.0"),
+            ("class:brand", "Welcome to OpenKL · CPU & GPU analytics"),
+            ("class:status", f"Engine {__version__} · Python {platform.python_version()} · Apache-2.0"),
             ("class:status", f"Python {platform.python_version()} · {platform.system()} {platform.machine()}"),
             ("class:status", f"Workspace: {Path.cwd()}"),
             ("class:status", f"Available backends: {backends}"),
         ]
         width = self.app.output.get_size().columns if hasattr(self, "app") else 80
         fragments = []
-        for index, (mascot, (style, detail)) in enumerate(zip(MASCOT, details)):
-            if truncate:
-                remaining = max(1, width - get_cwidth(mascot) - 4)
-                if get_cwidth(detail) > remaining:
-                    clipped = ""
-                    for character in detail:
-                        if get_cwidth(clipped + character) > remaining - 1:
-                            break
-                        clipped += character
-                    detail = clipped + "…"
-            fragments.extend([("class:brand", " " + mascot + "   "),
-                              (style, detail + ("\n" if index < len(MASCOT) - 1 else ""))])
+        for index, (style, detail) in enumerate(details):
+            if truncate and get_cwidth(detail) > width - 2:
+                detail = self._clip(detail, width - 2)
+            fragments.append((style, detail + ("\n" if index < len(details) - 1 else "")))
         return fragments
+
+    def _frame_width(self):
+        if hasattr(self, "app"):
+            return max(2, self.app.output.get_size().columns)
+        return 80
+
+    def _prompt_top(self):
+        return [("class:rule", "╭" + "─" * (self._frame_width() - 2) + "╮")]
+
+    def _prompt_bottom(self):
+        return [("class:rule", "╰" + "─" * (self._frame_width() - 2) + "╯")]
+
+    def _status_line(self):
+        return [("class:status",
+                 f" {self.settings['mode'].upper()} · {self.settings['device'].upper()} · {Path.cwd()} · {self.status} · ? /help")]
 
     def _device_bar(self):
         return [("class:brand", f" {self.settings['mode'].upper()} · {self.settings['device'].upper()}"),
@@ -286,9 +339,9 @@ class TerminalWorkspace:
             lines.append((style, f" {'›' if index == self.settings_row else ' '} {labels[key]:13} {value}\n"))
         lines.extend([("class:status", " × unavailable · HIP experimental · Changes apply to future operations.\n"),
                       ("class:brand", "\n Commands\n"),
-                      ("class:brand", " /load <path> [name] · /datasets · /inspect <name>\n"),
-                      ("class:brand", " /device <backend> · /mode python|sql · /info\n"),
-                      ("class:brand", " /help · /clear · /reset · /exit")])
+                      ("class:brand", " /load <path> [name] · /save <name> <file> · /drop <name>\n"),
+                      ("class:brand", " /datasets · /inspect <name> · /vars · /sql <query>\n"),
+                      ("class:brand", " /history · /info · /device · /mode · /help · /clear · /reset · /exit")])
         return lines
 
     def _persist(self):
@@ -424,6 +477,15 @@ class TerminalWorkspace:
             self.app.create_background_task(self._quit())
         elif stripped == "/help":
             self._append(HELP)
+        elif stripped == "/history":
+            entries = [item for item in self.editor.buffer.history.get_strings() if item.strip()]
+            recent = entries[-20:]
+            if not recent:
+                self._append("No history yet.")
+            else:
+                start = len(entries) - len(recent) + 1
+                self._append("\n".join(
+                    f"{index:>4} {item.replace(chr(10), ' ⏎ ')}" for index, item in enumerate(recent, start)))
         elif stripped == "/info":
             self._append("".join(text for _, text in self._header(truncate=False)) +
                          f"\nPreference: {self.settings['device']} · Mode: {self.settings['mode']}\n"
@@ -452,7 +514,7 @@ class TerminalWorkspace:
         else:
             self.busy = True
             self.status = f"Running · {self.settings['device'].upper()} preference · Ctrl+C stops and resets workspace"
-            self._append(f"{self.settings['mode']}> {source}")
+            self._append("> " + source)
             self.task = self.app.create_background_task(self._execute(source))
 
     async def _execute(self, source):
@@ -510,9 +572,17 @@ class TerminalWorkspace:
         self.app.exit()
 
     async def run_async(self):
+        animation = asyncio.create_task(self._animate_title())
         try:
             await self.app.run_async()
         finally:
+            animation.cancel()
+            try:
+                await animation
+            except asyncio.CancelledError:
+                pass
+            self._title_shown = len(_TITLE_LETTERS)
+            self._welcome_shown = len(self._welcome_lines())
             await self.runtime.stop()
 
 

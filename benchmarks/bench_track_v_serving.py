@@ -1,4 +1,4 @@
-"""Track V Synthesis Benchmark: High-Throughput Serving & Deployment Pipeline.
+"""Synthesis Benchmark: High-Throughput Serving & Deployment Pipeline.
 Measures p50, p90, p99, and p99.9 server latencies across 100,000 requests.
 """
 
@@ -80,7 +80,7 @@ def run_benchmark():
 
     assert p99 < 1000.0, f"p99 latency {p99} us exceeded 1000 us (1 ms) limit"
     assert poly_engine.total_recompilations == 0, f"Recompilations detected: {poly_engine.total_recompilations}"
-    print("[PASS] Track V High-Throughput Deployment Benchmark Verified!")
+    print("[PASS]High-Throughput Deployment Benchmark Verified!")
 
 
 if __name__ == "__main__":

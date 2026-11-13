@@ -1,5 +1,5 @@
 """
-Phase 198: Comprehensive Benchmark Suite vs. Matplotlib, Seaborn & Datashader.
+ Comprehensive Benchmark Suite vs. Matplotlib, Seaborn & Datashader.
 Measures render latency across 10K, 100K, and 1M points.
 """
 

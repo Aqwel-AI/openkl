@@ -10,7 +10,7 @@ import openkl.numpy as knp
 from .ndarray import NDArray
 
 class Parameter(NDArray):
-    """Phase 205: Learnable model parameter with requires_grad=True by default."""
+    """Learnable model parameter with requires_grad=True by default."""
     def __init__(self, data: Any):
         if isinstance(data, NDArray):
             super().__init__(data._handle, requires_grad=True)
@@ -19,7 +19,7 @@ class Parameter(NDArray):
             super().__init__(arr._handle, requires_grad=True)
 
 class Module:
-    """Phase 205: Base class for all OpenKL neural network modules."""
+    """Base class for all OpenKL neural network modules."""
     def __init__(self):
         self._training = True
         self._modules: Dict[str, 'Module'] = {}
@@ -78,7 +78,7 @@ class Module:
                 named_params[k]._handle = arr._handle
 
 class Linear(Module):
-    """Phase 205: Dense Linear Transformation Y = X @ W.T + b."""
+    """Dense Linear Transformation Y = X @ W.T + b."""
     def __init__(self, in_features: int, out_features: int, bias: bool = True):
         super().__init__()
         self.in_features = in_features
@@ -102,7 +102,7 @@ class Linear(Module):
         return out
 
 class Conv2d(Module):
-    """Phase 206: 2D Convolution layer accelerated via im2col and GEMM."""
+    """2D Convolution layer accelerated via im2col and GEMM."""
     def __init__(self, in_channels: int, out_channels: int, kernel_size: Union[int, Tuple[int, int]],
                  stride: Union[int, Tuple[int, int]] = 1, padding: Union[int, Tuple[int, int]] = 0, bias: bool = True):
         super().__init__()
@@ -129,7 +129,7 @@ class Conv2d(Module):
         sh, sw = self.stride
         ph, pw = self.padding
 
-        # Track B: High-performance im2col
+        # High-performance im2col
         cols = knp.linalg.im2col(x, kernel_size=(kh, kw), stride=(sh, sw), padding=(ph, pw))
         out_cols = cols @ self.weight.T
         if self.bias is not None:
@@ -142,7 +142,7 @@ class Conv2d(Module):
         return out_4d.transpose([0, 3, 1, 2])
 
 class ReLU(Module):
-    """Phase 207: Rectified Linear Unit."""
+    """Rectified Linear Unit."""
     def forward(self, x: NDArray) -> NDArray:
         mask = x.greater_than_scalar(0.0).astype(x.dtype, False)
         res = x * mask
@@ -154,7 +154,7 @@ class ReLU(Module):
         return res
 
 class GELU(Module):
-    """Phase 207: Gaussian Error Linear Unit."""
+    """Gaussian Error Linear Unit."""
     def forward(self, x: NDArray) -> NDArray:
         x_np = x.to_numpy()
         res_np = 0.5 * x_np * (1.0 + np.vectorize(math.erf)(x_np / math.sqrt(2.0)))
@@ -166,7 +166,7 @@ class GELU(Module):
         return res
 
 class SiLU(Module):
-    """Phase 207: Sigmoid Linear Unit (Swish)."""
+    """Sigmoid Linear Unit (Swish)."""
     def forward(self, x: NDArray) -> NDArray:
         x_np = x.to_numpy()
         sig = 1.0 / (1.0 + np.exp(-x_np))
@@ -179,7 +179,7 @@ class SiLU(Module):
         return res
 
 class Sigmoid(Module):
-    """Phase 207: Sigmoid Activation."""
+    """Sigmoid Activation."""
     def forward(self, x: NDArray) -> NDArray:
         x_np = x.to_numpy()
         res_np = 1.0 / (1.0 + np.exp(-x_np))
@@ -191,7 +191,7 @@ class Sigmoid(Module):
         return res
 
 class Tanh(Module):
-    """Phase 207: Hyperbolic Tangent Activation."""
+    """Hyperbolic Tangent Activation."""
     def forward(self, x: NDArray) -> NDArray:
         x_np = x.to_numpy()
         res_np = np.tanh(x_np)
@@ -203,7 +203,7 @@ class Tanh(Module):
         return res
 
 class LayerNorm(Module):
-    """Phase 208: Layer Normalization over last dimension."""
+    """Layer Normalization over last dimension."""
     def __init__(self, normalized_shape: Union[int, Tuple[int, ...]], eps: float = 1e-5):
         super().__init__()
         self.shape = (normalized_shape,) if isinstance(normalized_shape, int) else normalized_shape
@@ -218,7 +218,7 @@ class LayerNorm(Module):
         return x_norm * self.gamma + self.beta
 
 class RMSNorm(Module):
-    """Phase 208: Root-Mean-Square Normalization (LLaMA / Mistral architecture)."""
+    """Root-Mean-Square Normalization (LLaMA / Mistral architecture)."""
     def __init__(self, dim: int, eps: float = 1e-6):
         super().__init__()
         self.eps = float(eps)
@@ -230,7 +230,7 @@ class RMSNorm(Module):
         return (x / rms) * self.gamma
 
 class Embedding(Module):
-    """Phase 209: Dense Token Embedding lookup table."""
+    """Dense Token Embedding lookup table."""
     def __init__(self, num_embeddings: int, embedding_dim: int):
         super().__init__()
         self.num_embeddings = num_embeddings
@@ -246,7 +246,7 @@ class Embedding(Module):
         return knp.array(emb_np, dtype="float32", requires_grad=self.weight.requires_grad)
 
 class MultiheadAttention(Module):
-    """Phase 209: Multi-Head Scaled Dot-Product Attention with Causal Masking."""
+    """Multi-Head Scaled Dot-Product Attention with Causal Masking."""
     def __init__(self, embed_dim: int, num_heads: int):
         super().__init__()
         assert embed_dim % num_heads == 0, "embed_dim must be divisible by num_heads"
@@ -293,7 +293,7 @@ class MultiheadAttention(Module):
         return self.out_proj(context)
 
 class Sequential(Module):
-    """Phase 205: Chains modules together sequentially."""
+    """Chains modules together sequentially."""
     def __init__(self, *modules: Module):
         super().__init__()
         for i, m in enumerate(modules):
@@ -308,7 +308,7 @@ class Sequential(Module):
 
 class GCNConv(Module):
     """
-    Phase 240: Graph Convolutional Network (GCN) layer.
+     Graph Convolutional Network (GCN) layer.
     Computes Out = A_hat @ (X @ W) + bias using native sparse SpMM.
     """
     def __init__(self, in_features: int, out_features: int, bias: bool = True, add_self_loops: bool = True):
@@ -351,12 +351,12 @@ class GCNConv(Module):
 
 
 # ==============================================================================
-# Track H: Transformer Acceleration, FlashAttention, RoPE, KV-Cache & LLM Serving
+# Transformer Acceleration, FlashAttention, RoPE, KV-Cache & LLM Serving
 # ==============================================================================
 
 class FlashAttention(Module):
     """
-    Phase 241: Fused Memory-Efficient FlashAttention (FlashAttention-2/3 Algorithm).
+     Fused Memory-Efficient FlashAttention (FlashAttention-2/3 Algorithm).
     Computes scaled dot-product attention via online softmax tiling in O(N) memory,
     bypassing the O(N^2) memory bandwidth bottleneck.
     """
@@ -420,7 +420,7 @@ class FlashAttention(Module):
 
 class RotaryEmbedding(Module):
     """
-    Phase 242: Rotary Position Embedding (RoPE).
+     Rotary Position Embedding (RoPE).
     Precomputes complex exponential rotation tables and applies rotation to Q/K tensors.
     """
     def __init__(self, dim: int, max_seq_len: int = 4096, base: float = 10000.0, scale: float = 1.0):
@@ -442,20 +442,20 @@ class RotaryEmbedding(Module):
 
 
 def apply_rotary_pos_emb(x: NDArray, cos: NDArray, sin: NDArray, mode: str = "split_half") -> NDArray:
-    """Phase 242: Functional interface to apply RoPE rotation."""
+    """Functional interface to apply RoPE rotation."""
     from . import _openkl
     return NDArray(_openkl.apply_rotary_pos_emb(x._handle, cos._handle, sin._handle, mode), requires_grad=x.requires_grad)
 
 
 def alibi_bias(num_heads: int, seq_len_q: int, seq_len_k: int, causal: bool = True) -> NDArray:
-    """Phase 242: Functional interface to compute ALiBi head slopes and biases."""
+    """Functional interface to compute ALiBi head slopes and biases."""
     from . import _openkl
     return NDArray(_openkl.compute_alibi_bias(num_heads, seq_len_q, seq_len_k, causal))
 
 
 class PagedKVCache:
     """
-    Phase 243: Paged Virtual Memory Key-Value Cache.
+     Paged Virtual Memory Key-Value Cache.
     Allocates non-contiguous physical blocks with a per-sequence BlockTable,
     enabling dynamic token appending, prefix caching (prompt sharing), and paged decode FlashAttention.
     """
@@ -511,7 +511,7 @@ class PagedKVCache:
 
 class QuantizedKVCache:
     """
-    Phase 244: Quantized Paged KV Cache (INT8 / FP8) with Streaming Dequantization.
+     Quantized Paged KV Cache (INT8 / FP8) with Streaming Dequantization.
     Compresses key-value pools to 8-bit storage, achieving 50%-75% memory footprint reduction.
     """
     def __init__(
@@ -562,7 +562,7 @@ class QuantizedKVCache:
 
 class SwiGLU(Module):
     """
-    Phase 245: Fused SwiGLU Feed-Forward Network.
+     Fused SwiGLU Feed-Forward Network.
     Computes Y = (Linear_gate(X) * silu(Linear_up(X))) @ W_down.T + b_down
     in a cache-blocked single memory pass.
     """
@@ -596,7 +596,7 @@ class SwiGLU(Module):
 
 class GeGLU(Module):
     """
-    Phase 245: Fused GeGLU Feed-Forward Network.
+     Fused GeGLU Feed-Forward Network.
     Computes Y = (Linear_gate(X) * gelu(Linear_up(X))) @ W_down.T + b_down.
     """
     def __init__(self, in_features: int, hidden_dim: int, out_features: Optional[int] = None, bias: bool = False):
@@ -629,7 +629,7 @@ class GeGLU(Module):
 
 class SpeculativeDecoder:
     """
-    Phase 245: Vectorized Speculative Decoding Verification Engine.
+     Vectorized Speculative Decoding Verification Engine.
     Executes parallel rejection sampling for candidate tokens proposed by a small draft model.
     """
     @staticmethod
@@ -652,7 +652,7 @@ class SpeculativeDecoder:
 
 class TransformerBlock(Module):
     """
-    Phase 245: Complete LLM Transformer Block.
+     Complete LLM Transformer Block.
     Composes RMSNorm, FlashAttention with RoPE, residual connection, RMSNorm, SwiGLU MLP, and residual connection.
     """
     def __init__(self, embed_dim: int, num_heads: int, hidden_dim: int, eps: float = 1e-6):
@@ -673,7 +673,7 @@ class TransformerBlock(Module):
 
 class SpatialCrossAttention(Module):
     """
-    Phase 268: Spatial Multi-Head Cross-Attention Layer.
+     Spatial Multi-Head Cross-Attention Layer.
     Projects spatial query tokens against conditioning context tokens.
     """
     def __init__(self, embed_dim: int, num_heads: int, context_dim: Optional[int] = None):
@@ -702,7 +702,7 @@ class SpatialCrossAttention(Module):
 
 class PatchEmbed(Module):
     """
-    Phase 269: Image Patch Embedding Layer for Vision and Diffusion Transformers (ViT / DiT).
+     Image Patch Embedding Layer for Vision and Diffusion Transformers (ViT / DiT).
     """
     def __init__(self, in_channels: int, embed_dim: int, patch_size: int = 2):
         super().__init__()
@@ -720,7 +720,7 @@ class PatchEmbed(Module):
 
 class DiTBlock(Module):
     """
-    Phase 268/270: Diffusion Transformer (DiT) Block with Adaptive LayerNorm (adaLN-Zero) Modulation.
+     Diffusion Transformer (DiT) Block with Adaptive LayerNorm (adaLN-Zero) Modulation.
     """
     def __init__(self, embed_dim: int, num_heads: int, mlp_ratio: float = 4.0):
         super().__init__()
@@ -758,7 +758,7 @@ class DiTBlock(Module):
 
 class QuantizedLinear(Module):
     """
-    Phase 275: Quantized Linear Layer with AWQ / GPTQ low-bit weight representation (INT4, INT3, INT2).
+     Quantized Linear Layer with AWQ / GPTQ low-bit weight representation (INT4, INT3, INT2).
     """
     def __init__(
         self,

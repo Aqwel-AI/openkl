@@ -1,5 +1,5 @@
 """
-OpenKL Parallel Prefix Scan & Causal Convolutions (Phases 261 & 264).
+OpenKL Parallel Prefix Scan & Causal Convolutions .
 Provides Work-Efficient Blelloch Associative Scans, First-Order Recurrences,
 and 1D Causal Convolutions with ring-buffer state retention.
 """
@@ -43,7 +43,7 @@ def _parse_scan_op(op: Union[str, _openkl.ScanOp]) -> _openkl.ScanOp:
 
 
 # =========================================================================
-# Phase 261: Work-Efficient Parallel Prefix Scan
+# Work-Efficient Parallel Prefix Scan
 # =========================================================================
 
 def parallel_prefix_scan(
@@ -75,7 +75,7 @@ def parallel_associative_recurrence(
 
 
 # =========================================================================
-# Phase 264: Causal 1D Depthwise Convolutions
+# Causal 1D Depthwise Convolutions
 # =========================================================================
 
 def causal_conv1d(

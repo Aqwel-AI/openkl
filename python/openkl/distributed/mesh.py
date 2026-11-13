@@ -56,7 +56,7 @@ class Partial(Placement):
 
 class DeviceMesh:
     """
-    Phase 211: N-Dimensional Device Grid Topology.
+     N-Dimensional Device Grid Topology.
     Maps physical/virtual device IDs across multi-dimensional coordinate axes (e.g. 'dp', 'tp', 'pp').
     """
     def __init__(self, shape: Sequence[int],
@@ -98,7 +98,7 @@ class DeviceMesh:
 
 class DTensor:
     """
-    Phase 211: Distributed Tensor across a DeviceMesh.
+     Distributed Tensor across a DeviceMesh.
     Provides global tensor semantics while physically sharding memory across devices.
     """
     def __init__(self, global_shape: Sequence[int],
@@ -180,7 +180,7 @@ class DTensor:
 
     def redistribute(self, mesh: DeviceMesh, placements: Sequence[Placement]) -> 'DTensor':
         """
-        Phase 211: Re-shards or replicates tensor across a target placement scheme.
+         Re-shards or replicates tensor across a target placement scheme.
         """
         full = self.full_tensor()
         return distribute_tensor(full, mesh, placements)
@@ -253,7 +253,7 @@ class DTensor:
 
 def distribute_tensor(tensor: Any, mesh: DeviceMesh, placements: Sequence[Placement]) -> DTensor:
     """
-    Phase 211: Partitions an OpenKL NDArray or array-like object across a DeviceMesh.
+     Partitions an OpenKL NDArray or array-like object across a DeviceMesh.
     """
     if not isinstance(tensor, NDArray):
         from .. import numpy as knp

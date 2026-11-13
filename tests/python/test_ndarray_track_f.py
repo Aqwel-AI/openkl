@@ -15,7 +15,7 @@ from openkl.storage import (
 )
 
 def test_phase_186_hdf5_connector():
-    """Test Phase 186: Zero-copy scientific HDF5 connector and hyperslab slicing."""
+    """Test Zero-copy scientific HDF5 connector and hyperslab slicing."""
     with tempfile.NamedTemporaryFile(suffix=".h5", delete=False) as f:
         h5_path = f.name
 
@@ -52,7 +52,7 @@ def test_phase_186_hdf5_connector():
             os.remove(h5_path)
 
 def test_phase_188_zstd_array_compression():
-    """Test Phase 188: SIMD Zstandard-compressed tensor archives and byte-shuffle."""
+    """Test SIMD Zstandard-compressed tensor archives and byte-shuffle."""
     with tempfile.NamedTemporaryFile(suffix=".knpzstd", delete=False) as f:
         zstd_path = f.name
 
@@ -85,7 +85,7 @@ def test_phase_188_zstd_array_compression():
             os.remove(zstd_path)
 
 def test_phase_231_cloud_streaming_tensor_io():
-    """Test Phase 231: Cloud storage direct streaming tensor I/O & hyperslabs."""
+    """Test Cloud storage direct streaming tensor I/O & hyperslabs."""
     cloud_tensor_reset_stats()
 
     uri = "mock://models-lakehouse/tensors/layer_conv.knp"
@@ -115,7 +115,7 @@ def test_phase_231_cloud_streaming_tensor_io():
     assert stats["total_bytes_downloaded"] > 0
 
 def test_phase_232_mmap_array():
-    """Test Phase 232: High-performance memory-mapped disk arrays."""
+    """Test High-performance memory-mapped disk arrays."""
     with tempfile.NamedTemporaryFile(suffix=".mmap", delete=False) as f:
         mmap_path = f.name
 
@@ -152,7 +152,7 @@ def test_phase_232_mmap_array():
             os.remove(mmap_path)
 
 def test_phase_233_arrow_tensor_bridge():
-    """Test Phase 233: Apache Arrow Tensor IPC stream bridge & serialization."""
+    """Test Apache Arrow Tensor IPC stream bridge & serialization."""
     with tempfile.NamedTemporaryFile(suffix=".ipc", delete=False) as f:
         ipc_path = f.name
 
@@ -190,7 +190,7 @@ def test_phase_233_arrow_tensor_bridge():
             os.remove(ipc_path)
 
 def test_phase_234_parquet_tensor_columns():
-    """Test Phase 234: Parquet multi-dimensional tensor column I/O."""
+    """Test Parquet multi-dimensional tensor column I/O."""
     with tempfile.NamedTemporaryFile(suffix=".parquet", delete=False) as f:
         pq_path = f.name
 
@@ -220,7 +220,7 @@ def test_phase_234_parquet_tensor_columns():
             os.remove(pq_path)
 
 def test_phase_235_shared_memory_ring_buffer():
-    """Test Phase 235: Shared-memory tensor ring buffer (< 200 ns IPC)."""
+    """Test Shared-memory tensor ring buffer (< 200 ns IPC)."""
     ring_name = "test_shm_ring_py"
     shape = (4, 4)
     ring = create_shared_tensor_ring(ring_name, shape=shape, dtype="float32", capacity=4)

@@ -1,9 +1,9 @@
 """
-Test Suite for OpenKL Module 1: Strided Memory & Buffer Architecture (Phases 101–103)
+Test Suite for OpenKL Module 1: Strided Memory & Buffer Architecture
 Covers:
-  - Phase 101: NDArray Core C++ Memory Buffer, 64-Byte SIMD Alignment & Fast Allocation (< 1.2 ms)
-  - Phase 102: Strided Slicing & Zero-Copy View Semantics (< 80 ns / slice)
-  - Phase 103: Python Buffer Protocol & __array_interface__ Bridge (Zero-Copy)
+  - NDArray Core C++ Memory Buffer, 64-Byte SIMD Alignment & Fast Allocation (< 1.2 ms)
+  - Strided Slicing & Zero-Copy View Semantics (< 80 ns / slice)
+  - Python Buffer Protocol & __array_interface__ Bridge (Zero-Copy)
 """
 
 import pytest
@@ -27,7 +27,7 @@ def test_phase_101_ndarray_creation_and_alignment():
 
 
 def test_phase_101_large_allocation_benchmark():
-    """Verify Phase 101 target: < 1.2 ms allocation for 10^8 elements."""
+    """Verifytarget: < 1.2 ms allocation for 10^8 elements."""
     t0 = time.perf_counter()
     arr = np.empty([100_000_000], dtype="float64")
     t1 = time.perf_counter()
@@ -63,7 +63,7 @@ def test_phase_102_strided_slicing_semantics():
 
 
 def test_phase_102_strided_slicing_latency():
-    """Verify Phase 102 target: sub-microsecond strided slicing latency."""
+    """Verifytarget: sub-microsecond strided slicing latency."""
     grid = np.zeros([1000, 1000], dtype="float64")
     h = grid._handle
 
@@ -80,7 +80,7 @@ def test_phase_102_strided_slicing_latency():
 
 
 def test_phase_103_buffer_protocol_zero_copy_roundtrip():
-    """Verify Phase 103: Python buffer protocol & __array_interface__ zero-copy pointer exchange."""
+    """Verify Python buffer protocol & __array_interface__ zero-copy pointer exchange."""
     # 1. Create OpenKL array
     okl_arr = np.ones([50, 50], dtype="float32")
     

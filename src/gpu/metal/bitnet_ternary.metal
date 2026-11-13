@@ -1,7 +1,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// Phase 311: 1.58-bit Ternary BitNet GEMM Kernels ({-1, 0, +1} Precision)
+// 1.58-bit ternary BitNet GEMM kernels ({-1, 0, +1} precision)
 // Eliminates floating-point multiplications: Y = sum_{w=+1} X - sum_{w=-1} X
 
 kernel void bitnet_ternary_gemm(

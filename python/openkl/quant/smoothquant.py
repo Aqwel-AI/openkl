@@ -1,5 +1,5 @@
 """
-OpenKL SmoothQuant W8A8 Quantization (Track N, Phase 273).
+OpenKL SmoothQuant W8A8 Quantization .
 
 SmoothQuant mitigates activation outlier difficulty by migrating scale from
 activations to weights via mathematically equivalent transformation:

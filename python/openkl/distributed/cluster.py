@@ -362,7 +362,7 @@ class DistributedGroupBy:
         ray = _ensure_ray()
         funcs = _get_funcs()
 
-        # Phase 1: Map – run groupby.agg on every partition
+        # Map – run groupby.agg on every partition
         futures = [
             funcs["groupby_agg"].remote(ref, self._by, agg_spec)
             for ref in self._ddf._refs
@@ -376,7 +376,7 @@ class DistributedGroupBy:
             partial_dfs.append(df)
             metrics.append(PartitionMetrics(i, "groupby_agg_map", in_rows, out_rows, elapsed))
 
-        # Phase 2: Reduce – concat partials, re-aggregate with correct functions
+        # Reduce – concat partials, re-aggregate with correct functions
         if partial_dfs:
             combined = concat(partial_dfs)
 
@@ -388,9 +388,9 @@ class DistributedGroupBy:
 
             # Build reduce spec: {col_name: reduce_func}
             # The reduce function depends on the original agg operation:
-            #   sum -> sum,  count -> sum,  min -> min,  max -> max
-            #   mean -> sum (then divide by count later -- simplified: just mean the means)
-            #   std/var -> not perfectly decomposable, approximate with mean
+            # sum -> sum,  count -> sum,  min -> min,  max -> max
+            # mean -> sum (then divide by count later -- simplified: just mean the means)
+            # std/var -> not perfectly decomposable, approximate with mean
             reduce_spec = {}
             for col_name in agg_columns:
                 # Parse the agg operation from the column suffix
@@ -751,7 +751,7 @@ class DistributedDataFrame:
 
 
 # ─────────────────────────────────────────────────────────────────────
-# Distributed Fault-Tolerant Dynamic Shuffling & Lineage Recovery (Phase 29)
+# Distributed Fault-Tolerant Dynamic Shuffling & Lineage Recovery
 # ─────────────────────────────────────────────────────────────────────
 
 @dataclass

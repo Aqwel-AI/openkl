@@ -1,0 +1,1151 @@
+{
+  "environment": {
+    "timestamp_utc": "2026-11-12T14:35:56.801182+00:00",
+    "python": "3.12.2 | packaged by conda-forge | (main, Feb 16 2024, 20:54:21) [Clang 16.0.6 ]",
+    "executable": "/opt/anaconda3/bin/python3.12",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "cpu": "arm",
+    "logical_cpu_count": 14,
+    "package_versions": {
+      "numpy": null,
+      "pandas": null,
+      "scipy": "1.15.3",
+      "polars": "1.38.1"
+    },
+    "openkl": "3.0.0",
+    "native_extension": "/Users/aksel/Desktop/OpenKL/python/openkl/_openkl.cpython-312-darwin.so",
+    "native_gather_fix_loaded": true,
+    "cmake_build_type": "Release",
+    "thread_environment": {
+      "OMP_NUM_THREADS": null,
+      "OPENBLAS_NUM_THREADS": null,
+      "MKL_NUM_THREADS": null
+    }
+  },
+  "configuration": {
+    "sizes": [
+      1000
+    ],
+    "repeats": 2,
+    "warmups": 1,
+    "seed": 2026,
+    "output": "benchmarks/results/custom_workflows_smoke"
+  },
+  "notes": [
+    "Wall-clock CPU timings; no memory or GPU measurements.",
+    "Data generation and initial ingestion are excluded. Disk cases include query worker startup.",
+    "Interval and uncertainty workloads are capped and report effective_rows.",
+    "Serialization/inspection cases operate on one precomputed artifact, not a full data scan.",
+    "p95 is a sample percentile of repeated calls, not a service-level latency guarantee.",
+    "Selected pandas wrappers are result-checked before timing; raw input conversions are excluded for both libraries."
+  ],
+  "results": [
+    {
+      "name": "profile_data",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 1.073271,
+      "p95_ms": 1.1370396,
+      "min_ms": 1.002417,
+      "samples_ms": [
+        1.144125,
+        1.002417
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "validate_rules",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.130187,
+      "p95_ms": 0.2010809,
+      "min_ms": 0.051416,
+      "samples_ms": [
+        0.208958,
+        0.051416
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "infer_contract",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 1.0245625,
+      "p95_ms": 1.0748315499999999,
+      "min_ms": 0.968708,
+      "samples_ms": [
+        1.080417,
+        0.968708
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "validate_contract",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 1.962938,
+      "p95_ms": 2.0408069,
+      "min_ms": 1.876417,
+      "samples_ms": [
+        2.049459,
+        1.876417
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "missing_patterns",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.37024999999999997,
+      "p95_ms": 0.38915,
+      "min_ms": 0.34925,
+      "samples_ms": [
+        0.39125,
+        0.34925
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "duplicate_groups",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.191979,
+      "p95_ms": 0.2263104,
+      "min_ms": 0.153833,
+      "samples_ms": [
+        0.230125,
+        0.153833
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "normalize_text",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 1.1333540000000002,
+      "p95_ms": 1.1538479000000001,
+      "min_ms": 1.110583,
+      "samples_ms": [
+        1.156125,
+        1.110583
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "parse_numeric",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.818021,
+      "p95_ms": 0.8711768,
+      "min_ms": 0.758959,
+      "samples_ms": [
+        0.877083,
+        0.758959
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "resolve_duplicates",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.8191045,
+      "p95_ms": 0.89944795,
+      "min_ms": 0.729834,
+      "samples_ms": [
+        0.908375,
+        0.729834
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "rare_categories",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 1.0623755,
+      "p95_ms": 1.1147253499999998,
+      "min_ms": 1.004209,
+      "samples_ms": [
+        1.120542,
+        1.004209
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "winsorize",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.8674165,
+      "p95_ms": 0.9148541499999999,
+      "min_ms": 0.814708,
+      "samples_ms": [
+        0.920125,
+        0.814708
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "fill_by_group",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 1.1360204999999999,
+      "p95_ms": 1.20338955,
+      "min_ms": 1.061166,
+      "samples_ms": [
+        1.210875,
+        1.061166
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "session_summary",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.7798745,
+      "p95_ms": 0.82359965,
+      "min_ms": 0.731291,
+      "samples_ms": [
+        0.828458,
+        0.731291
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "event_gaps",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.594917,
+      "p95_ms": 0.649367,
+      "min_ms": 0.534417,
+      "samples_ms": [
+        0.655417,
+        0.534417
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "funnel_report",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.5744585,
+      "p95_ms": 0.62155865,
+      "min_ms": 0.522125,
+      "samples_ms": [
+        0.626792,
+        0.522125
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "cohort_retention",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.6867295,
+      "p95_ms": 0.72957355,
+      "min_ms": 0.639125,
+      "samples_ms": [
+        0.734334,
+        0.639125
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "interval_join",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 52.967583000000005,
+      "p95_ms": 53.8964208,
+      "min_ms": 51.935541,
+      "samples_ms": [
+        51.935541,
+        53.999625
+      ],
+      "status": "ok",
+      "scope": "Each side capped at 1000 intervals; output overlap positions and durations"
+    },
+    {
+      "name": "interval_coverage",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.684604,
+      "p95_ms": 0.7495354000000001,
+      "min_ms": 0.612458,
+      "samples_ms": [
+        0.75675,
+        0.612458
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "categorical_drift",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.257229,
+      "p95_ms": 0.2839482,
+      "min_ms": 0.227541,
+      "samples_ms": [
+        0.286917,
+        0.227541
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "missingness_drift",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.252479,
+      "p95_ms": 0.28171009999999996,
+      "min_ms": 0.22,
+      "samples_ms": [
+        0.284958,
+        0.22
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "schema_diff",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.034937499999999996,
+      "p95_ms": 0.04594405,
+      "min_ms": 0.022708,
+      "samples_ms": [
+        0.047167,
+        0.022708
+      ],
+      "status": "ok",
+      "scope": "Metadata only; no data scan"
+    },
+    {
+      "name": "compare_rows",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.9866254999999999,
+      "p95_ms": 1.04283815,
+      "min_ms": 0.924167,
+      "samples_ms": [
+        1.049084,
+        0.924167
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "reconcile_totals",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.6820205,
+      "p95_ms": 0.72400145,
+      "min_ms": 0.635375,
+      "samples_ms": [
+        0.728666,
+        0.635375
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "change_points",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.3992505,
+      "p95_ms": 0.42358785,
+      "min_ms": 0.372209,
+      "samples_ms": [
+        0.426292,
+        0.372209
+      ],
+      "status": "ok",
+      "scope": "Null positions replaced with 20 outside timing; finite numeric CUSUM"
+    },
+    {
+      "name": "leakage_report",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 1.9534995,
+      "p95_ms": 2.0587621499999997,
+      "min_ms": 1.836541,
+      "samples_ms": [
+        2.070458,
+        1.836541
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "group_split",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 3.9678545000000005,
+      "p95_ms": 4.06181045,
+      "min_ms": 3.863459,
+      "samples_ms": [
+        4.07225,
+        3.863459
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "time_split",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 1.2694375,
+      "p95_ms": 1.32889375,
+      "min_ms": 1.203375,
+      "samples_ms": [
+        1.3355,
+        1.203375
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "purged_time_split",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 1.531584,
+      "p95_ms": 1.581759,
+      "min_ms": 1.475834,
+      "samples_ms": [
+        1.587334,
+        1.475834
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "sample_by_hash",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 2.5009795,
+      "p95_ms": 2.5459610500000003,
+      "min_ms": 2.451,
+      "samples_ms": [
+        2.550959,
+        2.451
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "feature_health",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.8257920000000001,
+      "p95_ms": 0.8861298,
+      "min_ms": 0.75875,
+      "samples_ms": [
+        0.892834,
+        0.75875
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "sessionize",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.6855625,
+      "p95_ms": 0.7270187499999999,
+      "min_ms": 0.6395,
+      "samples_ms": [
+        0.731625,
+        0.6395
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "drift_report",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.8375835,
+      "p95_ms": 0.8866330499999999,
+      "min_ms": 0.783084,
+      "samples_ms": [
+        0.892083,
+        0.783084
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "outlier_scores",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.1619375,
+      "p95_ms": 0.20556904999999998,
+      "min_ms": 0.113458,
+      "samples_ms": [
+        0.210417,
+        0.113458
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "report.create",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.006459,
+      "p95_ms": 0.010959,
+      "min_ms": 0.001459,
+      "samples_ms": [
+        0.011459,
+        0.001459
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "report.summary",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.0653545,
+      "p95_ms": 0.08791075,
+      "min_ms": 0.040292,
+      "samples_ms": [
+        0.090417,
+        0.040292
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "report.to_json",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.1684375,
+      "p95_ms": 0.19148155,
+      "min_ms": 0.142833,
+      "samples_ms": [
+        0.194042,
+        0.142833
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "report.from_json",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.043062500000000004,
+      "p95_ms": 0.05526875,
+      "min_ms": 0.0295,
+      "samples_ms": [
+        0.056625,
+        0.0295
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "report.to_html",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.175688,
+      "p95_ms": 0.2000816,
+      "min_ms": 0.148584,
+      "samples_ms": [
+        0.202792,
+        0.148584
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "report.save_json",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.296625,
+      "p95_ms": 0.3703125,
+      "min_ms": 0.21475,
+      "samples_ms": [
+        0.3785,
+        0.21475
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "report.save_html",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.4622495,
+      "p95_ms": 0.6352371499999999,
+      "min_ms": 0.270041,
+      "samples_ms": [
+        0.654458,
+        0.270041
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "pipeline.fit",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 5.8283955,
+      "p95_ms": 5.9614645500000005,
+      "min_ms": 5.680541,
+      "samples_ms": [
+        5.97625,
+        5.680541
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "pipeline.factory",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 5.7550419999999995,
+      "p95_ms": 5.8166173,
+      "min_ms": 5.686625,
+      "samples_ms": [
+        5.823459,
+        5.686625
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "pipeline.transform",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 5.1245625,
+      "p95_ms": 5.24173125,
+      "min_ms": 4.994375,
+      "samples_ms": [
+        5.25475,
+        4.994375
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "pipeline.fit_transform",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 10.964083500000001,
+      "p95_ms": 11.038558049999999,
+      "min_ms": 10.881334,
+      "samples_ms": [
+        11.046833,
+        10.881334
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "pipeline.explain",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.5836665,
+      "p95_ms": 0.62679135,
+      "min_ms": 0.53575,
+      "samples_ms": [
+        0.631583,
+        0.53575
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "pipeline.to_json",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 1.0075625,
+      "p95_ms": 1.03439375,
+      "min_ms": 0.97775,
+      "samples_ms": [
+        1.037375,
+        0.97775
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "pipeline.from_json",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.751979,
+      "p95_ms": 0.7719851,
+      "min_ms": 0.72975,
+      "samples_ms": [
+        0.774208,
+        0.72975
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "pipeline.save",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 1.1340835,
+      "p95_ms": 1.20169645,
+      "min_ms": 1.058958,
+      "samples_ms": [
+        1.209209,
+        1.058958
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "pipeline.load",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.8264165,
+      "p95_ms": 0.87456605,
+      "min_ms": 0.772917,
+      "samples_ms": [
+        0.879916,
+        0.772917
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "validate_unique",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.4237085,
+      "p95_ms": 0.46049645,
+      "min_ms": 0.382833,
+      "samples_ms": [
+        0.464584,
+        0.382833
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "validate_foreign_keys",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.4936245,
+      "p95_ms": 0.52767465,
+      "min_ms": 0.455791,
+      "samples_ms": [
+        0.531458,
+        0.455791
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "validate_required_when",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.240709,
+      "p95_ms": 0.285034,
+      "min_ms": 0.191459,
+      "samples_ms": [
+        0.289959,
+        0.191459
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "checked_merge",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 1.2143545,
+      "p95_ms": 1.27864825,
+      "min_ms": 1.142917,
+      "samples_ms": [
+        1.285792,
+        1.142917
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "history.create",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.0038540000000000002,
+      "p95_ms": 0.0066098,
+      "min_ms": 0.000792,
+      "samples_ms": [
+        0.006916,
+        0.000792
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "history.run",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 1.0012705,
+      "p95_ms": 1.07167705,
+      "min_ms": 0.923041,
+      "samples_ms": [
+        1.0795,
+        0.923041
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "history.explain",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.0992915,
+      "p95_ms": 0.10982915,
+      "min_ms": 0.087583,
+      "samples_ms": [
+        0.111,
+        0.087583
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "history.report",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.1001255,
+      "p95_ms": 0.11186285,
+      "min_ms": 0.087084,
+      "samples_ms": [
+        0.113167,
+        0.087084
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "monitor.fit",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.573604,
+      "p95_ms": 0.6494856999999999,
+      "min_ms": 0.489291,
+      "samples_ms": [
+        0.657917,
+        0.489291
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "monitor.factory",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.5738955,
+      "p95_ms": 0.63702645,
+      "min_ms": 0.50375,
+      "samples_ms": [
+        0.644041,
+        0.50375
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "monitor.compare",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.354875,
+      "p95_ms": 0.40047530000000003,
+      "min_ms": 0.304208,
+      "samples_ms": [
+        0.405542,
+        0.304208
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "monitor.describe",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.102979,
+      "p95_ms": 0.1203976,
+      "min_ms": 0.083625,
+      "samples_ms": [
+        0.122333,
+        0.083625
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "monitor.to_json",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.15360400000000002,
+      "p95_ms": 0.1716229,
+      "min_ms": 0.133583,
+      "samples_ms": [
+        0.173625,
+        0.133583
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "monitor.from_json",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.186667,
+      "p95_ms": 0.2104045,
+      "min_ms": 0.160292,
+      "samples_ms": [
+        0.213042,
+        0.160292
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "monitor.save",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.2935,
+      "p95_ms": 0.3638125,
+      "min_ms": 0.215375,
+      "samples_ms": [
+        0.371625,
+        0.215375
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "monitor.load",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.257375,
+      "p95_ms": 0.3081872,
+      "min_ms": 0.200917,
+      "samples_ms": [
+        0.313833,
+        0.200917
+      ],
+      "status": "ok",
+      "scope": "One metadata/state artifact; source frame row count shown; buffered writes without fsync where applicable"
+    },
+    {
+      "name": "disk.profile",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 25.1974795,
+      "p95_ms": 26.15056105,
+      "min_ms": 24.1385,
+      "samples_ms": [
+        26.256459,
+        24.1385
+      ],
+      "status": "ok",
+      "scope": "End-to-end read-only query + worker startup + exact batch diagnostics; ingestion excluded"
+    },
+    {
+      "name": "disk.validate_contract",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 24.406771,
+      "p95_ms": 25.3623649,
+      "min_ms": 23.345,
+      "samples_ms": [
+        25.468542,
+        23.345
+      ],
+      "status": "ok",
+      "scope": "End-to-end read-only query + worker startup + exact batch diagnostics; ingestion excluded"
+    },
+    {
+      "name": "proportion_interval",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.150459,
+      "p95_ms": 0.1845465,
+      "min_ms": 0.112584,
+      "samples_ms": [
+        0.188334,
+        0.112584
+      ],
+      "status": "ok",
+      "scope": "Finite/binary sample, at most 10000 input rows per group; bootstrap uses 100 resamples"
+    },
+    {
+      "name": "mean_interval",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.501,
+      "p95_ms": 0.5949753,
+      "min_ms": 0.396583,
+      "samples_ms": [
+        0.605417,
+        0.396583
+      ],
+      "status": "ok",
+      "scope": "Finite/binary sample, at most 10000 input rows per group; bootstrap uses 100 resamples"
+    },
+    {
+      "name": "mean_difference_interval",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.7914585000000001,
+      "p95_ms": 0.8594089500000001,
+      "min_ms": 0.715958,
+      "samples_ms": [
+        0.866959,
+        0.715958
+      ],
+      "status": "ok",
+      "scope": "Finite/binary sample, at most 10000 input rows per group; bootstrap uses 100 resamples"
+    },
+    {
+      "name": "mean_difference_interval.paired",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.6326039999999999,
+      "p95_ms": 0.7444856999999999,
+      "min_ms": 0.508291,
+      "samples_ms": [
+        0.756917,
+        0.508291
+      ],
+      "status": "ok",
+      "scope": "Finite/binary sample, at most 10000 input rows per group; bootstrap uses 100 resamples"
+    },
+    {
+      "name": "native.take_mixed",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.038125,
+      "p95_ms": 0.051625,
+      "min_ms": 0.023125,
+      "samples_ms": [
+        0.053125,
+        0.023125
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "native.take_numeric",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.0162915,
+      "p95_ms": 0.02810355,
+      "min_ms": 0.003167,
+      "samples_ms": [
+        0.029416,
+        0.003167
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "native.filter_mixed",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.026333000000000002,
+      "p95_ms": 0.0383705,
+      "min_ms": 0.012958,
+      "samples_ms": [
+        0.039708,
+        0.012958
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "native.set_null_mask",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 0.014875,
+      "p95_ms": 0.023725599999999996,
+      "min_ms": 0.005041,
+      "samples_ms": [
+        0.024709,
+        0.005041
+      ],
+      "status": "ok",
+      "scope": "Full operation, including result/report materialization"
+    },
+    {
+      "name": "pandas.profile_data",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 1.051167,
+      "p95_ms": 1.1987670000000001,
+      "min_ms": 0.887167,
+      "samples_ms": [
+        1.215167,
+        0.887167
+      ],
+      "status": "ok",
+      "scope": "Equivalent full result/report wrapper; equality checked before timing; input conversion excluded"
+    },
+    {
+      "name": "pandas.parse_numeric",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 2.4628750000000004,
+      "p95_ms": 2.6560375,
+      "min_ms": 2.24825,
+      "samples_ms": [
+        2.6775,
+        2.24825
+      ],
+      "status": "ok",
+      "scope": "Equivalent full result/report wrapper; equality checked before timing; input conversion excluded"
+    },
+    {
+      "name": "pandas.checked_merge",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 2.0428125,
+      "p95_ms": 2.27806845,
+      "min_ms": 1.781417,
+      "samples_ms": [
+        2.304208,
+        1.781417
+      ],
+      "status": "ok",
+      "scope": "Equivalent full result/report wrapper; equality checked before timing; input conversion excluded"
+    },
+    {
+      "name": "pandas.compare_rows",
+      "workload_rows": 1000,
+      "effective_rows": 1000,
+      "median_ms": 3.422104,
+      "p95_ms": 3.7261348,
+      "min_ms": 3.084292,
+      "samples_ms": [
+        3.759916,
+        3.084292
+      ],
+      "status": "ok",
+      "scope": "Equivalent full result/report wrapper; equality checked before timing; input conversion excluded"
+    }
+  ],
+  "comparison_notes": []
+}

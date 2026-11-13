@@ -1,5 +1,5 @@
 """
-Tests for Phase 96: Launch Assets Verification.
+Tests for Launch Assets Verification.
 Validates presence, dimensions, formats, and integrity of all launch graphics.
 """
 

@@ -1,4 +1,4 @@
-"""Test Suite for Phase 322: Hardware Floating-Point NaN / Inf Trap Watchpoints."""
+"""Test Suite for Hardware Floating-Point NaN / Inf Trap Watchpoints."""
 
 import pytest
 import numpy as np

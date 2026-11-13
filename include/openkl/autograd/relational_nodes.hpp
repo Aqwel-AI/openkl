@@ -9,7 +9,7 @@ namespace openkl {
 namespace autograd {
 
 /**
- * Phase 304: Differentiable Relational Algebra & Autograd Kernels.
+ * Differentiable Relational Algebra & Autograd Kernels.
  * Computes exact vector-Jacobian products (subgradients) for database operations:
  * GroupBy aggregations, Relational Joins, and Hard/Soft Filters.
  */
@@ -57,7 +57,7 @@ void filter_backward(
 // Soft-Filter forward & backward with sigmoid relaxation
 // Forward: y[i] = x[i] * sigmoid(beta * (cond[i] - threshold))
 // Backward: grad_x[i] = grad_out[i] * w[i]
-//           grad_cond[i] = grad_out[i] * x[i] * beta * w[i] * (1 - w[i])
+// grad_cond[i] = grad_out[i] * x[i] * beta * w[i] * (1 - w[i])
 void soft_filter_forward(
     const float* x,
     const float* cond,

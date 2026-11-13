@@ -1,5 +1,5 @@
 """
-OpenKL WebAssembly (Wasm 2.0) SIMD128 & In-Browser WebGPU (WGSL) Subsystem (Track E, Phases 226–230).
+OpenKL WebAssembly (Wasm 2.0) SIMD128 & In-Browser WebGPU (WGSL) Subsystem .
 """
 
 from openkl.wasm.simd import (

@@ -1,5 +1,5 @@
 """
-Phase 78: Logging and Error Message Unit Tests.
+ Logging and Error Message Unit Tests.
 """
 import logging
 import pytest

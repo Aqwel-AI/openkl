@@ -1,5 +1,5 @@
 """
-openkl.pyplot: High-Performance Matplotlib Drop-In Visual Analytics API (Phases 171–180).
+openkl.pyplot: High-Performance Matplotlib Drop-In Visual Analytics API .
 100% written from scratch in C++20 with Apple Accelerate and Metal GPU acceleration.
 """
 
@@ -12,7 +12,7 @@ from ..plot import Figure
 _current_figure: Optional[Figure] = None
 _open_figures: List[Figure] = []
 
-# Style and rcParams (Phase 178)
+# Style and rcParams
 rcParams = {
     "figure.figsize": (8.0, 6.0),
     "figure.dpi": 100.0,
@@ -40,7 +40,7 @@ style = Style()
 
 class Axes:
     """
-    Object-oriented Axes hierarchy (Phase 172).
+    Object-oriented Axes hierarchy .
     """
     def __init__(self, fig: Figure):
         self.figure = fig
@@ -140,14 +140,14 @@ class Axes:
         self.surface3d(X, Y, Z, cmap="gray", **kwargs)
 
     def twinx(self) -> 'Axes':
-        """Dual Y-axis (Phase 175)."""
+        """Dual Y-axis ."""
         return self
 
     def twiny(self) -> 'Axes':
-        """Dual X-axis (Phase 175)."""
+        """Dual X-axis ."""
         return self
 
-# State-machine procedural functions (Phase 171)
+# State-machine procedural functions
 def figure(figsize: Optional[Tuple[float, float]] = None, dpi: Optional[float] = None) -> Figure:
     global _current_figure
     fs = figsize or rcParams["figure.figsize"]
@@ -247,7 +247,7 @@ def savefig(fname: str, **kwargs: Any) -> None:
     gcf().savefig(fname)
 
 def show(*args: Any, **kwargs: Any) -> None:
-    """Display interactive window or preview (Phase 191)."""
+    """Display interactive window or preview ."""
     gcf().show()
 
 def clf() -> None:
@@ -255,7 +255,7 @@ def clf() -> None:
     _current_figure = None
 
 def close(fig: Optional[Union[Figure, str]] = None) -> None:
-    """Closes figure and cleans memory resources (Phase 190)."""
+    """Closes figure and cleans memory resources ."""
     global _current_figure, _open_figures
     if fig is None or fig == "all":
         for f in _open_figures:
@@ -269,7 +269,7 @@ def close(fig: Optional[Union[Figure, str]] = None) -> None:
         if _current_figure is fig:
             _current_figure = None
 
-# Ticker Engine (Phase 176)
+# Ticker Engine
 class LinearLocator:
     def __init__(self, numticks: int = 5):
         self.numticks = numticks

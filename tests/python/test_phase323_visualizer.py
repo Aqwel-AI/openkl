@@ -1,4 +1,4 @@
-"""Test Suite for Phase 323: Native Terminal ANSI & WebGPU Interactive Tensor Visualizer."""
+"""Test Suite for Native Terminal ANSI & WebGPU Interactive Tensor Visualizer."""
 
 import pytest
 import numpy as np

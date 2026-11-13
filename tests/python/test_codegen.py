@@ -1,5 +1,5 @@
 """
-Tests for Phase 38: Just-In-Time (JIT) Dynamic Shader & Kernel Code Generation (openkl.codegen).
+Tests for Just-In-Time (JIT) Dynamic Shader & Kernel Code Generation (openkl.codegen).
 """
 
 import math

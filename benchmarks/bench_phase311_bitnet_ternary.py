@@ -1,5 +1,5 @@
 """
-Microbenchmark for Phase 311: 1.58-bit Ternary BitNet GEMM Kernels ({-1, 0, +1} Precision).
+Microbenchmark for 1.58-bit Ternary BitNet GEMM Kernels ({-1, 0, +1} Precision).
 Measures inference latency and throughput for BitNet multiplication-free GEMM vs standard FP32 GEMM.
 Target: > 6.5x faster than FP16/FP32 on CPU; 10x smaller weight footprint.
 """
@@ -67,7 +67,7 @@ def bench_bitnet_gemm():
 
 if __name__ == "__main__":
     print("=" * 65)
-    print("  Phase 311: 1.58-bit Ternary BitNet GEMM Microbenchmark        ")
+    print(" 1.58-bit Ternary BitNet GEMM Microbenchmark        ")
     print("=" * 65)
     bench_bitnet_gemm()
     print("=" * 65)

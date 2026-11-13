@@ -1,5 +1,5 @@
 """
-Benchmark Suite for Phase 301: Zero-Copy Tabular <-> Tensor Bridge
+Benchmark Suite for Zero-Copy Tabular <-> Tensor Bridge
 Measures conversion latency and memory allocations across varying matrix sizes
 and compares with copying baseline.
 """
@@ -11,7 +11,7 @@ from openkl import array as ka
 
 def run_benchmarks():
     print("=" * 70)
-    print("⚡ OpenKL Phase 301: Zero-Copy Tabular <-> Tensor Bridge Benchmark")
+    print("⚡ OpenKL Zero-Copy Tabular <-> Tensor Bridge Benchmark")
     print("=" * 70)
 
     test_shapes = [
@@ -65,7 +65,7 @@ def run_benchmarks():
         assert t_back.data_ptr == t.data_ptr
 
     print("\n" + "=" * 70)
-    print("✅ All Phase 301 benchmarks completed successfully!")
+    print("✅ Allbenchmarks completed successfully!")
     print("=" * 70)
 
 if __name__ == "__main__":

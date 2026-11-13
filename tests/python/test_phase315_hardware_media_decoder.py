@@ -1,5 +1,5 @@
 """
-Unit and integration test suite for Phase 315:
+Unit and integration test suite for
 In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors.
 """
 

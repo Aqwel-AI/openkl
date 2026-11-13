@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.22)
 project(openkl VERSION 0.1.0 LANGUAGES CXX)
 
+if(WIN32)
+    message(FATAL_ERROR "OpenKL currently targets Linux and macOS. Native Windows requires POSIX/Decimal128 portability work; use a Linux environment such as WSL2.")
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -115,6 +119,7 @@ set(OPENKL_CORE_SOURCES
     src/core/join.cpp
     src/core/interop.cpp
     src/core/nulls.cpp
+    src/core/numeric_text.cpp
     src/core/groupby_spill.cpp
     src/core/multiindex.cpp
     src/core/c_data.cpp
@@ -246,6 +251,11 @@ target_include_directories(openkl_core PUBLIC ${OPENKL_INCLUDE_DIRS})
 
 find_package(ZLIB REQUIRED)
 target_link_libraries(openkl_core PUBLIC ZLIB::ZLIB)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # shm_open/shm_unlink live in librt on glibc before 2.34, including
+    # the manylinux_2_28 baseline. Newer development hosts hide this dependency.
+    target_link_libraries(openkl_core PUBLIC rt)
+endif()
 
 if(APPLE)
     target_link_libraries(openkl_core PUBLIC ${ACCELERATE_FRAMEWORK})

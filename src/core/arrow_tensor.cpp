@@ -23,8 +23,8 @@ std::vector<uint8_t> ArrowTensorBridge::to_arrow_ipc(const NDArray& arr,
                                                     const std::vector<std::string>& dim_names) {
     // Construct serialized Arrow IPC Tensor message
     // 1. Metadata payload:
-    //    magic (4) + dtype (4) + ndim (4) + shape (ndim * 8) + strides (ndim * 8) +
-    //    dim_names_count (4) + [dim_name_len (4) + dim_name]* + body_bytes (8)
+    // magic (4) + dtype (4) + ndim (4) + shape (ndim * 8) + strides (ndim * 8) +
+    // dim_names_count (4) + [dim_name_len (4) + dim_name]* + body_bytes (8)
     std::vector<uint8_t> meta_buf;
     auto append_meta = [&meta_buf](const void* src, size_t bytes) {
         const uint8_t* p = static_cast<const uint8_t*>(src);

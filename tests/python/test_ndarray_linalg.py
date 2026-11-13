@@ -5,7 +5,7 @@ import openkl.numpy as knp
 
 def test_phase_121_matmul_gemm_and_dot():
     """
-    Phase 121: Hardware BLAS / GEMM Integration (Apple MPS & Accelerate).
+     Hardware BLAS / GEMM Integration (Apple MPS & Accelerate).
     Verify 2D @ 2D, 2D @ 1D, 1D @ 2D, 1D @ 1D (dot).
     """
     np.random.seed(42)
@@ -50,7 +50,7 @@ def test_phase_121_matmul_gemm_and_dot():
 
 def test_phase_122_batched_matrix_multiplication():
     """
-    Phase 122: Batch Matrix Multiplication (bmm) & Higher-Order Contractions.
+     Batch Matrix Multiplication (bmm) & Higher-Order Contractions.
     Verify (B, M, K) @ (B, K, N) and broadcasted batches.
     """
     np.random.seed(42)
@@ -76,7 +76,7 @@ def test_phase_122_batched_matrix_multiplication():
 
 def test_phase_123_cholesky_and_lu():
     """
-    Phase 123: Cholesky & LU Decomposition.
+     Cholesky & LU Decomposition.
     """
     np.random.seed(42)
     # Generate positive definite matrix A = B @ B.T + n * I
@@ -104,7 +104,7 @@ def test_phase_123_cholesky_and_lu():
 
 def test_phase_124_svd():
     """
-    Phase 124: Singular Value Decomposition (SVD).
+     Singular Value Decomposition (SVD).
     Verify A = U @ diag(S) @ Vh
     """
     np.random.seed(42)
@@ -128,7 +128,7 @@ def test_phase_124_svd():
 
 def test_phase_125_qr():
     """
-    Phase 125: QR Factorization.
+     QR Factorization.
     Verify A = Q @ R and Q.T @ Q = I
     """
     np.random.seed(42)
@@ -149,7 +149,7 @@ def test_phase_125_qr():
 
 def test_phase_126_eigenvalues_and_vectors():
     """
-    Phase 126: Eigenvalue & Eigenvector Solvers (eigh).
+     Eigenvalue & Eigenvector Solvers (eigh).
     Verify A @ v == w * v
     """
     np.random.seed(42)
@@ -174,7 +174,7 @@ def test_phase_126_eigenvalues_and_vectors():
 
 def test_phase_127_matrix_inversion_pinv_det():
     """
-    Phase 127: Matrix Inversion, Pseudo-Inverse, Determinant, Rank & Cond.
+     Matrix Inversion, Pseudo-Inverse, Determinant, Rank & Cond.
     """
     np.random.seed(42)
     A_np = np.array([[4.0, 7.0], [2.0, 6.0]], dtype=np.float64)
@@ -207,7 +207,7 @@ def test_phase_127_matrix_inversion_pinv_det():
 
 def test_phase_128_linear_solvers_and_lstsq():
     """
-    Phase 128: Linear System Solvers & Least Squares (solve, lstsq).
+     Linear System Solvers & Least Squares (solve, lstsq).
     """
     np.random.seed(42)
     # Square system: A x = b
@@ -232,7 +232,7 @@ def test_phase_128_linear_solvers_and_lstsq():
 
 def test_phase_129_einsum_and_trace():
     """
-    Phase 129: Einstein Summation Convention & Matrix Trace.
+     Einstein Summation Convention & Matrix Trace.
     """
     np.random.seed(42)
     a = np.random.randn(4, 5)
@@ -259,7 +259,7 @@ def test_phase_129_einsum_and_trace():
 
 def test_phase_130_norms():
     """
-    Phase 130: Vector & Matrix Norms (linalg.norm).
+     Vector & Matrix Norms (linalg.norm).
     """
     # Vector norms
     v_np = np.array([3.0, -4.0, 0.0])

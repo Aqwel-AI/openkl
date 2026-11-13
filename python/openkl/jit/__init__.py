@@ -1,5 +1,5 @@
 """
-OpenKL JIT Compilation, Kernel Fusion & Computational Graph Engine (Track J, Phases 251–255).
+OpenKL JIT Compilation, Kernel Fusion & Computational Graph Engine .
 Provides symbolic tracing, loop fusion, static memory planning, and the @compile / knp.jit decorators.
 """
 

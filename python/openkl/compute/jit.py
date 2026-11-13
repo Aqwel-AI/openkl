@@ -24,6 +24,7 @@ from __future__ import annotations
 import ast
 import inspect
 import math
+import re
 import textwrap
 from functools import wraps
 from typing import Any, Callable, Dict, List, Optional, Sequence, Union
@@ -305,6 +306,72 @@ def _get_numba_multi(func: Callable, num_cols: int, fastmath: bool = True, paral
 # High-Level Apply Executors
 # ==============================================================================
 
+def _cpu_expression(expression, variables, length, name, out_dtype):
+    """Evaluate a restricted arithmetic AST over numeric buffers, never Python eval.
+
+    Accept the arithmetic subset used by row-expression examples, including
+    MSL numeric 'f' suffixes. This supplies a portable CPU path without Numba.
+    """
+    from..core.series import Series
+    if len(expression) > 4096:
+        raise ValueError("Expression is too long")
+    expression = re.sub(r"(?<![\w.])((?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?)[fF]\b", r"\1", expression)
+    try:
+        tree = ast.parse(expression, mode="eval")
+    except SyntaxError as error:
+        raise ValueError("CPU fallback requires an arithmetic expression") from error
+    if sum(1 for _ in ast.walk(tree)) > 1000:
+        raise ValueError("Expression is too complex")
+    dtype = np.float32 if out_dtype in ("float32", "float") else np.float64
+    binary = {ast.Add: np.add, ast.Sub: np.subtract, ast.Mult: np.multiply,
+              ast.Div: np.divide, ast.Mod: np.fmod, ast.Pow: np.power}
+    functions = {"sin": np.sin, "cos": np.cos, "tan": np.tan, "sqrt": np.sqrt,
+                 "exp": np.exp, "log": np.log, "log10": np.log10, "abs": np.abs,
+                 "fabs": np.abs, "floor": np.floor, "ceil": np.ceil, "pow": np.power}
+    comparisons = {ast.Gt: np.greater, ast.GtE: np.greater_equal, ast.Lt: np.less,
+                   ast.LtE: np.less_equal, ast.Eq: np.equal, ast.NotEq: np.not_equal}
+    buffers, missing = {}, {}
+    def visit(node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return float(node.value)
+        if isinstance(node, ast.Name):
+            if node.id in variables:
+                source = variables[node.id]
+                key = id(source)
+                if key not in buffers:
+                    values = np.asarray(source.to_numpy())
+                    if values.ndim != 1 or values.dtype.kind not in "biuf":
+                        raise TypeError("Arithmetic expressions require scalar numeric columns")
+                    buffers[key] = values.astype(dtype, copy=False)
+                    missing[key] = np.asarray(source.is_null().to_numpy(), dtype=bool)
+                return buffers[key]
+            if node.id in {"pi", "e"}:
+                return getattr(math, node.id)
+            raise ValueError(f"Unknown expression variable: {node.id}")
+        if isinstance(node, ast.BinOp) and type(node.op) in binary:
+            return binary[type(node.op)](visit(node.left), visit(node.right))
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+            return (np.positive if isinstance(node.op, ast.UAdd) else np.negative)(visit(node.operand))
+        if isinstance(node, ast.Compare) and len(node.ops) == 1 and type(node.ops[0]) in comparisons:
+            return comparisons[type(node.ops[0])](visit(node.left), visit(node.comparators[0]))
+        if isinstance(node, ast.IfExp):
+            return np.where(visit(node.test), visit(node.body), visit(node.orelse))
+        if isinstance(node, ast.Call):
+            function = node.func.id if isinstance(node.func, ast.Name) else None
+            if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and node.func.value.id in {"math", "np", "numpy"}:
+                function = node.func.attr
+            arity = 2 if function == "pow" else 1
+            if function in functions and not node.keywords and len(node.args) == arity:
+                return functions[function](*(visit(arg) for arg in node.args))
+        raise ValueError(f"Unsupported CPU expression node: {type(node).__name__}")
+    values = np.asarray(visit(tree.body), dtype=dtype)
+    if values.ndim > 1 or values.ndim == 1 and len(values) != length:
+        raise ValueError("Expression must produce one value per row")
+    output = np.array(np.broadcast_to(values, (length,)), dtype=dtype, copy=True)
+    for mask in missing.values:
+        output[mask] = np.nan
+    return Series(output, name=name, device="cpu")
+
 def apply_series_udf(series: Any,
                      func_or_expr: Union[Callable, str],
                      engine: str = "auto",
@@ -333,6 +400,9 @@ def apply_series_udf(series: Any,
             except Exception:
                 if engine == "metal":
                     raise
+
+    if isinstance(func_or_expr, str) and engine in ("auto", "cpu"):
+        return _cpu_expression(func_or_expr, {"x": series}, len(series), series.name, out_dtype)
 
     # 2. Numba CPU LLVM JIT Execution
     if (engine in ("numba", "auto")) and HAS_NUMBA and callable(func_or_expr):
@@ -391,6 +461,13 @@ def apply_dataframe_rows(df: Any,
             except Exception:
                 if engine == "metal":
                     raise
+
+    if isinstance(func_or_expr, str) and engine in ("auto", "cpu"):
+        variables = {f"c{i}": df[column] for i, column in enumerate(cols)}
+        for column in cols:
+            if column.isidentifier and column not in variables:
+                variables[column] = df[column]
+        return _cpu_expression(func_or_expr, variables, len(df), "applied", out_dtype)
 
     # 2. Numba CPU Multi-core LLVM Execution
     if (engine in ("numba", "auto")) and HAS_NUMBA and callable(func_or_expr):

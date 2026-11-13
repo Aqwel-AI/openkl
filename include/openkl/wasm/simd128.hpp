@@ -339,7 +339,7 @@ inline v128_f32x4 simd128_f32x4_sqrt(v128_f32x4 a) noexcept {
     return r;
 }
 
-// High-Throughput Streaming SIMD128 Kernels (Phase 226)
+// High-Throughput Streaming SIMD128 Kernels
 void simd128_vector_add_f32(const float* a, const float* b, float* out, size_t n) noexcept;
 void simd128_vector_sub_f32(const float* a, const float* b, float* out, size_t n) noexcept;
 void simd128_vector_mul_f32(const float* a, const float* b, float* out, size_t n) noexcept;

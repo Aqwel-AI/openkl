@@ -1,5 +1,6 @@
 #include "openkl/core/table.hpp"
 #include "openkl/compute/engine.hpp"
+#include "openkl/analytics/relational.hpp"
 #include <sstream>
 #include <iomanip>
 #include <algorithm>
@@ -127,7 +128,7 @@ std::shared_ptr<Table> Table::filter(const Column& mask) const {
         std::vector<std::shared_ptr<Column>> empty_cols;
         empty_cols.reserve(columns_.size());
         for (const auto& col : columns_) {
-            empty_cols.push_back(Column::create(col->type(), 0, col->device(), col->name()));
+            empty_cols.push_back(relational::take(*col, nullptr, 0));
         }
         return std::make_shared<Table>(empty_cols);
     }

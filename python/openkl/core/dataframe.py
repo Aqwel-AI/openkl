@@ -8,7 +8,7 @@ except ImportError:
 
 class Vector:
     """
-    First-Class Vector / Embedding Column Type descriptor (Phase 303).
+    First-Class Vector / Embedding Column Type descriptor .
     Specifies dense vector embeddings with fused SIMD/Metal acceleration.
     """
     def __init__(self, dimension: int):
@@ -174,13 +174,13 @@ class DataFrame:
 
     @property
     def data_ptr(self) -> int:
-        """Phase 301: Raw memory address of the first column buffer."""
+        """Raw memory address of the first column buffer."""
         if self._tbl.num_columns == 0:
             return 0
         return self._tbl.get_column(0).data_ptr()
 
     def to_tensor_view(self, columns=None, copy=False, device="auto"):
-        """Phase 301: Expose 2D strided NDArray tensor view with zero copy.
+        """Expose 2D strided NDArray tensor view with zero copy.
 
         If columns satisfy zero-copy requirements (identical numeric dtype,
         no nulls, and contiguous column-major memory layout), returns an NDArray view
@@ -194,17 +194,17 @@ class DataFrame:
         return NDArray(res.tensor)
 
     def can_zero_copy_tensor_view(self, columns=None) -> bool:
-        """Phase 301: Return True if the specified columns can form a zero-copy tensor view."""
+        """Return True if the specified columns can form a zero-copy tensor view."""
         col_names = [str(c) for c in columns] if columns else []
         return self._tbl.can_zero_copy_tensor_view(col_names)
 
     def to_tensor(self, columns=None, copy=True, device="auto"):
-        """Phase 301: Convert DataFrame to an NDArray tensor, copying if necessary."""
+        """Convert DataFrame to an NDArray tensor, copying if necessary."""
         return self.to_tensor_view(columns=columns, copy=copy, device=device)
 
     @classmethod
     def from_tensor_view(cls, tensor, columns=None, copy=False):
-        """Phase 301: Construct a DataFrame viewing the memory of an NDArray.
+        """Construct a DataFrame viewing the memory of an NDArray.
 
         For Fortran-contiguous (column-major) 2D tensors, each column in the
         resulting DataFrame points directly to the tensor's memory with zero copies.
@@ -216,7 +216,7 @@ class DataFrame:
 
     @classmethod
     def create_contiguous(cls, num_rows: int, columns: list, dtype="float64", device="cpu"):
-        """Phase 301: Create an empty DataFrame backed by a single contiguous 2D buffer."""
+        """Create an empty DataFrame backed by a single contiguous 2D buffer."""
         col_names = [str(c) for c in columns]
         s = str(dtype).lower()
         if "float64" in s or s == "f8" or s == "double":
@@ -254,8 +254,32 @@ class DataFrame:
     def __len__(self):
         return self._tbl.num_rows
 
+    @property
+    def custom(self):
+        """Auditable profiling, cleaning, event, comparison and dataset workflows."""
+        from..analytics.custom import CustomAccessor
+        return CustomAccessor(self)
+
+    def sessionize(self, on, gap, by=None, name="session_id"):
+        """Return chronological session IDs; gap uses the numeric time column's units.
+
+        See :func:`openkl.analytics.diagnostics.sessionize` for boundary rules.
+        """
+        from..analytics.diagnostics import sessionize
+        return sessionize(self, on, gap, by=by, name=name)
+
+    def drift_report(self, reference, columns=None):
+        """Return numeric KS distances and invalid rates against a reference frame."""
+        from..analytics.diagnostics import drift_report
+        return drift_report(self, reference, columns=columns)
+
+    def outlier_scores(self, columns=None):
+        """Return absolute median/MAD scores; nulls and nonfinite inputs score NaN."""
+        from..analytics.diagnostics import outlier_scores
+        return outlier_scores(self, columns=columns)
+
     def sql(self, query: str):
-        """Phase 302: Execute an ANSI SQL query directly over this DataFrame.
+        """Execute an ANSI SQL query directly over this DataFrame.
 
         The DataFrame is exposed to the query as 'self' or by its variable name.
         """
@@ -271,7 +295,7 @@ class DataFrame:
         score_column: str = "_score"
     ) -> "DataFrame":
         """
-        Phase 303: Hardware-accelerated Top-K similarity search over a Vector column.
+         Hardware-accelerated Top-K similarity search over a Vector column.
         Executes fused NEON/AVX/Metal kernels for ultra-high throughput (>5M vectors/sec).
 
         Parameters
@@ -333,7 +357,7 @@ class DataFrame:
         score_column: str = "_score"
     ) -> "DataFrame":
         """
-        Phase 303: Filter rows by vector similarity threshold and/or retrieve top-K matches.
+         Filter rows by vector similarity threshold and/or retrieve top-K matches.
 
         Parameters
         ----------
@@ -420,7 +444,7 @@ class DataFrame:
 
     def soft_filter(self, condition_column: str, value_column: str, beta: float = 1.0, threshold: float = 0.0) -> Series:
         """
-        Phase 304: Differentiable Soft Filter operator with continuous subgradients.
+         Differentiable Soft Filter operator with continuous subgradients.
         y_i = x_i * sigmoid(beta * (cond_i - threshold))
         Allows loss gradients to flow back through filter boundaries into condition parameters.
         """
@@ -1445,7 +1469,7 @@ class DataFrame:
         return gather(dataframes)
 
     # =========================================================================
-    # Phase 18: GPUDirect Storage (GDS) & NVMe Direct Streaming
+    # GPUDirect Storage (GDS) & NVMe Direct Streaming
     # =========================================================================
 
     def to_nvme(self, filepath: str):
@@ -1454,7 +1478,7 @@ class DataFrame:
         write_nvme(filepath, self)
 
     # =========================================================================
-    # Phase 19: AI & LLM Native Vector Analytics
+    # AI & LLM Native Vector Analytics
     # =========================================================================
 
     def top_k_vector(

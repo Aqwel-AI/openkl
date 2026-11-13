@@ -1,4 +1,4 @@
-"""AI & LLM Native Vector Analytics for OpenKL (Phase 19).
+"""AI & LLM Native Vector Analytics for OpenKL .
 
 Provides hardware-accelerated high-dimensional vector embeddings,
 distance compute kernels (Cosine Similarity, Dot Product, L2 Distance)

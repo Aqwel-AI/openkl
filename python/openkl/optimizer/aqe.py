@@ -1,5 +1,5 @@
 """
-Adaptive Query Execution (AQE) & Runtime Skew Re-Planning (Phase 283).
+Adaptive Query Execution (AQE) & Runtime Skew Re-Planning .
 Dynamic join conversion, data skew splitting, and partition coalescing.
 """
 

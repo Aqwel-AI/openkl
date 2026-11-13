@@ -10,7 +10,7 @@ namespace openkl {
 namespace quant {
 
 // ============================================================================
-// Phase 274: Fused Low-Bit GEMV Micro-Kernels (INT4 / INT3 / INT2)
+// Fused Low-Bit GEMV Micro-Kernels (INT4 / INT3 / INT2)
 // ============================================================================
 
 // Pack floating point weights into packed INT4 nibbles:

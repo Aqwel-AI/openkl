@@ -1,5 +1,5 @@
 """
-Test Suite for Phase 302: Embedded ANSI SQL Over N-D Tensor Hyperplanes & Slices
+Test Suite for Embedded ANSI SQL Over N-D Tensor Hyperplanes & Slices
 Validates direct tensor SQL querying, slicing syntax in FROM clauses,
 multi-tensor joins, 3D coordinate layout, fluent tensor.sql(), and fast-path SIMD execution.
 """

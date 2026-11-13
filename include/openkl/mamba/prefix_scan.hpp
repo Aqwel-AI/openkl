@@ -16,7 +16,7 @@ enum class ScanOp {
     Max
 };
 
-// Phase 261: Work-Efficient Parallel Associative Prefix Scan (Blelloch Tree Algorithm)
+// Work-Efficient Parallel Associative Prefix Scan (Blelloch Tree Algorithm)
 // Computes parallel prefix scan along specified axis with O(N) work and O(log N) circuit span.
 std::shared_ptr<NDArray> parallel_prefix_scan(const NDArray& input,
                                               int64_t axis = -1,

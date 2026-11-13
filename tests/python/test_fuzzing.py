@@ -1,5 +1,5 @@
 """
-Phase 63: Parser Fuzzing & Malformed Input Safety Tests.
+ Parser Fuzzing & Malformed Input Safety Tests.
 Tests CSV, Parquet, JSON, and SQL parsers against random bytes, malformed rows,
 corrupted headers, and SQL injection / fuzz strings to ensure zero segmentation faults.
 """

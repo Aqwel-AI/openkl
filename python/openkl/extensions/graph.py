@@ -1,5 +1,5 @@
 """
-Columnar Graph Analytics Engine (Phase 25).
+Columnar Graph Analytics Engine .
 
 Provides:
 - Compressed Sparse Row (CSR) and edge list representation directly from tabular DataFrames

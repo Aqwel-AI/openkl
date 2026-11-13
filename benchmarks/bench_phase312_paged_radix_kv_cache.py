@@ -1,5 +1,5 @@
 """
-Microbenchmark for Phase 312: Zero-Copy Paged Key-Value Cache with Native Radix Tree De-duplication.
+Microbenchmark for Zero-Copy Paged Key-Value Cache with Native Radix Tree De-duplication.
 Measures prefix lookup latency (< 400 ns target), memory deduplication savings,
 and prefill compute elimination ratio across conversational LLM workloads.
 """
@@ -10,7 +10,7 @@ import openkl as okl
 
 def bench_paged_radix_kv_cache():
     print("================================================================================")
-    print("Phase 312: Zero-Copy Paged Radix KV-Cache Microbenchmark")
+    print(" Zero-Copy Paged Radix KV-Cache Microbenchmark")
     print("================================================================================")
 
     # 1. Cache Configuration

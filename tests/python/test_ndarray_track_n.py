@@ -1,12 +1,12 @@
 """
-Test Suite for OpenKL Track N: Advanced Low-Bit Quantization & Weight-Only Kernels (Phases 271–275).
+Test Suite for OpenKL: Advanced Low-Bit Quantization & Weight-Only Kernels .
 
 Validates:
-- Phase 271: Activation-Aware Weight Quantization (AWQ)
-- Phase 272: Generalized Post-Training Quantization (GPTQ)
-- Phase 273: SmoothQuant W8A8 Transformation & INT8 GEMM
-- Phase 274: Bit-Packing & Fused Low-Bit GEMV Micro-Kernels (INT4 / INT3 / INT2)
-- Phase 275: Quantized Model Loader, Archive & QuantizedLinear Serving Layer
+- Activation-Aware Weight Quantization (AWQ)
+- Generalized Post-Training Quantization (GPTQ)
+- SmoothQuant W8A8 Transformation & INT8 GEMM
+- Bit-Packing & Fused Low-Bit GEMV Micro-Kernels (INT4 / INT3 / INT2)
+- Quantized Model Loader, Archive & QuantizedLinear Serving Layer
 """
 
 import pytest
@@ -19,7 +19,7 @@ import openkl.nn as nn
 
 
 # ============================================================================
-# Phase 271: AWQ (Activation-Aware Weight Quantization)
+# AWQ (Activation-Aware Weight Quantization)
 # ============================================================================
 
 def test_awq_profiling_and_scales():
@@ -68,7 +68,7 @@ def test_awq_quantize_layer():
 
 
 # ============================================================================
-# Phase 272: GPTQ (Generalized Post-Training Quantization)
+# GPTQ (Generalized Post-Training Quantization)
 # ============================================================================
 
 def test_gptq_hessian_and_inversion():
@@ -112,7 +112,7 @@ def test_gptq_quantize_layer():
 
 
 # ============================================================================
-# Phase 273: SmoothQuant (Outlier Migration & W8A8 GEMM)
+# SmoothQuant (Outlier Migration & W8A8 GEMM)
 # ============================================================================
 
 def test_smoothquant_transform():
@@ -165,7 +165,7 @@ def test_smoothquant_w8a8_gemm():
 
 
 # ============================================================================
-# Phase 274: Multi-Bit Packing & GEMV Micro-Kernels (INT4 / INT3 / INT2)
+# Multi-Bit Packing & GEMV Micro-Kernels (INT4 / INT3 / INT2)
 # ============================================================================
 
 def test_packing_unpacking_roundtrip():
@@ -229,7 +229,7 @@ def test_fused_gemv_micro_kernels():
 
 
 # ============================================================================
-# Phase 275: Quantized Model Loader & QuantizedLinear Serving Layer
+# Quantized Model Loader & QuantizedLinear Serving Layer
 # ============================================================================
 
 def test_quantized_model_archive():

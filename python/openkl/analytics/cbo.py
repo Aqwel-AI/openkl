@@ -1,5 +1,5 @@
 """
-Adaptive Query Optimization & Cost-Based Optimizer (CBO) (Phase 30).
+Adaptive Query Optimization & Cost-Based Optimizer (CBO) .
 
 Provides:
 - HyperLogLog cardinality sketches for sub-millisecond distinct count estimation.

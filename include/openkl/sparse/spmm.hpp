@@ -8,7 +8,7 @@ namespace openkl {
 namespace sparse {
 
 // ============================================================================
-// Phase 237: Hardware Sparse-Dense Matrix & Vector Multiplication (SpMM, SpMV)
+// Hardware Sparse-Dense Matrix & Vector Multiplication (SpMM, SpMV)
 // ============================================================================
 
 /// Computes y = A * x where A is CSR sparse (M x K) and x is dense vector (K).
@@ -28,7 +28,7 @@ std::shared_ptr<NDArray> spmm_dense_sparse(const NDArray& B, const CSRMatrix& A)
 std::shared_ptr<NDArray> bsr_spmm(const BSRMatrix& A, const NDArray& B);
 
 // ============================================================================
-// Phase 238: Sparse-Sparse Matrix Multiplication (SpGEMM) & Sparse Add
+// Sparse-Sparse Matrix Multiplication (SpGEMM) & Sparse Add
 // ============================================================================
 
 /// Computes C = A * B where both A and B are CSR sparse matrices.

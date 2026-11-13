@@ -2,8 +2,10 @@ Installation and first steps
 ============================
 
 The initial declared Python floor is 3.10. The configured release wheel matrix
-covers CPython 3.10--3.13, Linux x86_64/aarch64, macOS arm64/x86_64, and Windows
-AMD64. This is a build/test target matrix, not a claim that all combinations
+covers CPython 3.10--3.13, Linux x86_64/aarch64 and macOS arm64/x86_64.
+Native Windows is not supported: POSIX APIs and Decimal128 need portability
+work. Use a Linux environment such as WSL2 on Windows.
+This is a build/test target matrix, not a claim that all combinations
 have passed. Consult `support.rst <support.rst>`_ before selecting a platform.
 
 Source installation
@@ -15,8 +17,7 @@ Source installation
 
 The build requires a C++17 toolchain. On macOS, install the Xcode command-line
 tools. On Debian/Ubuntu, install ``g++``, ``make``, and ``zlib1g-dev``. Zlib headers
-and libraries are required by the native build on every platform. Windows builds
-require a compatible MSVC C++ toolchain, Windows SDK, and discoverable zlib.
+and libraries are required by the native build on supported platforms.
 Python build isolation supplies CMake, Ninja, and pybind11; it does not install
 the OS compiler or a GPU vendor SDK.
 

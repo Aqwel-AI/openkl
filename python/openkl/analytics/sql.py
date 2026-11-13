@@ -91,7 +91,7 @@ def _register_dataframe(conn, table_name: str, df: DataFrame):
     conn.executemany(insert_stmt, rows)
 
 def _register_tensor(conn, table_name: str, tensor, layout: str = "auto"):
-    """Phase 302: Register an OpenKL NDArray tensor as a virtual SQL table."""
+    """Register an OpenKL NDArray tensor as a virtual SQL table."""
     try:
         from .. import _openkl
     except ImportError:
@@ -150,7 +150,7 @@ def sql(query: str, **tables) -> DataFrame:
             return caller_scope[name]
         return None
 
-    # Phase 302: Check for tensor slicing syntax e.g. T[0:10, :]
+    # Check for tensor slicing syntax e.g. T[0:10, :]
     scanner_plan = _openkl.TensorSqlScanner.analyze_query(query)
     rewritten_query = scanner_plan["rewritten_sql"]
     slices = scanner_plan["slices"]

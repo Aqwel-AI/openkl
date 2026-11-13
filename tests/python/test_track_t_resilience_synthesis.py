@@ -1,11 +1,11 @@
 """
-End-to-end integration and chaos resilience test suite for Track T (Phases 306–310).
+End-to-end integration and chaos resilience test suite for.
 Validates the full heterogeneous memory resilience stack:
-1. Direct NVMe I/O streaming (Phase 309).
-2. Transparent Virtual Page Table tiering and auto-OOM paging (Phase 306).
-3. Simultaneous CPU + GPU split-execution grid (Phase 307).
-4. Zero-copy POSIX shared memory ring-buffer IPC (Phase 308).
-5. Chaos injection: memory pressure spill, process SIGKILL failover, and leak-free cleanup (Phase 310).
+1. Direct NVMe I/O streaming .
+2. Transparent Virtual Page Table tiering and auto-OOM paging .
+3. Simultaneous CPU + GPU split-execution grid .
+4. Zero-copy POSIX shared memory ring-buffer IPC .
+5. Chaos injection: memory pressure spill, process SIGKILL failover, and leak-free cleanup .
 """
 
 import os

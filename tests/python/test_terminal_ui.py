@@ -23,10 +23,12 @@ async def until(predicate, timeout=10):
 def test_slash_and_argument_completion():
     from prompt_toolkit.completion import CompleteEvent
     from prompt_toolkit.document import Document
-    completer = WorkspaceCompleter(SimpleNamespace(variables=["okl", "np", "sales"]))
-    for text, expected in [("/de", "/device"), ("/device c", "cpu"), ("/mode s", "sql"), ("sal", "sales")]:
+    completer = WorkspaceCompleter(SimpleNamespace(variables=["okl", "np", "sales"], datasets={"sales": None}))
+    for text, expected in [("/de", "/device"), ("/device c", "cpu"), ("/mode s", "sql"), ("sal", "sales"),
+                           ("/va", "/vars"), ("/hi", "/history"), ("/sq", "/sql"), ("/sa", "/save"),
+                           ("/drop s", "sales"), ("/inspect s", "sales"), ("/save s", "sales")]:
         choices = list(completer.get_completions(Document(text), CompleteEvent()))
-        assert expected in [choice.text for choice in choices]
+        assert expected in [choice.text for choice in choices], text
 
 
 def test_settings_validation_and_publication(tmp_path):
@@ -111,6 +113,60 @@ def test_worker_load_sql_and_native_stdout(tmp_path):
     asyncio.run(check())
 
 
+def test_worker_vars_drop_save_and_oneshot_sql(tmp_path):
+    source = tmp_path / "sales data.csv"
+    source.write_text("amount\n2\n5\n")
+
+    async def check():
+        runtime = Runtime()
+        try:
+            result = await runtime.execute({"source": f'/load "{source}" sales', "device": "cpu"})
+            assert result["error"] is None and "sales" in result["datasets"]
+            result = await runtime.execute({"source": "extra = 3", "device": "cpu"})
+            assert result["error"] is None
+            result = await runtime.execute({"source": "/vars", "device": "cpu"})
+            assert result["error"] is None
+            assert "sales dataset" in result["output"] and "extra" in result["output"]
+            assert "okl" not in result["output"].split()
+            result = await runtime.execute({
+                "source": "/sql SELECT SUM(amount) AS total FROM sales", "mode": "python", "device": "cpu"})
+            assert result["error"] is None and "7" in result["output"]
+            saved_csv = tmp_path / "out.csv"
+            saved_parquet = tmp_path / "out.parquet"
+            result = await runtime.execute({"source": f'/save sales "{saved_csv}"', "device": "cpu"})
+            assert result["error"] is None and saved_csv.is_file()
+            result = await runtime.execute({"source": f'/save sales "{saved_parquet}"', "device": "cpu"})
+            assert result["error"] is None and saved_parquet.is_file()
+            result = await runtime.execute({"source": '/save sales "notes.txt"', "device": "cpu"})
+            assert ".csv" in result["error"]
+            result = await runtime.execute({"source": f'/load "{saved_csv}" again', "device": "cpu"})
+            assert result["error"] is None
+            result = await runtime.execute({
+                "source": "/sql SELECT SUM(amount) AS total FROM again", "mode": "python", "device": "cpu"})
+            assert result["error"] is None and "7" in result["output"]
+            result = await runtime.execute({"source": "/drop sales", "device": "cpu"})
+            assert result["error"] is None and "sales" not in result["datasets"] and "again" in result["datasets"]
+            result = await runtime.execute({"source": "/drop sales", "device": "cpu"})
+            assert "not a loaded dataset" in result["error"]
+            result = await runtime.execute({"source": "/vars", "device": "cpu"})
+            assert "sales" not in result["output"] and "extra" in result["output"]
+            result = await runtime.execute({"source": "/sql", "device": "cpu"})
+            assert "Usage: /sql" in result["error"]
+        finally:
+            await runtime.stop()
+    asyncio.run(check())
+
+
+def test_history_lists_recent_input(tmp_path):
+    with create_pipe_input() as pipe:
+        ui = TerminalWorkspace(state_dir=tmp_path, input=pipe, output=DummyOutput())
+        ui.editor.buffer.history.append_string("value = 21")
+        ui.editor.buffer.history.append_string("value * 2")
+        ui._submit("/history")
+        assert "value = 21" in ui.results.text and "value * 2" in ui.results.text
+        assert "No history yet." not in ui.results.text
+
+
 def test_worker_cancellation_resets_namespace():
     async def check():
         runtime = Runtime()
@@ -161,7 +217,7 @@ def test_real_keyboard_settings_run_modes_and_quit(tmp_path):
                 assert ui.editor.window.render_info.window_height == 1
                 screen = ui.app.renderer._last_screen
                 prompt_rows = [y for y, row in screen.data_buffer.items()
-                               if any(cell.char == "❯" for cell in row.values())]
+                               if any(cell.char == ">" for cell in row.values())]
                 assert prompt_rows and min(prompt_rows) < 24
                 pipe.send_text("/settings\r")
                 await until(lambda: ui.settings_open)
@@ -211,7 +267,7 @@ def test_unavailable_device_cannot_apply(tmp_path):
 
 def test_command_layout_banner_and_complete_settings(tmp_path):
     from openkl import __version__
-    from openkl.tui import CLI_UI_VERSION, LARGE_TITLE, SETTING_KEYS
+    from openkl.tui import CLI_UI_VERSION, LARGE_TITLE, SETTING_KEYS, WELCOME_LINE
     with create_pipe_input() as pipe:
         ui = TerminalWorkspace(state_dir=tmp_path, input=pipe, output=DummyOutput())
         assert not ui.app.full_screen
@@ -220,9 +276,9 @@ def test_command_layout_banner_and_complete_settings(tmp_path):
         assert f"Engine {__version__}" in banner
         assert LARGE_TITLE[0] in banner
         assert "Welcome to OpenKL" in banner
+        assert WELCOME_LINE in banner
         assert "CPU & GPU analytics" in banner
         assert "Apache-2.0" in banner and "Available backends:" in banner
-        assert "Kilo" in banner and "▄██▄" in banner
         assert ui._header()[0][0] == "class:brand"
         assert "Python" in "".join(text for _, text in ui._header())
         ui._submit("/settings")

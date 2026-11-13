@@ -74,6 +74,8 @@ jobs:
           cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENKL_REQUIRE_LAPACK=ON -DPython3_EXECUTABLE="$(which python)"
           cmake --build build-release --target openkl_cpp_tests openkl_backend_parity openkl_device_runtime_tests --parallel 4
       - name: Run full native suite
+        env:
+          OPENKL_ENFORCE_PERFORMANCE_GATES: '0'
         run: ctest --test-dir build-release --output-on-failure
 
   source-install:

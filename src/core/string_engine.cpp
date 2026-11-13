@@ -137,7 +137,7 @@ std::shared_ptr<Column> str_replace(const Column& col, const std::string& from, 
 }
 
 // ==============================================================================
-// Phase 51 Vectorized String & Regex Implementations
+//Vectorized String & Regex Implementations
 // ==============================================================================
 
 std::shared_ptr<Column> str_extract(const Column& col, const std::string& regex_pat, int group_index) {

@@ -1,12 +1,12 @@
 """
-OpenKL State-Space Models (SSM / Mamba) & Sequence Algebra (Track L, Phases 261–265).
+OpenKL State-Space Models (SSM / Mamba) & Sequence Algebra .
 
 Provides sub-quadratic sequence models:
-- Phase 261: Parallel Associative Prefix Scan (Blelloch Algorithm) & First-Order Recurrences
-- Phase 262: State-Space Formulation & Continuous-to-Discrete Discretization (ZOH, Bilinear, Euler)
-- Phase 263: Hardware-Fused Selective Scan (Mamba S6 Engine) & Single-Step State Update
-- Phase 264: Causal 1D Depthwise Convolutions with Ring-Buffer State Retention
-- Phase 265: High-Level MambaBlock & End-to-End Autoregressive Inference
+- Parallel Associative Prefix Scan (Blelloch Algorithm) & First-Order Recurrences
+- State-Space Formulation & Continuous-to-Discrete Discretization (ZOH, Bilinear, Euler)
+- Hardware-Fused Selective Scan (Mamba S6 Engine) & Single-Step State Update
+- Causal 1D Depthwise Convolutions with Ring-Buffer State Retention
+- High-Level MambaBlock & End-to-End Autoregressive Inference
 """
 
 from .scan import (

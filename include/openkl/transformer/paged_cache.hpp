@@ -10,7 +10,7 @@
 namespace openkl {
 namespace transformer {
 
-// Phase 243: Configuration for Paged Virtual Memory KV-Cache
+// Configuration for Paged Virtual Memory KV-Cache
 struct PagedCacheConfig {
     int64_t num_blocks = 512;   // Total pool of physical memory blocks
     int64_t block_size = 16;    // Number of tokens per block
@@ -19,7 +19,7 @@ struct PagedCacheConfig {
     DataType dtype = DataType::Float32;
 };
 
-// Phase 244: Quantization mode for KV Cache
+// Quantization mode for KV Cache
 enum class CacheQuantMode {
     None,       // Full precision Float32
     INT8,       // 8-bit integer symmetric quantization with per-token scale
@@ -28,7 +28,7 @@ enum class CacheQuantMode {
 };
 
 /**
- * Phase 243: Paged Virtual Memory Key-Value Cache Manager.
+ * Paged Virtual Memory Key-Value Cache Manager.
  *
  * Divides physical KV memory into discrete blocks (e.g., 16 tokens).
  * Maps variable-length sequences to non-contiguous physical blocks using a BlockTable.
@@ -63,7 +63,7 @@ public:
     std::shared_ptr<NDArray> val_pool() const { return val_pool_; }
 
     /**
-     * Phase 243: Paged Decode Attention Kernel.
+     * Paged Decode Attention Kernel.
      * Computes multi-query decode attention (seq_len_q = 1) across sharded physical blocks.
      *
      * @param query Query tensor of shape [num_seqs, num_heads, head_dim]
@@ -93,7 +93,7 @@ protected:
 };
 
 /**
- * Phase 244: Quantized Paged KV Cache (INT8 / FP8) with Streaming Dequantization.
+ * Quantized Paged KV Cache (INT8 / FP8) with Streaming Dequantization.
  * Compresses physical Key-Value pools to 8-bit integers or floats,
  * maintaining dynamic per-token/per-head scaling factors.
  * Reduces memory footprint by 50%–75% for long-context generation.
@@ -109,7 +109,7 @@ public:
     void append_token_quantized(int64_t seq_id, const NDArray& key_token, const NDArray& val_token);
 
     /**
-     * Phase 244: Streaming Dequantized Paged Decode Attention.
+     * Streaming Dequantized Paged Decode Attention.
      * Fetches INT8/FP8 quantized weights directly into CPU vector registers,
      * performs fused scale-and-dot product without global memory dequantization.
      */

@@ -154,7 +154,7 @@ from .compute.jit import (
 )
 
 # 10. Distributed Execution (lazy import – requires 'ray')
-#     Usage: from openkl.distributed import DistributedDataFrame, init_cluster
+# Usage: from openkl.distributed import DistributedDataFrame, init_cluster
 
 # 11. Modern Cloud Lakehouse Connectors (Delta Lake & Apache Iceberg)
 from .storage.lakehouse import (
@@ -175,7 +175,7 @@ from .compute.multi_gpu import (
     gather,
 )
 
-# 13. GPUDirect Storage & NVMe Direct Streaming (Phase 18)
+# GPUDirect Storage & NVMe Direct Streaming
 from .storage.nvme_stream import (
     NVMeStreamReader,
     stream_nvme,
@@ -184,14 +184,14 @@ from .storage.nvme_stream import (
     run_tpch_q6_nvme,
 )
 
-# 14. AI & LLM Native Vector Analytics (Phase 19)
+# AI & LLM Native Vector Analytics
 from .ai.vector import (
     from_vectors,
     VectorIndex,
     VectorAccessor,
 )
 
-# 15. Enterprise Drop-In Pandas API Compatibility (Phase 17)
+# Enterprise Drop-In Pandas API Compatibility
 from .analytics.pandas_compat import (
     enable_pandas_compat,
     disable_pandas_compat,
@@ -205,7 +205,7 @@ from .analytics.pandas_compat import (
     concat,
 )
 
-# 16. Enterprise Lakehouse Catalogs & ACID Merge (Phase 20)
+# Enterprise Lakehouse Catalogs & ACID Merge
 from .storage.catalog import (
     CatalogTable,
     BaseCatalog,
@@ -216,7 +216,7 @@ from .storage.catalog import (
     merge_into,
 )
 
-# 17. Apache Arrow Flight SQL Remote Server (Phase 21)
+# Apache Arrow Flight SQL Remote Server
 from .storage.flight import (
     FlightSQLServer,
     FlightSQLClient,
@@ -224,7 +224,7 @@ from .storage.flight import (
     connect as flight_connect,
 )
 
-# 18. Real-Time Event Streaming & Kafka Micro-Batching (Phase 22)
+# Real-Time Event Streaming & Kafka Micro-Batching
 from .storage.streaming import (
     StreamEvent,
     StreamingTable,
@@ -232,7 +232,7 @@ from .storage.streaming import (
     parse_time_duration_ns,
 )
 
-# 19. High-Performance GeoSpatial & GIS Columnar Engine (Phase 23)
+# High-Performance GeoSpatial & GIS Columnar Engine
 from .extensions.geo import (
     GeoAccessor,
     points_from_xy,
@@ -242,7 +242,7 @@ from .extensions.geo import (
     geohash_encode_single,
 )
 
-# 20. GPU-Accelerated Machine Learning & Feature Engineering (Phase 24)
+# GPU-Accelerated Machine Learning & Feature Engineering
 from .ai.ml import (
     StandardScaler,
     MinMaxScaler,
@@ -258,37 +258,37 @@ from .ai.ml import (
     MLAccessor,
 )
 
-# 21. Columnar Graph Analytics (Phase 25)
+# Columnar Graph Analytics
 from .extensions.graph import (
     Graph,
     GraphAccessor,
 )
 
-# 22. Federated Query Engine (Phase 26)
+# Federated Query Engine
 from .distributed.federated import (
     FederatedEngine,
     federated_sql,
 )
 
-# 23. Zero-Copy Inter-Process Shared Memory (Phase 27)
+# Zero-Copy Inter-Process Shared Memory
 from .storage.ipc import (
     SharedMemoryTable,
     SharedMemoryRingBuffer,
 )
 
-# 24. WebAssembly (Wasm) Engine (Phase 28)
+# WebAssembly (Wasm) Engine
 from .extensions.wasm import (
     WasmEngine,
 )
 
-# 25. Distributed Shuffle & Fault-Tolerant Lineage Recovery (Phase 29)
+# Distributed Shuffle & Fault-Tolerant Lineage Recovery
 from .distributed.cluster import (
     ShufflePartition,
     ShuffleBucketManager,
     LineageGraph,
 )
 
-# 26. Adaptive Query Optimization & CBO (Phase 30)
+# Adaptive Query Optimization & CBO
 from .analytics.cbo import (
     HyperLogLog,
     CountMinSketch,
@@ -296,7 +296,7 @@ from .analytics.cbo import (
     AdaptiveQueryOptimizer,
 )
 
-# 27. Hardware-Accelerated Encrypted & Differential Privacy Analytics (Phase 31)
+# Hardware-Accelerated Encrypted & Differential Privacy Analytics
 from .extensions.crypto import (
     AESGCMColumnCrypto,
     HomomorphicColumnVector,
@@ -304,7 +304,7 @@ from .extensions.crypto import (
     CryptoAccessor,
 )
 
-# 28. GPU Time-Series Forecasting & Anomaly Detection (Phase 32)
+# GPU Time-Series Forecasting & Anomaly Detection
 from .extensions.ts import (
     HoltWinters,
     ARIMA,
@@ -315,14 +315,14 @@ from .extensions.ts import (
     TimeSeriesAccessor,
 )
 
-# 29. Multi-Modal Columnar Engine (Phase 33)
+# Multi-Modal Columnar Engine
 from .extensions.media import (
     MediaDecoder,
     MediaFeatureExtractor,
     MediaAccessor,
 )
 
-# 30. LLM Natural Language to GPU SQL (Phase 34)
+# LLM Natural Language to GPU SQL
 from .extensions.nlq import (
     nlq,
     NLQTranslator,
@@ -330,7 +330,7 @@ from .extensions.nlq import (
     NLQAccessor,
 )
 
-# 31. Continuous Real-Time Materialized Views & IVM (Phase 35)
+# Continuous Real-Time Materialized Views & IVM
 from .extensions.ivm import (
     DeltaKind,
     AggSpec,
@@ -341,14 +341,14 @@ from .extensions.ivm import (
     create_materialized_view,
 )
 
-# 32. Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader (Phase 36)
+# Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader
 from .ai.dl import (
     BatchTensor,
     DataLoader,
     DLAccessor,
 )
 
-# 33. Cloud Object Storage Acceleration (Phase 37)
+# Cloud Object Storage Acceleration
 from .storage.cloud import (
     ObjectStoreURI,
     ByteRange,
@@ -358,7 +358,7 @@ from .storage.cloud import (
     read_parquet_cloud,
 )
 
-# 34. JIT Dynamic Shader & Kernel Code Generation (Phase 38)
+# JIT Dynamic Shader & Kernel Code Generation
 from .compute.codegen import (
     ShaderTarget,
     AggOp,
@@ -381,7 +381,7 @@ from .compute.codegen import (
     avg_ as codegen_avg,
 )
 
-# 35. Zero-Copy WebGPU & WebAssembly Lakehouse Engine (Phase 39)
+# Zero-Copy WebGPU & WebAssembly Lakehouse Engine
 from .extensions.web import (
     WebGPUWorkgroupSize,
     WGSLShaderGenerator,
@@ -392,7 +392,7 @@ from .extensions.web import (
     create_web_session,
 )
 
-# 36. Distributed Consensus & Multi-Master ACID Metadata Coordinator (Phase 40)
+# Distributed Consensus & Multi-Master ACID Metadata Coordinator
 from .distributed.consensus import (
     RaftRole,
     TxStatus,
@@ -408,7 +408,7 @@ from .distributed.consensus import (
     create_cluster,
 )
 
-# 37. Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing (Phase 41)
+# Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing
 from .extensions.h3 import (
     geo_to_h3,
     h3_to_geo,
@@ -428,7 +428,7 @@ from .extensions.h3 import (
     H3Accessor,
 )
 
-# 38. Hardware-Accelerated Dynamic Codec & Compressed Execution (Phase 42)
+# Hardware-Accelerated Dynamic Codec & Compressed Execution
 from .extensions.codec import (
     CompressionType,
     compression_type_to_string,
@@ -440,7 +440,7 @@ from .extensions.codec import (
     compress as compress_codec,
 )
 
-# 39. Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices (Phase 43)
+# Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices
 from .analytics.tuner import (
     IndexType,
     index_type_to_string,
@@ -458,7 +458,7 @@ from .analytics.tuner import (
     global_telemetry,
 )
 
-# 40. Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing (Phase 44)
+# Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing
 from .ai.rag import (
     HybridFusionMode,
     BM25Config,
@@ -472,7 +472,7 @@ from .ai.rag import (
     RAGAccessor,
 )
 
-# 41. Zero-Copy Arrow Database Connectivity (ADBC) (Phase 45)
+# Zero-Copy Arrow Database Connectivity (ADBC)
 from .storage.adbc import (
     AdbcDriverType,
     AdbcIngestMode,
@@ -485,7 +485,7 @@ from .storage.adbc import (
     ADBCAccessor,
 )
 
-# 42. High-Performance Data Reshaping, Pivoting & Unpivoting Engine (Phase 46)
+# High-Performance Data Reshaping, Pivoting & Unpivoting Engine
 from .analytics.reshape import (
     melt,
     unpivot,
@@ -496,7 +496,7 @@ from .analytics.reshape import (
     ReshapeAccessor,
 )
 
-# 43. Native Nested & Semi-Structured Columnar Engine (Phase 47)
+# Native Nested & Semi-Structured Columnar Engine
 from .core.nested import (
     ListColumn,
     StructColumn,
@@ -561,7 +561,7 @@ from .core.c_data import (
     to_arrow,
 )
 from .core import c_data
-# Phase 60: Vectorized Fixed-Point Decimal & Currency Analytics Engine
+# Vectorized Fixed-Point Decimal & Currency Analytics Engine
 from .core.decimal import (
     Decimal,
     Decimal128,
@@ -570,7 +570,7 @@ from .core.decimal import (
 )
 from .core import decimal
 
-__version__ = "3.0.0"
+__version__ = "3.2.0"
 
 # Domain subpackages
 from . import core
@@ -770,17 +770,17 @@ __all__ = [
     "multi_gpu_add",
     "scatter",
     "gather",
-    # GPUDirect Storage & NVMe Direct Streaming (Phase 18)
+    # GPUDirect Storage & NVMe Direct Streaming
     "NVMeStreamReader",
     "stream_nvme",
     "write_nvme",
     "generate_benchmark_dataset",
     "run_tpch_q6_nvme",
-    # AI & LLM Native Vector Analytics (Phase 19)
+    # AI & LLM Native Vector Analytics
     "from_vectors",
     "VectorIndex",
     "VectorAccessor",
-    # Enterprise Drop-In Pandas API Compatibility (Phase 17)
+    # Enterprise Drop-In Pandas API Compatibility
     "enable_pandas_compat",
     "disable_pandas_compat",
     "is_pandas_compat_enabled",
@@ -790,7 +790,7 @@ __all__ = [
     "isnull",
     "notna",
     "notnull",
-    # Enterprise Lakehouse Catalogs & ACID Merge (Phase 20)
+    # Enterprise Lakehouse Catalogs & ACID Merge
     "CatalogTable",
     "BaseCatalog",
     "UnityCatalog",
@@ -798,24 +798,24 @@ __all__ = [
     "PolarisCatalog",
     "MergeBuilder",
     "merge_into",
-    # Arrow Flight SQL Remote Server (Phase 21)
+    # Arrow Flight SQL Remote Server
     "FlightSQLServer",
     "FlightSQLClient",
     "MemoryGovernor",
     "flight_connect",
-    # Real-Time Event Streaming & Kafka Micro-Batching (Phase 22)
+    # Real-Time Event Streaming & Kafka Micro-Batching
     "StreamEvent",
     "StreamingTable",
     "StreamWindowGroup",
     "parse_time_duration_ns",
-    # High-Performance GeoSpatial & GIS Columnar Engine (Phase 23)
+    # High-Performance GeoSpatial & GIS Columnar Engine
     "GeoAccessor",
     "points_from_xy",
     "spatial_join",
     "haversine_np",
     "point_in_polygon_raycast",
     "geohash_encode_single",
-    # GPU-Accelerated Machine Learning & Feature Engineering (Phase 24)
+    # GPU-Accelerated Machine Learning & Feature Engineering
     "StandardScaler",
     "MinMaxScaler",
     "OneHotEncoder",
@@ -828,32 +828,32 @@ __all__ = [
     "to_jax",
     "to_dlpack",
     "MLAccessor",
-    # Columnar Graph Analytics (Phase 25)
+    # Columnar Graph Analytics
     "Graph",
     "GraphAccessor",
-    # Federated Query Engine (Phase 26)
+    # Federated Query Engine
     "FederatedEngine",
     "federated_sql",
-    # Zero-Copy Inter-Process Shared Memory (Phase 27)
+    # Zero-Copy Inter-Process Shared Memory
     "SharedMemoryTable",
     "SharedMemoryRingBuffer",
-    # WebAssembly (Wasm) Engine (Phase 28)
+    # WebAssembly (Wasm) Engine
     "WasmEngine",
-    # Distributed Shuffle & Fault-Tolerant Lineage Recovery (Phase 29)
+    # Distributed Shuffle & Fault-Tolerant Lineage Recovery
     "ShufflePartition",
     "ShuffleBucketManager",
     "LineageGraph",
-    # Adaptive Query Optimization & CBO (Phase 30)
+    # Adaptive Query Optimization & CBO
     "HyperLogLog",
     "CountMinSketch",
     "DynamicBloomFilter",
     "AdaptiveQueryOptimizer",
-    # Hardware-Accelerated Encrypted & Differential Privacy Analytics (Phase 31)
+    # Hardware-Accelerated Encrypted & Differential Privacy Analytics
     "AESGCMColumnCrypto",
     "HomomorphicColumnVector",
     "DifferentialPrivacyEngine",
     "CryptoAccessor",
-    # GPU Time-Series Forecasting & Anomaly Detection (Phase 32)
+    # GPU Time-Series Forecasting & Anomaly Detection
     "HoltWinters",
     "ARIMA",
     "rolling_zscore",
@@ -861,16 +861,16 @@ __all__ = [
     "detect_seasonality",
     "ts_decompose",
     "TimeSeriesAccessor",
-    # Multi-Modal Columnar Engine (Phase 33)
+    # Multi-Modal Columnar Engine
     "MediaDecoder",
     "MediaFeatureExtractor",
     "MediaAccessor",
-    # LLM Natural Language to GPU SQL (Phase 34)
+    # LLM Natural Language to GPU SQL
     "nlq",
     "NLQTranslator",
     "SchemaContext",
     "NLQAccessor",
-    # Continuous Real-Time Materialized Views & IVM (Phase 35)
+    # Continuous Real-Time Materialized Views & IVM
     "DeltaKind",
     "AggSpec",
     "MaterializedViewSpec",
@@ -878,18 +878,18 @@ __all__ = [
     "ContinuousViewEngine",
     "IVMAccessor",
     "create_materialized_view",
-    # Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader (Phase 36)
+    # Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader
     "BatchTensor",
     "DataLoader",
     "DLAccessor",
-    # Cloud Object Storage Acceleration (Phase 37)
+    # Cloud Object Storage Acceleration
     "ObjectStoreURI",
     "ByteRange",
     "coalesce_ranges",
     "MultiPartRangeReader",
     "CloudStorageRegistry",
     "read_parquet_cloud",
-    # JIT Dynamic Shader & Kernel Code Generation (Phase 38)
+    # JIT Dynamic Shader & Kernel Code Generation
     "ShaderTarget",
     "AggOp",
     "ASTNode",
@@ -909,7 +909,7 @@ __all__ = [
     "codegen_max",
     "codegen_count",
     "codegen_avg",
-    # Zero-Copy WebGPU & WebAssembly Lakehouse Engine (Phase 39)
+    # Zero-Copy WebGPU & WebAssembly Lakehouse Engine
     "WebGPUWorkgroupSize",
     "WGSLShaderGenerator",
     "WebQueryTelemetry",
@@ -917,7 +917,7 @@ __all__ = [
     "WebLakehouseSession",
     "WebAccessor",
     "create_web_session",
-    # Distributed Consensus & Multi-Master ACID Metadata Coordinator (Phase 40)
+    # Distributed Consensus & Multi-Master ACID Metadata Coordinator
     "RaftRole",
     "TxStatus",
     "LogEntry",
@@ -930,7 +930,7 @@ __all__ = [
     "ConsensusCoordinator",
     "ConsensusAccessor",
     "create_cluster",
-    # Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing (Phase 41)
+    # Vectorized Geospatial H3 / S2 Hierarchical Hexagonal Indexing
     "geo_to_h3",
     "h3_to_geo",
     "is_valid_h3",
@@ -947,7 +947,7 @@ __all__ = [
     "s2_parent",
     "H3ColumnOps",
     "H3Accessor",
-    # Hardware-Accelerated Dynamic Codec & Compressed Execution (Phase 42)
+    # Hardware-Accelerated Dynamic Codec & Compressed Execution
     "CompressionType",
     "compression_type_to_string",
     "string_to_compression_type",
@@ -956,7 +956,7 @@ __all__ = [
     "DynamicCodecEngine",
     "CodecAccessor",
     "compress_codec",
-    # Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices (Phase 43)
+    # Autonomous Workload Auto-Tuner & Self-Driving Secondary Indices
     "IndexType",
     "index_type_to_string",
     "string_to_index_type",
@@ -971,7 +971,7 @@ __all__ = [
     "SelfDrivingTable",
     "TunerAccessor",
     "global_telemetry",
-    # Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing (Phase 44)
+    # Real-Time Vector Similarity Search & GPU Hybrid RAG Indexing
     "HybridFusionMode",
     "BM25Config",
     "HybridSearchConfig",
@@ -982,7 +982,7 @@ __all__ = [
     "fuse_linear",
     "bm25",
     "RAGAccessor",
-    # Zero-Copy Arrow Database Connectivity (ADBC) (Phase 45)
+    # Zero-Copy Arrow Database Connectivity (ADBC)
     "AdbcDriverType",
     "AdbcIngestMode",
     "AdbcTableStats",
@@ -992,7 +992,7 @@ __all__ = [
     "read_adbc",
     "to_adbc",
     "ADBCAccessor",
-    # High-Performance Data Reshaping, Pivoting & Unpivoting Engine (Phase 46)
+    # High-Performance Data Reshaping, Pivoting & Unpivoting Engine
     "melt",
     "unpivot",
     "pivot",
@@ -1000,7 +1000,7 @@ __all__ = [
     "crosstab",
     "explode",
     "ReshapeAccessor",
-    # Native Nested & Semi-Structured Columnar Engine (Phase 47)
+    # Native Nested & Semi-Structured Columnar Engine
     "ListColumn",
     "StructColumn",
     "ListAccessor",
@@ -1009,21 +1009,21 @@ __all__ = [
     "read_json",
     "read_ndjson",
     "unnest",
-    # Categorical Engine (Phase 52)
+    # Categorical Engine
     "Categorical",
     "CategoricalDtype",
     "CategoricalAccessor",
-    # Advanced Join & As-Of Engine (Phase 53)
+    # Advanced Join & As-Of Engine
     "join_asof",
     "cross_join",
     "semi_join",
     "anti_join",
     "merge_sorted",
     "join",
-    # Cumulative, EWM & Quantile Analytics (Phase 54)
+    # Cumulative, EWM & Quantile Analytics
     "ExponentialMovingWindow",
     "DataFrameExponentialMovingWindow",
-    # Multi-Format Serialization & Zero-Copy Interop Engine (Phase 55)
+    # Multi-Format Serialization & Zero-Copy Interop Engine
     "to_polars",
     "from_polars",
     "to_pandas",
@@ -1033,22 +1033,22 @@ __all__ = [
     "read_feather",
     "to_feather",
     "interop",
-    # Missing Data Imputation & Null Engine (Phase 56)
+    # Missing Data Imputation & Null Engine
     "is_null",
     "is_not_null",
     "null_count",
     "fill_null",
     "drop_nulls",
     "nulls",
-    # Out-of-Core Spillable GroupBy & Radix Aggregator (Phase 57)
+    # Out-of-Core Spillable GroupBy & Radix Aggregator
     "groupby_spill",
-    # Hierarchical Indexing & Multi-Level Slicing Engine (Phase 58)
+    # Hierarchical Indexing & Multi-Level Slicing Engine
     "MultiIndex",
     "xs",
     "unstack",
     "stack",
     "multiindex",
-    # Zero-Copy Arrow C Data Interface & PyCapsule Bridge (Phase 59)
+    # Zero-Copy Arrow C Data Interface & PyCapsule Bridge
     "to_c_array",
     "from_c_array",
     "to_c_stream",
@@ -1056,18 +1056,18 @@ __all__ = [
     "from_arrow",
     "to_arrow",
     "c_data",
-    # Vectorized Fixed-Point Decimal & Currency Analytics Engine (Phase 60)
+    # Vectorized Fixed-Point Decimal & Currency Analytics Engine
     "Decimal",
     "Decimal128",
     "RoundingMode",
     "to_decimal",
     "decimal",
-    # Backend Detection & CPU Fallback (Phase 70)
+    # Backend Detection & CPU Fallback
     "backend_info",
-    # Error Messages & Logging (Phase 78)
+    # Error Messages & Logging
     "set_log_level",
     "get_log_level",
-    # Runtime Config (Phase 80)
+    # Runtime Config
     "config",
 ]
 
@@ -1112,7 +1112,7 @@ def get_log_level() -> int:
 def backend_info() -> dict:
     """
     Return active execution engine, hardware capabilities, and backend topology.
-    Fulfills Phase 70: CPU-Only Fallback & Accelerator Inspection.
+    Fulfills CPU-Only Fallback & Accelerator Inspection.
     """
     has_metal = bool(is_metal_available())
     has_cuda = bool(is_cuda_available())
@@ -1339,7 +1339,7 @@ __all__.extend([
     "TieredArray",
 ])
 
-# Phase 307: Simultaneous Heterogeneous CPU + GPU Split-Execution Grid
+# Simultaneous Heterogeneous CPU + GPU Split-Execution Grid
 set_split_ratio = getattr(_openkl, "set_split_ratio", None)
 get_split_ratio = getattr(_openkl, "get_split_ratio", None)
 set_auto_calibrate = getattr(_openkl, "set_auto_calibrate", None)
@@ -1398,7 +1398,7 @@ from . import ipc
 __all__.append("ipc")
 
 # ==============================================================================
-# Phase 311: 1.58-bit Ternary BitNet GEMM Kernels ({-1, 0, +1} Precision)
+# 1.58-bit Ternary BitNet GEMM Kernels ({-1, 0, +1} Precision)
 # ==============================================================================
 
 int1_58 = _openkl.DataType.Int1_58 if hasattr(_openkl, "DataType") and hasattr(_openkl.DataType, "Int1_58") else "int1_58"
@@ -1499,11 +1499,11 @@ __all__.extend([
     "BitNetLinear",
 ])
 
-# Phase 312: Zero-Copy Paged Key-Value Cache with Native Prefix Tree De-duplication
+# Zero-Copy Paged Key-Value Cache with Native Prefix Tree De-duplication
 from . import llm
 __all__.append("llm")
 
-# Phase 313: Pure C++ Zero-Copy GGUF (v1–v3) & Safetensors Fast Direct Loader
+# Pure C++ Zero-Copy GGUF (v1–v3) & Safetensors Fast Direct Loader
 from .storage.io import FastModelLoader, load_gguf, load_safetensors_fast
 __all__.extend([
     "FastModelLoader",
@@ -1511,7 +1511,7 @@ __all__.extend([
     "load_safetensors_fast"
 ])
 
-# Phase 314: Bare-Metal Multi-Threaded C++ BPE & WordPiece Tokenizer
+# Bare-Metal Multi-Threaded C++ BPE & WordPiece Tokenizer
 from . import text
 from .text import Tokenizer, FastTokenizer
 __all__.extend([
@@ -1520,11 +1520,11 @@ __all__.extend([
     "FastTokenizer"
 ])
 
-# Phase 315: In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors
+# In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors
 from . import media
 __all__.append("media")
 
-# Phase 316: Sub-2MB Self-Contained Deployment Packager (openkl-pack)
+# Sub-2MB Self-Contained Deployment Packager (openkl-pack)
 from . import pack
 from .pack import export_standalone, run_standalone, Packager
 __all__.extend([
@@ -1534,7 +1534,7 @@ __all__.extend([
     "Packager"
 ])
 
-# Phase 317: In-Engine Microsecond Asynchronous Serving Engine
+# In-Engine Microsecond Asynchronous Serving Engine
 from . import serve as serve_module
 from .serve import serve, MicroServer
 __all__.extend([
@@ -1543,7 +1543,7 @@ __all__.extend([
     "MicroServer"
 ])
 
-# Phase 318: Deterministic Time-Travel & Nanosecond Copy-on-Write (CoW) Checkpointing
+# Deterministic Time-Travel & Nanosecond Copy-on-Write (CoW) Checkpointing
 from . import snapshot
 from .snapshot import CoWCheckpoint, create_checkpoint
 __all__.extend([
@@ -1552,7 +1552,7 @@ __all__.extend([
     "create_checkpoint"
 ])
 
-# Phase 319: Symbolic Dynamic Shapes & Lossless Polyhedral Kernel Fusion
+# Symbolic Dynamic Shapes & Lossless Polyhedral Kernel Fusion
 from . import polyhedral
 from .polyhedral import placeholder, SymbolicTensor, SymbolicGraph, SymbolicFusionEngine
 __all__.extend([
@@ -1563,7 +1563,7 @@ __all__.extend([
     "SymbolicFusionEngine"
 ])
 
-# Phase 321: Cross-Platform Bit-Exact Mathematical Reproducibility Engine
+# Cross-Platform Bit-Exact Mathematical Reproducibility Engine
 from . import reproducibility
 from .reproducibility import (
     bit_exact,
@@ -1587,7 +1587,7 @@ __all__.extend([
     "fill_uniform_random",
 ])
 
-# Phase 322: Hardware Floating-Point NaN / Inf Trap Watchpoints
+# Hardware Floating-Point NaN / Inf Trap Watchpoints
 from . import debug
 from .debug import (
     nan_watchpoint,
@@ -1607,7 +1607,7 @@ __all__.extend([
     "get_last_trap_report",
 ])
 
-# Phase 323: Native Terminal ANSI & WebGPU Interactive Tensor Visualizer
+# Native Terminal ANSI & WebGPU Interactive Tensor Visualizer
 from . import viz
 from .viz import (
     show,
@@ -1655,6 +1655,8 @@ __all__.extend([
 from .calibration import calibrate_devices
 from .storage.dataset import DiskDataset
 __all__.append("DiskDataset")
+from .analytics.custom import CleaningPipeline, WorkflowReport, WorkflowHistory, BaselineMonitor
+__all__.extend(["CleaningPipeline", "WorkflowReport", "WorkflowHistory", "BaselineMonitor"])
 from ._openkl import (
     get_dispatch_cost_model, set_dispatch_cost_model, reset_dispatch_cost_models,
     set_pinned_transfers_enabled, pinned_transfer_pool_stats,

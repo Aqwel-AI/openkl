@@ -1,5 +1,5 @@
 """
-OpenKL Quantized Model Loader & Serving Engine (Track N, Phase 275).
+OpenKL Quantized Model Loader & Serving Engine .
 
 Provides container classes for quantized linear layer weights, quantized model
 archives, and execution dispatch for mixed-precision linear inference.

@@ -1,5 +1,5 @@
 """
-Tests for Phase 39: Zero-Copy WebGPU & WebAssembly (Wasm 2.0 / SIMD128) Browser Lakehouse Engine (openkl.web).
+Tests for Zero-Copy WebGPU & WebAssembly (Wasm 2.0 / SIMD128) Browser Lakehouse Engine (openkl.web).
 """
 
 import os

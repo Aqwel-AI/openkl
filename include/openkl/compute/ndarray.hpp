@@ -112,37 +112,37 @@ public:
     std::shared_ptr<NDArray> transpose(const std::vector<int64_t>& axes = {}) const;
     std::shared_ptr<NDArray> ascontiguousarray() const;
 
-    // Phase 102: Strided Slicing (Sub-microsecond, Zero-Copy)
+    // Strided Slicing (Sub-microsecond, Zero-Copy)
     std::shared_ptr<NDArray> slice(const std::vector<Slice>& slices) const;
 
-    // Phase 104 & 105: Unified Memory Architecture (UMA) Apple Metal Pinning & CUDA UVA
+    // Unified Memory Architecture (UMA) Apple Metal Pinning & CUDA UVA
     std::shared_ptr<NDArray> to_device(DeviceType dev) const;
 
-    // Phase 106: Type Promotion & Automatic Casting
+    // Type Promotion & Automatic Casting
     std::shared_ptr<NDArray> astype(DataType new_dtype, bool copy = true, const std::string& casting = "unsafe") const;
     static DataType promote_types(DataType t1, DataType t2);
     static bool can_cast(DataType from, DataType to, const std::string& casting = "safe");
 
-    // Phase 107: Memory Order Transformations
+    // Memory Order Transformations
     std::shared_ptr<NDArray> swapaxes(int64_t axis1, int64_t axis2) const;
     std::shared_ptr<NDArray> asfortranarray() const;
 
-    // Phase 108: Array Serialization & Fast Binary I/O (.npy)
+    // Array Serialization & Fast Binary I/O (.npy)
     static void save_npy(const std::string& filepath, const NDArray& arr);
     static std::shared_ptr<NDArray> load_npy(const std::string& filepath, bool use_mmap = true);
 
-    // Phase 109: OpenKL Column <-> NDArray Interop
+    // OpenKL Column <-> NDArray Interop
     static std::shared_ptr<NDArray> from_column(const std::shared_ptr<Buffer>& buffer,
                                                 size_t length,
                                                 DataType dtype,
                                                 DeviceType device);
 
-    // Phase 111: Generalized N-Dimensional Broadcasting Iterator
+    // Generalized N-Dimensional Broadcasting Iterator
     std::shared_ptr<NDArray> broadcast_to(const std::vector<int64_t>& target_shape) const;
     static std::vector<int64_t> broadcast_shapes(const std::vector<int64_t>& s1, const std::vector<int64_t>& s2);
     static std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> broadcast_arrays(const NDArray& a, const NDArray& b);
 
-    // Phase 112–114: Vectorized & GPU Arithmetic Kernels
+    // Vectorized & GPU Arithmetic Kernels
     std::shared_ptr<NDArray> add(const NDArray& other) const;
     std::shared_ptr<NDArray> subtract(const NDArray& other) const;
     std::shared_ptr<NDArray> multiply(const NDArray& other) const;
@@ -163,7 +163,7 @@ public:
     std::shared_ptr<NDArray> power_scalar(double scalar) const;
     std::shared_ptr<NDArray> rpower_scalar(double scalar) const;
 
-    // Phase 115: Transcendental & Special Mathematical Functions
+    // Transcendental & Special Mathematical Functions
     std::shared_ptr<NDArray> sin() const;
     std::shared_ptr<NDArray> cos() const;
     std::shared_ptr<NDArray> tan() const;
@@ -179,7 +179,7 @@ public:
     std::shared_ptr<NDArray> cosh() const;
     std::shared_ptr<NDArray> tanh() const;
 
-    // Phase 116: Bitwise, Logical & Comparison Operators
+    // Bitwise, Logical & Comparison Operators
     std::shared_ptr<NDArray> equal(const NDArray& other) const;
     std::shared_ptr<NDArray> not_equal(const NDArray& other) const;
     std::shared_ptr<NDArray> less(const NDArray& other) const;
@@ -203,7 +203,7 @@ public:
 
     static std::shared_ptr<NDArray> where(const NDArray& condition, const NDArray& x, const NDArray& y);
 
-    // Phase 118: Floating-Point Rounding & Clipping Kernels
+    // Floating-Point Rounding & Clipping Kernels
     std::shared_ptr<NDArray> floor() const;
     std::shared_ptr<NDArray> ceil() const;
     std::shared_ptr<NDArray> trunc() const;
@@ -211,14 +211,14 @@ public:
     std::shared_ptr<NDArray> clip(double a_min, double a_max) const;
     std::shared_ptr<NDArray> copysign(const NDArray& other) const;
 
-    // Phase 119: In-Place Arithmetic & Aliasing Detection
+    // In-Place Arithmetic & Aliasing Detection
     bool shares_memory_with(const NDArray& other) const;
     void add_inplace(const NDArray& other);
     void subtract_inplace(const NDArray& other);
     void multiply_inplace(const NDArray& other);
     void divide_inplace(const NDArray& other);
 
-    // Phase 120: Generalized Reduction Engine
+    // Generalized Reduction Engine
     std::shared_ptr<NDArray> sum(const std::vector<int64_t>& axes = {}, bool keepdims = false) const;
     std::shared_ptr<NDArray> prod(const std::vector<int64_t>& axes = {}, bool keepdims = false) const;
     std::shared_ptr<NDArray> min(const std::vector<int64_t>& axes = {}, bool keepdims = false) const;
@@ -226,34 +226,34 @@ public:
     std::shared_ptr<NDArray> mean(const std::vector<int64_t>& axes = {}, bool keepdims = false) const;
     std::shared_ptr<NDArray> cumsum(int64_t axis = -1) const;
     static std::shared_ptr<NDArray> outer(const NDArray& a, const NDArray& b);
-    // Phase 121–122: Matrix Multiplication & Contractions
+    // Matrix Multiplication & Contractions
     std::shared_ptr<NDArray> matmul(const NDArray& other) const;
     std::shared_ptr<NDArray> dot(const NDArray& other) const;
     std::shared_ptr<NDArray> trace(int64_t offset = 0, int64_t axis1 = 0, int64_t axis2 = 1) const;
 
-    // Track B: Hardware Tensor Cores & Co-Processing (Phases 171–180)
+    // Hardware Tensor Cores & Co-Processing
     std::shared_ptr<NDArray> fma_gemm(const NDArray& other) const;
     std::shared_ptr<NDArray> morton_gemm(const NDArray& other, int64_t leaf_threshold = 64) const;
     std::shared_ptr<NDArray> tensordot(const NDArray& other, const std::vector<int64_t>& axes_a, const std::vector<int64_t>& axes_b) const;
     std::shared_ptr<NDArray> tensordot(const NDArray& other, int64_t axes = 2) const;
     std::shared_ptr<NDArray> matmul_act(const NDArray& other, const std::shared_ptr<NDArray>& bias = nullptr, const std::string& activation = "identity", float alpha = 0.01f) const;
 
-    // Phase 131: Advanced Integer Array Indexing ("Fancy Indexing")
+    // Advanced Integer Array Indexing ("Fancy Indexing")
     std::shared_ptr<NDArray> take(const NDArray& indices, int64_t axis = -1) const;
     void put(const NDArray& indices, const NDArray& values, int64_t axis = -1);
     std::shared_ptr<NDArray> fancy_index(const std::vector<std::shared_ptr<NDArray>>& index_arrays) const;
     void fancy_assign(const std::vector<std::shared_ptr<NDArray>>& index_arrays, const NDArray& values);
 
-    // Phase 132: Boolean Array Masking & Compact Allocation
+    // Boolean Array Masking & Compact Allocation
     std::shared_ptr<NDArray> boolean_mask(const NDArray& mask) const;
     void boolean_assign(const NDArray& mask, const NDArray& values);
     void boolean_assign_scalar(const NDArray& mask, double value);
 
-    // Phase 133: Multi-Axis Reductions
+    // Multi-Axis Reductions
     std::shared_ptr<NDArray> var(const std::vector<int64_t>& axes = {}, int64_t ddof = 0, bool keepdims = false) const;
     std::shared_ptr<NDArray> std_dev(const std::vector<int64_t>& axes = {}, int64_t ddof = 0, bool keepdims = false) const;
 
-    // Phase 134: Extremum & Search Kernels
+    // Extremum & Search Kernels
     std::shared_ptr<NDArray> argmin(int64_t axis = -1, bool keepdims = false) const;
     std::shared_ptr<NDArray> argmax(int64_t axis = -1, bool keepdims = false) const;
     std::shared_ptr<NDArray> nanmin(const std::vector<int64_t>& axes = {}, bool keepdims = false) const;
@@ -261,27 +261,27 @@ public:
     std::shared_ptr<NDArray> nanargmin(int64_t axis = -1, bool keepdims = false) const;
     std::shared_ptr<NDArray> nanargmax(int64_t axis = -1, bool keepdims = false) const;
 
-    // Phase 135: Sorting Algorithms (Radix Sort, Quicksort)
+    // Sorting Algorithms (Radix Sort, Quicksort)
     std::shared_ptr<NDArray> sort(int64_t axis = -1, const std::string& kind = "quicksort") const;
     std::shared_ptr<NDArray> argsort(int64_t axis = -1, const std::string& kind = "quicksort") const;
 
-    // Phase 136: Quantile, Median & Percentile Kernels
+    // Quantile, Median & Percentile Kernels
     std::shared_ptr<NDArray> median(const std::vector<int64_t>& axes = {}, bool keepdims = false) const;
     std::shared_ptr<NDArray> percentile(double q, const std::vector<int64_t>& axes = {}, bool keepdims = false) const;
     std::shared_ptr<NDArray> quantile(double q, const std::vector<int64_t>& axes = {}, bool keepdims = false) const;
 
-    // Phase 137: Cumulative Reductions
+    // Cumulative Reductions
     std::shared_ptr<NDArray> cumprod(int64_t axis = -1) const;
     std::shared_ptr<NDArray> cummin(int64_t axis = -1) const;
     std::shared_ptr<NDArray> cummax(int64_t axis = -1) const;
 
-    // Phase 138: Array Reshaping, Flattening & Ravel
+    // Array Reshaping, Flattening & Ravel
     std::shared_ptr<NDArray> ravel() const;
     std::shared_ptr<NDArray> flatten() const;
     std::shared_ptr<NDArray> squeeze(const std::vector<int64_t>& axes = {}) const;
     std::shared_ptr<NDArray> expand_dims(const std::vector<int64_t>& axes) const;
 
-    // Phase 139: Array Concatenation, Stacking & Splitting
+    // Array Concatenation, Stacking & Splitting
     static std::shared_ptr<NDArray> concatenate(const std::vector<std::shared_ptr<NDArray>>& arrays, int64_t axis = 0);
     static std::shared_ptr<NDArray> stack(const std::vector<std::shared_ptr<NDArray>>& arrays, int64_t axis = 0);
     static std::shared_ptr<NDArray> vstack(const std::vector<std::shared_ptr<NDArray>>& arrays);
@@ -290,7 +290,7 @@ public:
     std::vector<std::shared_ptr<NDArray>> split(int64_t sections, int64_t axis = 0) const;
     std::vector<std::shared_ptr<NDArray>> split(const std::vector<int64_t>& indices, int64_t axis = 0) const;
 
-    // Phase 140: Set Operations on 1D Arrays
+    // Set Operations on 1D Arrays
     std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> unique(bool return_index = false, bool return_inverse = false, bool return_counts = false) const;
     static std::shared_ptr<NDArray> intersect1d(const NDArray& ar1, const NDArray& ar2, bool assume_unique = false);
     static std::shared_ptr<NDArray> isin(const NDArray& element, const NDArray& test_elements);

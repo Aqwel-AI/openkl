@@ -1,6 +1,6 @@
 """
 OpenKL In-Engine Hardware-Accelerated Audio/Video Decoders (openkl.media).
-Phase 315: Direct DMA decoding to N-D tensors bypassing intermediate NumPy/OpenCV copies.
+ Direct DMA decoding to N-D tensors bypassing intermediate NumPy/OpenCV copies.
 """
 
 from typing import Optional, Any

@@ -1,5 +1,5 @@
 """
-High-Performance GeoSpatial & GIS Columnar Engine (Phase 23).
+High-Performance GeoSpatial & GIS Columnar Engine .
 
 Provides:
 - Columnar geometry representations (Point, BoundingBox, Geohash)

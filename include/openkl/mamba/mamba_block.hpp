@@ -52,7 +52,7 @@ public:
     std::shared_ptr<NDArray> ssm_state;  // [B, d_inner, d_state]
 };
 
-// Phase 265: End-to-End Mamba Forward & Step Inference
+// End-to-End Mamba Forward & Step Inference
 // hidden_states: [B, L, d_model]
 // Returns: [B, L, d_model]
 std::shared_ptr<NDArray> mamba_forward(const NDArray& hidden_states,

@@ -1,5 +1,5 @@
 """
-Phase 291 Benchmark: Adaptive Workload Thresholding & Auto Device Dispatch (TSK-291).
+ Benchmark: Adaptive Workload Thresholding & Auto Device Dispatch.
 Compares latency and throughput across:
   - CPU Mode (okl.set_device('cpu'))
   - GPU Mode (okl.set_device('gpu'))
@@ -79,7 +79,7 @@ def benchmark_large_gemm(size=1024, iterations=5):
 
 if __name__ == "__main__":
     print("=" * 72)
-    print("OpenKL Phase 291: Adaptive Device Dispatcher Benchmark (Real Numbers)")
+    print("OpenKL Adaptive Device Dispatcher Benchmark (Real Numbers)")
     print("=" * 72)
 
     print("\n[Benchmark 1: Micro-Tensor Dispatch Latency (4x4 = 16 elements)]")

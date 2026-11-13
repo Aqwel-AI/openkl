@@ -8,7 +8,7 @@ import openkl.numpy as knp
 
 def test_phase_107_swapaxes_and_asfortranarray():
     """
-    Phase 107: Memory Order Transformations.
+     Memory Order Transformations.
     Interchange axes, transform C-contiguous to Fortran-contiguous.
     """
     # 2D matrix
@@ -39,7 +39,7 @@ def test_phase_107_swapaxes_and_asfortranarray():
 
 def test_phase_108_npy_save_and_mmap_load():
     """
-    Phase 108: Array Serialization & Fast Binary I/O (.npy).
+     Array Serialization & Fast Binary I/O (.npy).
     Roundtrip write and zero-copy mmap load.
     """
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -71,7 +71,7 @@ def test_phase_108_npy_save_and_mmap_load():
 
 def test_phase_109_column_series_values_interop():
     """
-    Phase 109: OpenKL Column <-> NDArray Interop.
+     OpenKL Column <-> NDArray Interop.
     Verify s.values returns an NDArray with zero-allocation pointer match.
     """
     # Create OpenKL Series
@@ -96,7 +96,7 @@ def test_phase_109_column_series_values_interop():
 
 def test_phase_110_threaded_gc_stress():
     """
-    Phase 110: Threaded GC Stress & Sub-view Lifetime Safety.
+     Threaded GC Stress & Sub-view Lifetime Safety.
     Allocate 10,000 subviews across concurrent threads, delete parents,
     verify all views retain valid base buffers without crashes or memory corruption.
     """

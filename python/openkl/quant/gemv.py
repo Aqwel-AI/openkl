@@ -1,5 +1,5 @@
 """
-OpenKL Fused Low-Bit GEMV Micro-Kernels (INT4 / INT3 / INT2) (Track N, Phase 274).
+OpenKL Fused Low-Bit GEMV Micro-Kernels (INT4 / INT3 / INT2) .
 
 Provides SIMD register-level on-the-fly unpacking and fused matrix-vector
 multiplication for memory-bandwidth bound autoregressive token generation.

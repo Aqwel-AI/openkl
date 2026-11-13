@@ -1,9 +1,9 @@
 """
-Test Suite for OpenKL Module 1: Strided Memory & Buffer Architecture (Phases 104–106)
+Test Suite for OpenKL Module 1: Strided Memory & Buffer Architecture
 Covers:
-  - Phase 104: Unified Memory Architecture (UMA) Apple Metal Pinning (< 50 ns transition latency)
-  - Phase 105: NVIDIA CUDA Unified Virtual Addressing (UVA) & Device Diagnostics
-  - Phase 106: Type Promotion Lattice (100% NumPy Parity) & Vectorized astype Casting
+  - Unified Memory Architecture (UMA) Apple Metal Pinning (< 50 ns transition latency)
+  - NVIDIA CUDA Unified Virtual Addressing (UVA) & Device Diagnostics
+  - Type Promotion Lattice (100% NumPy Parity) & Vectorized astype Casting
 """
 
 import pytest
@@ -14,7 +14,7 @@ import numpy as real_np
 
 
 def test_phase_104_metal_uma_pinning_and_pointer_identity():
-    """Verify Phase 104: Apple Metal UMA zero-copy memory sharing and pointer identity."""
+    """Verify Apple Metal UMA zero-copy memory sharing and pointer identity."""
     # Create CPU array
     arr_cpu = np.zeros([500, 500], dtype="float32", device="cpu")
     assert arr_cpu.device == "CPU"
@@ -32,7 +32,7 @@ def test_phase_104_metal_uma_pinning_and_pointer_identity():
 
 
 def test_phase_105_cuda_uva_residency_and_diagnostics():
-    """Verify Phase 105: CUDA UVA / device dispatch and graceful fallback handling."""
+    """Verify CUDA UVA / device dispatch and graceful fallback handling."""
     arr = np.ones([100, 100], dtype="float64", device="cpu")
     assert arr.device == "CPU"
     
@@ -45,7 +45,7 @@ def test_phase_105_cuda_uva_residency_and_diagnostics():
 
 def test_phase_106_type_promotion_numpy_differential_parity():
     """
-    Verify Phase 106: 100% test compatibility against numpy.promote_types
+    Verify 100% test compatibility against numpy.promote_types
     across scalar types.
     """
     type_pairs = [
@@ -80,7 +80,7 @@ def test_phase_106_type_promotion_numpy_differential_parity():
 
 
 def test_phase_106_can_cast_rules():
-    """Verify Phase 106: can_cast under safe, same_kind, and unsafe casting rules."""
+    """Verify can_cast under safe, same_kind, and unsafe casting rules."""
     # Safe casting
     assert np.can_cast("int32", "int64", "safe") is True
     assert np.can_cast("float32", "float64", "safe") is True
@@ -97,7 +97,7 @@ def test_phase_106_can_cast_rules():
 
 
 def test_phase_106_vectorized_astype_casting():
-    """Verify Phase 106: vectorized astype conversions across dtypes."""
+    """Verify vectorized astype conversions across dtypes."""
     # Integer to Float64
     raw_vals = [0, 10, 42, 100, 1000]
     arr_i32 = np.array(raw_vals, dtype="int32")

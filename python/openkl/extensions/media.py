@@ -1,5 +1,5 @@
 """
-Multi-Modal Columnar Engine (Images, Audio, PDF & Feature Blobs) (Phase 33).
+Multi-Modal Columnar Engine (Images, Audio, PDF & Feature Blobs) .
 
 Provides:
 - Native columnar storage and extraction of binary media blobs (Images, Audio, Docs).
@@ -141,7 +141,7 @@ class MediaAccessor:
         return DataFrame(data)
 
 
-# Phase 315: In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors
+# In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors
 from ..media import (
     HardwareMediaDecoder,
     VideoInfo,

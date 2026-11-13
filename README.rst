@@ -10,10 +10,16 @@ every operation executes on that backend.
 Start here
 ----------
 
+* `3.2.0 release notes <https://github.com/Aksel588/openkl/blob/main/docs/release_3_2_0.rst>`_
+* `3.1.0 release notes <https://github.com/Aksel588/openkl/blob/main/docs/release_3_1_0.rst>`_
 * `Installation and first steps <https://github.com/Aksel588/openkl/blob/main/docs/installation.rst>`_
 * `Operations, dtypes, backends, and qualification status <https://github.com/Aksel588/openkl/blob/main/docs/support.rst>`_
 * `Terminal workspace <https://github.com/Aksel588/openkl/blob/main/docs/terminal.rst>`_
 * `Disk-backed CSV analytics and memory limits <https://github.com/Aksel588/openkl/blob/main/docs/big_data.rst>`_
+* `Data diagnostics, outlier scores, and event sessions <https://github.com/Aksel588/openkl/blob/main/docs/data_diagnostics.rst>`_
+* `30 custom data workflows: validation, cleaning, events, comparisons, and ML datasets <https://github.com/Aksel588/openkl/blob/main/docs/custom_workflows.rst>`_
+* `Reusable cleaning, reports, checked joins, monitoring, and uncertainty <https://github.com/Aksel588/openkl/blob/main/docs/reusable_workflows.rst>`_
+* `Workflow benchmark measurements and methodology <https://github.com/Aksel588/openkl/blob/main/docs/workflow_benchmarks.rst>`_
 * `Contributing and running checks <https://github.com/Aksel588/openkl/blob/main/docs/contributing.rst>`_
 * `Licensing and dependency inventory <https://github.com/Aksel588/openkl/blob/main/docs/licensing.rst>`_
 * `Security boundaries and reporting <https://github.com/Aksel588/openkl/blob/main/docs/security.rst>`_
@@ -37,6 +43,12 @@ Ninja, and pybind11.
    python -m venv .venv
    # Activate .venv using your platform's normal activation command.
    python -m pip install .
+
+After the ``v3.2.0`` tag is published, install the package from PyPI:
+
+.. code-block:: sh
+
+   python -m pip install openkl
 
 Or install a wheel built and tested for your Python version, OS, and architecture:
 
@@ -81,7 +93,7 @@ produce installation guidance.
 Versions and license
 --------------------
 
-Python package version: ``3.0.0``. The independently versioned terminal UI
+Python package version: ``3.2.0``. The independently versioned terminal UI
 currently displays ``0.1.0v``. Release tags are checked against the Python
 package version, not the terminal's display version.
 

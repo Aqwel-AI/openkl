@@ -1,5 +1,5 @@
 """
-OpenKL Optimizer: Autonomous Native Query Optimizer & Adaptive Execution (Phases 281–285).
+OpenKL Optimizer: Autonomous Native Query Optimizer & Adaptive Execution .
 """
 
 from .sketches import HyperLogLog64, CountMinSketch64, HeavyHitter
@@ -37,32 +37,27 @@ from .multi_query import (
 )
 
 __all__ = [
-    # Phase 281
     "HyperLogLog64",
     "CountMinSketch64",
     "HeavyHitter",
-    # Phase 282
     "PhysicalJoinType",
     "JoinTable",
     "JoinPredicate",
     "CostModelConfig",
     "PlanNode",
     "DPJoinOptimizer",
-    # Phase 283
     "PartitionMetric",
     "StageMetrics",
     "AdaptiveActionType",
     "AdaptivePlanUpdate",
     "ExecutionTask",
     "AQECoordinator",
-    # Phase 284
     "BitSlicedIndex",
     "GroupByPattern",
     "WorkloadAnalyzer",
     "ViewDefinition",
     "MaterializedView",
     "MaterializedViewEngine",
-    # Phase 285
     "QueryOpType",
     "QueryExprNode",
     "MergedPlanDAG",

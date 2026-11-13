@@ -1,5 +1,5 @@
 """
-Unit tests for Phase 312: Zero-Copy Paged Key-Value Cache with Native Prefix Tree De-duplication (Track U, TSK-312).
+Unit tests for Zero-Copy Paged Key-Value Cache with Native Prefix Tree De-duplication.
 Validates prompt prefix matching, zero-copy physical block sharing across concurrent requests,
 dynamic token appending across block boundaries, and LRU block eviction under memory pressure.
 """

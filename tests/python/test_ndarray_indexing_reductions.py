@@ -1,5 +1,5 @@
 """
-Test Suite for Module 4: Slicing, Indexing & Reductions (Phases 131–140).
+Test Suite for Module 4: Slicing, Indexing & Reductions .
 Validates 100% from-scratch OpenKL implementation against external differential baselines.
 """
 

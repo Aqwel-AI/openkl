@@ -1,5 +1,5 @@
 """
-Microbenchmark for Phase 315: In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors.
+Microbenchmark for In-Engine Hardware-Accelerated Audio/Video Decoders Direct to Tensors.
 Measures video and audio decode throughput directly into NDArray tensor memory buffers.
 Target: > 450 FPS direct video tensor decode; zero intermediate Python copy overhead.
 """
@@ -12,7 +12,7 @@ import openkl as okl
 
 def bench_hardware_media_decoder():
     print("================================================================================")
-    print("Phase 315: In-Engine Hardware Media Decoder Microbenchmark")
+    print(" In-Engine Hardware Media Decoder Microbenchmark")
     print("================================================================================")
     print(f"[*] Hardware Acceleration Backend: {okl.media.HardwareMediaDecoder.get_hardware_backend_name()}")
 

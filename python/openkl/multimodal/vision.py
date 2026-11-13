@@ -1,5 +1,5 @@
 """
-OpenKL Vision Tensor Pipeline (Phases 258–259).
+OpenKL Vision Tensor Pipeline .
 Provides Spatial Transformations, 2D Grid Sampling (Bilinear, Bicubic, Nearest),
 Vectorized Color Space Conversions (RGB, BGR, Grayscale, HSV),
 Color Jitter, Normalization, Geometric Flips and Crops.
@@ -74,7 +74,7 @@ def _parse_colorspace(cs: Union[str, _openkl.ColorSpace]) -> _openkl.ColorSpace:
 
 
 # =========================================================================
-# Phase 258: Spatial Transformations & Grid Sampling
+# Spatial Transformations & Grid Sampling
 # =========================================================================
 
 def affine_grid(
@@ -165,7 +165,7 @@ def scale(
 
 
 # =========================================================================
-# Phase 259: Color Space Conversions & Vision Augmentations
+# Color Space Conversions & Vision Augmentations
 # =========================================================================
 
 def convert_color(

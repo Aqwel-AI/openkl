@@ -1,5 +1,5 @@
 """
-OpenKL Proximal Policy Optimization (PPO) Clipped Surrogate Loss (Track O, Phase 279).
+OpenKL Proximal Policy Optimization (PPO) Clipped Surrogate Loss .
 
 Implements the PPO clipped surrogate objective with value function clipping,
 policy entropy regularization, and KL divergence tracking.

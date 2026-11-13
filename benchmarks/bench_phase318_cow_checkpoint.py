@@ -1,4 +1,4 @@
-"""Phase 318 Microbenchmark: Deterministic Time-Travel & Nanosecond CoW Checkpointing.
+"""Microbenchmark: Deterministic Time-Travel & Nanosecond CoW Checkpointing.
 Verifies < 2.5 us snapshot creation latency on multi-megabyte tensor parameters.
 """
 
@@ -48,7 +48,7 @@ def run_benchmark():
     assert np.isclose(params[0], 1.0)
 
     assert latency_us <= 2.50, f"Snapshot creation latency {latency_us:.3f} us exceeds 2.50 us target"
-    print("[PASS] Phase 318 Microbenchmark Successfully Verified!")
+    print("[PASS]Microbenchmark Successfully Verified!")
 
 
 if __name__ == "__main__":

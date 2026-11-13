@@ -1,33 +1,28 @@
 """
-OpenKL Edge: Edge AI, Mobile Acceleration & Apple Neural Engine (ANE) Compilation (Phases 286–290).
+OpenKL Edge: Edge AI, Mobile Acceleration & Apple Neural Engine (ANE) Compilation .
 """
 
-from .._openkl import (
-    # Phase 286
+from.._openkl import (
     MILDataType,
     MILTensorType,
     MILOp,
     MILFunction,
     MILProgram,
     ANECodeGenerator,
-    # Phase 287
     CoreMLPackageConfig,
     CoreMLWeightMetadata,
     CoreMLExporter,
-    # Phase 288
     QuantizationParams,
     EthosOpCode,
     EthosQuantizedOp,
     EthosQuantizedGraph,
     EthosLowerer,
-    # Phase 289
     NNAPIDevicePreference,
     NNAPIOperandType,
     NNAPIOperand,
     NNAPIOperation,
     NNAPIModelDescription,
     NNAPICodeGenerator,
-    # Phase 290
     EdgeArenaAllocator,
     CompactEdgeOpType,
     CompactTensorDesc,
@@ -37,7 +32,7 @@ from .._openkl import (
 )
 
 __all__ = [
-    # Phase 286: Apple Neural Engine (ANE) MIL Generator
+    # Apple Neural Engine (ANE) MIL Generator
     "MILDataType",
     "MILTensorType",
     "MILOp",
@@ -45,19 +40,19 @@ __all__ = [
     "MILProgram",
     "ANECodeGenerator",
 
-    # Phase 287: CoreML Package (.mlpackage) Zero-Copy Exporter
+    # CoreML Package (.mlpackage) Zero-Copy Exporter
     "CoreMLPackageConfig",
     "CoreMLWeightMetadata",
     "CoreMLExporter",
 
-    # Phase 288: Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer
+    # Arm Ethos & MicroNPU Fixed-Point Tensor Lowerer
     "QuantizationParams",
     "EthosOpCode",
     "EthosQuantizedOp",
     "EthosQuantizedGraph",
     "EthosLowerer",
 
-    # Phase 289: Android NNAPI & Qualcomm Hexagon NPU Code Generator
+    # Android NNAPI & Qualcomm Hexagon NPU Code Generator
     "NNAPIDevicePreference",
     "NNAPIOperandType",
     "NNAPIOperand",
@@ -65,7 +60,7 @@ __all__ = [
     "NNAPIModelDescription",
     "NNAPICodeGenerator",
 
-    # Phase 290: Standalone Minimal C++ Edge Runtime
+    # Standalone Minimal C++ Edge Runtime
     "EdgeArenaAllocator",
     "CompactEdgeOpType",
     "CompactTensorDesc",

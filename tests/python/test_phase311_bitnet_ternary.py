@@ -1,5 +1,5 @@
 """
-Unit tests for Phase 311: 1.58-bit Ternary BitNet GEMM Kernels (Track U, TSK-311).
+Unit tests for 1.58-bit Ternary BitNet GEMM Kernels.
 Validates bit-packing/unpacking for {-1, 0, +1} ternary weights, multiplication-free
 GEMM against FP32 reference, scaling and bias, quantize-and-pack pipeline,
 BitNetLinear module, and hardware telemetry.

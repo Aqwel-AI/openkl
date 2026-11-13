@@ -317,7 +317,7 @@ std::shared_ptr<Table> external_sort(const Table& table,
     std::vector<std::string> chunk_files;
     chunk_files.reserve(num_chunks);
 
-    // Phase 1: Generate sorted runs on disk
+    // Generate sorted runs on disk
     for (size_t c = 0; c < num_chunks; ++c) {
         size_t start = c * chunk_size;
         size_t len = std::min(chunk_size, n - start);
@@ -332,7 +332,7 @@ std::shared_ptr<Table> external_sort(const Table& table,
         chunk_files.push_back(fname);
     }
 
-    // Phase 2: K-Way External Merge
+    // K-Way External Merge
     // Load runs and merge
     std::vector<std::shared_ptr<Table>> runs(num_chunks);
     for (size_t c = 0; c < num_chunks; ++c) {

@@ -1,5 +1,5 @@
 """
-OpenKL RLHF Pipeline Coordinator & Trainer Engine (Track O, Phase 280).
+OpenKL RLHF Pipeline Coordinator & Trainer Engine .
 
 Provides high-level coordination holding active policy, reference policy,
 value critic, and reward model with DPO and PPO training pipelines.

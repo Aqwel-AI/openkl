@@ -1,5 +1,5 @@
 """
-OpenKL Phase 308: Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC (openkl.ipc).
+OpenKL Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC (openkl.ipc).
 
 Provides lock-free, microsecond inter-process tensor queues over atomic POSIX
 shared memory (shm_open, mmap), eliminating pickle serialization overhead

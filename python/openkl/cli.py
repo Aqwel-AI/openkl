@@ -14,13 +14,16 @@ Supported Commands:
   openkl inspect <file>
   openkl bench [--rows N]
   openkl doctor
+  openkl paper
   openkl ui
 """
 import sys
 import argparse
 import os
+from pathlib import Path
 import platform
 import time
+import zipfile
 
 # Version & Team Metadata
 from . import __version__ as VERSION
@@ -35,14 +38,14 @@ W_NORM   = "\033[0;37m"  # Clean white for standard text
 W_DIM    = "\033[90m"    # Subdued gray for borders & dividers
 RESET    = "\033[0m"
 
-BANNER_OPENKL = r"""   ____                   __ __ __ 
-  / __ \____  ___  ____  / //_// / 
- / / / / __ \/ _ \/ __ \/ ,<  / /  
+BANNER_OPENKL = r"""____                   __ __ __
+  / __ \____  ___  ____  / //_// /
+ / / / / __ \/ _ \/ __ \/ ,<  / /
 / /_/ / /_/ /  __/ / / / /| |/ /___
 \____/ .___/\___/_/ /_/_/ |_/_____/
     /_/"""
 
-BANNER_TAGLINE = r"""   ««« Hardware-Accelerated Big Data Engine »»»"""
+BANNER_TAGLINE = r"""««« Hardware-Accelerated Big Data Engine »»»"""
 
 def print_banner_and_info():
     print(f"{G_OPENKL}{BANNER_OPENKL}{RESET}{W_NORM}{BANNER_TAGLINE}{RESET}\n")
@@ -68,14 +71,15 @@ def print_banner_and_info():
         print(f"  {W_DIM}(Backend details unavailable: {e}){RESET}")
 
     print(f"\n{W_BOLD}Available Commands:{RESET}")
-    print(f"  {W_BOLD}openkl / openkl ui           {RESET}{W_NORM}Open the interactive terminal workspace{RESET}")
-    print(f"  {W_BOLD}openkl info                   {RESET}{W_NORM}Display hardware accelerator telemetry & team info{RESET}")
-    print(f"  {W_BOLD}openkl version                {RESET}{W_NORM}Display version, author, and build metadata{RESET}")
-    print(f"  {W_BOLD}openkl inspect <file>         {RESET}{W_NORM}Inspect dataset schema, row count, and preview{RESET}")
-    print(f"  {W_BOLD}openkl query <file> \"<sql>\"  {RESET}{W_NORM}Execute ANSI SQL query on CSV or Parquet{RESET}")
-    print(f"  {W_BOLD}openkl bench [--rows N]       {RESET}{W_NORM}Run hardware reduction micro-benchmark{RESET}")
-    print(f"  {W_BOLD}openkl doctor                 {RESET}{W_NORM}Run system health & hardware diagnostics{RESET}")
-    print(f"  {W_BOLD}openkl --help                 {RESET}{W_NORM}Show detailed command-line help{RESET}\n")
+    print(f" {W_BOLD}openkl / openkl ui {RESET}{W_NORM}Open the interactive terminal workspace{RESET}")
+    print(f" {W_BOLD}openkl info {RESET}{W_NORM}Display hardware accelerator telemetry & team info{RESET}")
+    print(f" {W_BOLD}openkl version {RESET}{W_NORM}Display version, author, and build metadata{RESET}")
+    print(f" {W_BOLD}openkl inspect <file> {RESET}{W_NORM}Inspect dataset schema, row count, and preview{RESET}")
+    print(f" {W_BOLD}openkl query <file> \"<sql>\" {RESET}{W_NORM}Execute ANSI SQL query on CSV or Parquet{RESET}")
+    print(f" {W_BOLD}openkl bench [--rows N] {RESET}{W_NORM}Run hardware reduction micro-benchmark{RESET}")
+    print(f" {W_BOLD}openkl doctor {RESET}{W_NORM}Run system health & hardware diagnostics{RESET}")
+    print(f" {W_BOLD}openkl paper {RESET}{W_NORM}Ask to download every paper as a zip{RESET}")
+    print(f" {W_BOLD}openkl --help {RESET}{W_NORM}Show detailed command-line help{RESET}\n")
 
 def cmd_info():
     print_banner_and_info()
@@ -153,6 +157,55 @@ def cmd_bench(rows: int):
     print(f"{W_BOLD}Result:{RESET} sum = {tot:.4f}")
     print(f"{W_NORM}Latency:{RESET} {elapsed:.3f} ms | {W_BOLD}Throughput:{RESET} {m_rows_sec:.2f} M rows/sec")
 
+def _paper_directory():
+    candidates = []
+    override = os.environ.get("OPENKL_PAPER_DIR")
+    if override:
+        candidates.append(Path(override).expanduser())
+    candidates.append(Path(__file__).resolve().parents[2] / "paper")
+    candidates.append(Path.cwd() / "paper")
+    for path in candidates:
+        if (path / "manuscripts").is_dir():
+            return path
+    return None
+
+
+def _paper_files(root):
+    included = []
+    for path in sorted((root / "manuscripts").rglob("*")):
+        if path.is_file() and path.suffix.lower() in {".tex", ".pdf"}:
+            included.append(path)
+    return included
+
+
+def cmd_paper(assume_yes=False):
+    root = _paper_directory()
+    if root is None:
+        print(f"{W_BOLD}Error:{RESET} The paper folder is not in this installation.", file=sys.stderr)
+        sys.exit(1)
+    papers = _paper_files(root)
+    if not papers:
+        print(f"{W_BOLD}Error:{RESET} No paper files were found.", file=sys.stderr)
+        sys.exit(1)
+    print(f"{W_BOLD}Papers{RESET}")
+    for path in papers:
+        print(f" {W_NORM}{path.relative_to(root / 'manuscripts')}{RESET}")
+    if not assume_yes:
+        print(f"\n{W_BOLD}Do you want to download all papers? yes or no:{RESET} ", end="", flush=True)
+        try:
+            answer = input().strip().lower()
+        except EOFError:
+            answer = ""
+        if answer not in {"yes", "y"}:
+            print(f"{W_NORM}Papers were not downloaded.{RESET}")
+            return
+    destination = Path.cwd() / "openkl-papers.zip"
+    with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path in papers:
+            archive.write(path, Path("openkl-papers") / path.relative_to(root / "manuscripts"))
+    print(f"{G_OPENKL}Downloaded{RESET} {len(papers)} papers to {destination}")
+
+
 def cmd_doctor():
     print(f"{W_BOLD}OpenKL System Health & Hardware Diagnostics{RESET}")
     print(f"{W_DIM}──────────────────────────────────────────────────────────{RESET}")
@@ -182,7 +235,7 @@ def cmd_doctor():
 
 def main():
     parser = argparse.ArgumentParser(
-        prog="openkl", 
+        prog="openkl",
         description=f"OpenKL v{VERSION} ({TEAM}) - Hardware-Accelerated Columnar Analytical Engine",
         formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -211,6 +264,8 @@ def main():
 
     # Subcommand: doctor
     subparsers.add_parser("doctor", help="Run system diagnostics and hardware check")
+    paper_parser = subparsers.add_parser("paper", help="Ask to download every paper as a zip")
+    paper_parser.add_argument("--yes", action="store_true", help="Download the zip without asking")
 
     args = parser.parse_args()
 
@@ -240,6 +295,8 @@ def main():
         cmd_bench(args.rows)
     elif args.subcommand == "doctor":
         cmd_doctor()
+    elif args.subcommand == "paper":
+        cmd_paper(assume_yes=args.yes)
 
 if __name__ == "__main__":
     main()

@@ -1,5 +1,5 @@
 """
-Phase 62: Differential testing of OpenKL against Pandas (and Polars where noted).
+ Differential testing of OpenKL against Pandas (and Polars where noted).
 
 Randomised (Hypothesis) inputs are fed to both engines; results must agree
 within the documented tolerances below. Any mismatch is a correctness bug in
@@ -385,7 +385,7 @@ def test_csv_roundtrip_matches_pandas(tmp_path_factory, f):
     np.testing.assert_allclose(_np(okl.read_csv(p)["f"]), np.asarray(f), rtol=1e-6, atol=1e-6)
 
 # --------------------------------------------------------------------------- #
-# Polars Differential & Parity Tests (Phase 62)
+# Polars Differential & Parity Tests
 # --------------------------------------------------------------------------- #
 import polars as pl
 

@@ -39,9 +39,12 @@ the selected artifact smoke/parity suites. A passing subset must not be
 reported as a full-suite pass. Additional platform results must state their
 exact environment and scope.
 
-The comprehensive native executable includes absolute slicing/UMA timing
-assertions. Concurrent local workloads can fail these targets even when
-correctness/parity checks pass; retain those failures when reporting results.
+The comprehensive native executable includes machine-dependent performance
+budgets, enforced by default. Hosted/sanitizer CI explicitly sets
+``OPENKL_ENFORCE_PERFORMANCE_GATES=0``: all operations and correctness assertions
+still run, and out-of-budget observations are logged rather than failing a
+functional qualification on an uncalibrated runner. Strict local budget runs and
+the reproducible workflow benchmark results are reported separately.
 
 LAPACK-dependent linear algebra uses macOS Accelerate or an optional LP64
 system LAPACK outside macOS. Check ``openkl.numpy.linalg.has_lapack()`` for the

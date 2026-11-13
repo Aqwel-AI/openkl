@@ -9,7 +9,7 @@ namespace openkl {
 namespace transformer {
 
 // ==============================================================================
-// Phase 243: PagedKVCache Implementation
+// PagedKVCache Implementation
 // ==============================================================================
 
 PagedKVCache::PagedKVCache(const PagedCacheConfig& config)
@@ -235,7 +235,7 @@ std::shared_ptr<NDArray> PagedKVCache::paged_attention_decode(
 }
 
 // ==============================================================================
-// Phase 244: QuantizedPagedKVCache Implementation
+// QuantizedPagedKVCache Implementation
 // ==============================================================================
 
 QuantizedPagedKVCache::QuantizedPagedKVCache(const PagedCacheConfig& config, CacheQuantMode quant_mode)

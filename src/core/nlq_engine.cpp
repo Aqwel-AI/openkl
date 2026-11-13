@@ -16,13 +16,13 @@ static std::string to_lower(std::string s) {
 const ColumnSchema* TableSchema::find_column(const std::string& col_name) const {
     std::string lower_target = to_lower(col_name);
     for (const auto& col : columns) {
-        if (to_lower(col.name) == lower_target) {
+        if (to_lower(col.name()) == lower_target) {
             return &col;
         }
     }
     // Check without underscores or plural forms
     for (const auto& col : columns) {
-        std::string c_lower = to_lower(col.name);
+        std::string c_lower = to_lower(col.name());
         if (c_lower + "s" == lower_target || lower_target + "s" == c_lower) {
             return &col;
         }
@@ -35,7 +35,7 @@ std::string TableSchema::to_prompt_string() const {
     oss << "Table: " << name << " (" << row_count << " rows)\n";
     oss << "Columns:\n";
     for (const auto& col : columns) {
-        oss << "  - " << col.name << " (" << data_type_name(col.type) << ")";
+        oss << "  - " << col.name() << " (" << data_type_name(col.type()) << ")";
         if (!col.description.empty()) {
             oss << ": " << col.description;
         }
@@ -201,8 +201,8 @@ NLQResult NLQTranslator::translate(const std::string& prompt, const SchemaContex
     if (!agg_func.empty() && agg_func != "COUNT") {
         if (schema) {
             for (const auto& col : schema->columns) {
-                if (lower_prompt.find(to_lower(col.name)) != std::string::npos && col.name != groupby_col) {
-                    agg_col = col.name;
+                if (lower_prompt.find(to_lower(col.name())) != std::string::npos && col.name() != groupby_col) {
+                    agg_col = col.name();
                     break;
                 }
             }
@@ -210,8 +210,8 @@ NLQResult NLQTranslator::translate(const std::string& prompt, const SchemaContex
         if (agg_col.empty() && !groupby_col.empty() && schema) {
             // Pick first numeric column that is not groupby
             for (const auto& col : schema->columns) {
-                if (col.name != groupby_col && (col.type == DataType::Float32 || col.type == DataType::Float64 || col.type == DataType::Int32 || col.type == DataType::Int64)) {
-                    agg_col = col.name;
+                if (col.name() != groupby_col && (col.type() == DataType::Float32 || col.type() == DataType::Float64 || col.type() == DataType::Int32 || col.type() == DataType::Int64)) {
+                    agg_col = col.name();
                     break;
                 }
             }
@@ -261,8 +261,8 @@ NLQResult NLQTranslator::translate(const std::string& prompt, const SchemaContex
             order_col = agg_col;
         } else if (schema) {
             for (const auto& col : schema->columns) {
-                if (lower_prompt.find(to_lower(col.name)) != std::string::npos) {
-                    order_col = col.name;
+                if (lower_prompt.find(to_lower(col.name())) != std::string::npos) {
+                    order_col = col.name();
                     break;
                 }
             }
@@ -297,9 +297,9 @@ NLQResult NLQTranslator::translate(const std::string& prompt, const SchemaContex
         std::vector<std::string> proj_cols;
         if (schema) {
             for (const auto& col : schema->columns) {
-                if (lower_prompt.find(to_lower(col.name)) != std::string::npos) {
-                    proj_cols.push_back(col.name);
-                    res.referenced_columns.push_back(col.name);
+                if (lower_prompt.find(to_lower(col.name())) != std::string::npos) {
+                    proj_cols.push_back(col.name());
+                    res.referenced_columns.push_back(col.name());
                 }
             }
         }

@@ -1,5 +1,5 @@
 """
-OpenKL MambaBlock (Phase 265).
+OpenKL MambaBlock .
 Modular State-Space Model block supporting sequence forward processing
 and single-step autoregressive inference caching.
 """
@@ -47,7 +47,7 @@ def _to_handle(x: Any, dtype: Optional[str] = "float32"):
 
 class MambaBlock(Module):
     """
-    Mamba State-Space Model block (Phase 265).
+    Mamba State-Space Model block .
     Combines 1D causal depthwise convolution, selective scan (S6), and fused SiLU gating.
     """
 

@@ -80,7 +80,7 @@ void col_major_to_row_major(const T* src, T* dst, int64_t rows, int64_t cols) {
 } // anonymous namespace
 
 // =============================================================================
-// Phase 121: Hardware BLAS / GEMM Integration (Apple MPS & Accelerate)
+// Hardware BLAS / GEMM Integration (Apple MPS & Accelerate)
 // =============================================================================
 std::shared_ptr<NDArray> matmul(const NDArray& a, const NDArray& b) {
     size_t a_dim = a.ndim();
@@ -135,7 +135,7 @@ std::shared_ptr<NDArray> matmul(const NDArray& a, const NDArray& b) {
     int64_t N = b.shape()[1];
 
     if (K_a != K_b) {
-        throw std::invalid_argument("matmul: inner dimensions must match: (" + 
+        throw std::invalid_argument("matmul: inner dimensions must match: (" +
                                    std::to_string(M) + ", " + std::to_string(K_a) + ") x (" +
                                    std::to_string(K_b) + ", " + std::to_string(N) + ")");
     }
@@ -146,7 +146,7 @@ std::shared_ptr<NDArray> matmul(const NDArray& a, const NDArray& b) {
     if (current_thread_dev == DeviceType::HeterogeneousSplit || a.device() == DeviceType::HeterogeneousSplit || b.device() == DeviceType::HeterogeneousSplit) {
         return openkl::engine::HeterogeneousSplitter::instance().matmul_split(a, b);
     }
-    DataType target_dt = (a.dtype() == DataType::Float32 && b.dtype() == DataType::Float32) ? 
+    DataType target_dt = (a.dtype() == DataType::Float32 && b.dtype() == DataType::Float32) ?
                          DataType::Float32 : DataType::Float64;
 
     DeviceType target_dev = DeviceCoExecutionManager::promote_device(a.device(), b.device());
@@ -221,7 +221,7 @@ std::shared_ptr<NDArray> dot(const NDArray& a, const NDArray& b) {
         if (a.size() != b.size()) {
             throw std::invalid_argument("dot: vectors must have same length");
         }
-        DataType target_dt = (a.dtype() == DataType::Float32 && b.dtype() == DataType::Float32) ? 
+        DataType target_dt = (a.dtype() == DataType::Float32 && b.dtype() == DataType::Float32) ?
                              DataType::Float32 : DataType::Float64;
         auto a_c = a.astype(target_dt, false)->ascontiguousarray();
         auto b_c = b.astype(target_dt, false)->ascontiguousarray();
@@ -258,7 +258,7 @@ std::shared_ptr<NDArray> dot(const NDArray& a, const NDArray& b) {
 }
 
 // =============================================================================
-// Phase 122: Batch Matrix Multiplication (bmm) & Higher-Order Contractions
+// Batch Matrix Multiplication (bmm) & Higher-Order Contractions
 // =============================================================================
 std::shared_ptr<NDArray> bmm(const NDArray& a, const NDArray& b) {
     if (a.ndim() < 2 || b.ndim() < 2) {
@@ -271,7 +271,7 @@ std::shared_ptr<NDArray> bmm(const NDArray& a, const NDArray& b) {
     int64_t N = b.shape()[b.ndim() - 1];
 
     if (K_a != K_b) {
-        throw std::invalid_argument("bmm: inner dimensions must match: (" + 
+        throw std::invalid_argument("bmm: inner dimensions must match: (" +
                                    std::to_string(M) + ", " + std::to_string(K_a) + ") x (" +
                                    std::to_string(K_b) + ", " + std::to_string(N) + ")");
     }
@@ -294,7 +294,7 @@ std::shared_ptr<NDArray> bmm(const NDArray& a, const NDArray& b) {
     out_shape.push_back(M);
     out_shape.push_back(N);
 
-    DataType target_dt = (a.dtype() == DataType::Float32 && b.dtype() == DataType::Float32) ? 
+    DataType target_dt = (a.dtype() == DataType::Float32 && b.dtype() == DataType::Float32) ?
                          DataType::Float32 : DataType::Float64;
 
     auto a_cast = a.astype(target_dt, false);
@@ -376,7 +376,7 @@ std::shared_ptr<NDArray> bmm(const NDArray& a, const NDArray& b) {
 }
 
 // =============================================================================
-// Phase 123: Cholesky & LU Decomposition
+// Cholesky & LU Decomposition
 // =============================================================================
 std::shared_ptr<NDArray> cholesky(const NDArray& a, bool upper) {
     check_square_matrix(a, "cholesky");
@@ -509,7 +509,7 @@ std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<N
 }
 
 // =============================================================================
-// Phase 124: Singular Value Decomposition (SVD)
+// Singular Value Decomposition (SVD)
 // =============================================================================
 std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> svd(
     const NDArray& a, bool full_matrices, bool compute_uv) {
@@ -572,7 +572,7 @@ std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<N
 }
 
 // =============================================================================
-// Phase 125: QR Factorization
+// QR Factorization
 // =============================================================================
 std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> qr(
     const NDArray& a, const std::string& mode) {
@@ -644,7 +644,7 @@ std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> qr(
 }
 
 // =============================================================================
-// Phase 126: Eigenvalue & Eigenvector Solvers
+// Eigenvalue & Eigenvector Solvers
 // =============================================================================
 std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> eigh(
     const NDArray& a, const std::string& uplo) {
@@ -707,7 +707,7 @@ std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> eig(const NDArray&
 }
 
 // =============================================================================
-// Phase 127: Matrix Inversion & Pseudo-Inverse
+// Matrix Inversion & Pseudo-Inverse
 // =============================================================================
 std::shared_ptr<NDArray> inv(const NDArray& a) {
 #ifndef OPENKL_HAS_LAPACK
@@ -824,7 +824,7 @@ double cond(const NDArray& a, const std::string& p) {
 }
 
 // =============================================================================
-// Phase 128: Linear System Solvers & Least Squares
+// Linear System Solvers & Least Squares
 // =============================================================================
 std::shared_ptr<NDArray> solve(const NDArray& a, const NDArray& b) {
     check_square_matrix(a, "solve");
@@ -899,7 +899,7 @@ std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, int64_t, std::sha
 }
 
 // =============================================================================
-// Phase 129: Einstein Summation Convention
+// Einstein Summation Convention
 // =============================================================================
 std::shared_ptr<NDArray> einsum(const std::string& subscripts, const std::vector<std::shared_ptr<NDArray>>& operands) {
     if (operands.empty()) throw std::invalid_argument("einsum: no operands provided");
@@ -942,7 +942,7 @@ std::shared_ptr<NDArray> einsum(const std::string& subscripts, const std::vector
 }
 
 // =============================================================================
-// Phase 130: Vector & Matrix Norms
+// Vector & Matrix Norms
 // =============================================================================
 std::shared_ptr<NDArray> norm(const NDArray& a, const std::string& ord,
                              const std::vector<int64_t>& axis, bool keepdims) {
@@ -1038,10 +1038,10 @@ std::shared_ptr<NDArray> norm(const NDArray& a, const std::string& ord,
 }
 
 // =============================================================================
-// Track B: Hardware Tensor Core & Matrix Co-Processing (Phases 171–180)
+// Hardware Tensor Core & Matrix Co-Processing
 // =============================================================================
 
-// Phase 171: Apple AMX Coprocessor Instructions & Accelerate GEMM
+// Apple AMX Coprocessor Instructions & Accelerate GEMM
 bool amx_is_available() {
 #if defined(__APPLE__) && defined(__aarch64__)
     return true;
@@ -1055,7 +1055,7 @@ std::shared_ptr<NDArray> amx_matmul(const NDArray& a, const NDArray& b) {
     return matmul(a, b);
 }
 
-// Phase 172: NVIDIA CUDA WMMA Tensor Core Kernels
+// NVIDIA CUDA WMMA Tensor Core Kernels
 bool wmma_is_available() {
 #ifdef OPENKL_ENABLE_CUDA
     return cuda::is_available();
@@ -1119,7 +1119,7 @@ std::shared_ptr<NDArray> wmma_gemm(const NDArray& a, const NDArray& b) {
     return out;
 }
 
-// Phase 173: Fused Multiply-Add (FMA) Register Tiling
+// Fused Multiply-Add (FMA) Register Tiling
 std::shared_ptr<NDArray> fma_gemm(const NDArray& a, const NDArray& b) {
     if (a.ndim() != 2 || b.ndim() != 2) {
         throw std::invalid_argument("fma_gemm: 2D matrices required");
@@ -1209,7 +1209,7 @@ std::shared_ptr<NDArray> fma_gemm(const NDArray& a, const NDArray& b) {
     return out;
 }
 
-// Phase 174: Cache-Oblivious Morton (Z-Order) Tiling
+// Cache-Oblivious Morton (Z-Order) Tiling
 namespace {
 void morton_gemm_recursive(
     const float* A, const float* B, float* C,
@@ -1266,7 +1266,7 @@ std::shared_ptr<NDArray> morton_gemm(const NDArray& a, const NDArray& b, int64_t
     return out;
 }
 
-// Phase 175: Quantized GEMM (Q-GEMM) Engine
+// Quantized GEMM (Q-GEMM) Engine
 std::shared_ptr<NDArray> q_gemm(
     const NDArray& a, const NDArray& b,
     float scale_a, float scale_b,
@@ -1324,7 +1324,7 @@ std::shared_ptr<NDArray> q_gemm(
     return out;
 }
 
-// Phase 176: Asynchronous Double-Buffered GEMM
+// Asynchronous Double-Buffered GEMM
 std::shared_ptr<NDArray> async_double_buffered_gemm(const NDArray& a, const NDArray& b, size_t num_buffers) {
     if (a.ndim() != 2 || b.ndim() != 2) throw std::invalid_argument("async_double_buffered_gemm: 2D matrices required");
     int64_t M = a.shape()[0];
@@ -1361,7 +1361,7 @@ std::shared_ptr<NDArray> async_double_buffered_gemm(const NDArray& a, const NDAr
     return out;
 }
 
-// Phase 177: Batched Randomized SVD & Fast PCA
+// Batched Randomized SVD & Fast PCA
 std::tuple<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> randomized_svd(
     const NDArray& a, int64_t k, int64_t n_iter, uint64_t seed) {
     if (a.ndim() != 2) throw std::invalid_argument("randomized_svd: 2D matrix required");
@@ -1451,7 +1451,7 @@ std::pair<std::shared_ptr<NDArray>, std::shared_ptr<NDArray>> fast_pca(
     return {Vh, exp_var};
 }
 
-// Phase 178: High-Performance Image-to-Col (im2col) & col2im
+// High-Performance Image-to-Col (im2col) & col2im
 std::shared_ptr<NDArray> im2col(
     const NDArray& x, int64_t kernel_h, int64_t kernel_w,
     int64_t stride_h, int64_t stride_w,
@@ -1556,7 +1556,7 @@ std::shared_ptr<NDArray> col2im(
     return result;
 }
 
-// Phase 179: Arbitrary Rank Tensor Contraction Engine (tensordot)
+// Arbitrary Rank Tensor Contraction Engine (tensordot)
 std::shared_ptr<NDArray> tensordot(
     const NDArray& a, const NDArray& b,
     const std::vector<int64_t>& axes_a_in, const std::vector<int64_t>& axes_b_in) {
@@ -1643,7 +1643,7 @@ std::shared_ptr<NDArray> tensordot(const NDArray& a, const NDArray& b, int64_t a
     return tensordot(a, b, axes_a, axes_b);
 }
 
-// Phase 180: Fused Activation GEMMs (matmul_act)
+// Fused Activation GEMMs (matmul_act)
 std::shared_ptr<NDArray> matmul_act(
     const NDArray& a, const NDArray& b,
     const std::shared_ptr<NDArray>& bias,

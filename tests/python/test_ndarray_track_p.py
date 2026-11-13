@@ -1,12 +1,12 @@
 """
-Test Suite for OpenKL Track P: Autonomous Native Query Optimizer & Adaptive Execution (Phases 281–285).
+Test Suite for OpenKL: Autonomous Native Query Optimizer & Adaptive Execution .
 
 Validates:
-- Phase 281: HyperLogLog64 & CountMinSketch64 Approximate Statistics
-- Phase 282: Cost-Based Dynamic Programming Join Order Optimizer
-- Phase 283: Adaptive Query Execution (AQE), Dynamic Join Conversion & Skew Partition Splitting
-- Phase 284: Self-Tuning Bit-Sliced Secondary Indices & Incremental Materialized Views
-- Phase 285: Multi-Query Subexpression Merging, Fingerprinting & Shared-Memory Scan Pipeline
+- HyperLogLog64 & CountMinSketch64 Approximate Statistics
+- Cost-Based Dynamic Programming Join Order Optimizer
+- Adaptive Query Execution (AQE), Dynamic Join Conversion & Skew Partition Splitting
+- Self-Tuning Bit-Sliced Secondary Indices & Incremental Materialized Views
+- Multi-Query Subexpression Merging, Fingerprinting & Shared-Memory Scan Pipeline
 """
 
 import pytest
@@ -17,7 +17,7 @@ import openkl.optimizer as opt
 
 
 # ============================================================================
-# Phase 281: HyperLogLog & Count-Min Sketch Approximate Statistics
+# HyperLogLog & Count-Min Sketch Approximate Statistics
 # ============================================================================
 
 def test_sketches_hyperloglog_and_count_min():
@@ -76,7 +76,7 @@ def test_sketches_hyperloglog_and_count_min():
 
 
 # ============================================================================
-# Phase 282: Cost-Based Dynamic Programming Join Order Optimizer
+# Cost-Based Dynamic Programming Join Order Optimizer
 # ============================================================================
 
 def test_dp_join_order_optimizer():
@@ -108,7 +108,7 @@ def test_dp_join_order_optimizer():
 
 
 # ============================================================================
-# Phase 283: Adaptive Query Execution (AQE) & Runtime Skew Re-Planning
+# Adaptive Query Execution (AQE) & Runtime Skew Re-Planning
 # ============================================================================
 
 def test_aqe_coordinator_and_skew_rebalancing():
@@ -169,7 +169,7 @@ def test_aqe_coordinator_and_skew_rebalancing():
 
 
 # ============================================================================
-# Phase 284: Self-Tuning Secondary Indices & Automatic Materialized Views
+# Self-Tuning Secondary Indices & Automatic Materialized Views
 # ============================================================================
 
 def test_bit_sliced_index_and_materialized_views():
@@ -254,7 +254,7 @@ def test_bit_sliced_index_and_materialized_views():
 
 
 # ============================================================================
-# Phase 285: Multi-Query Subexpression Merging & Shared-Memory Scan
+# Multi-Query Subexpression Merging & Shared-Memory Scan
 # ============================================================================
 
 def test_multi_query_optimizer_and_shared_scan():

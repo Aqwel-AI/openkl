@@ -7,7 +7,7 @@ namespace openkl {
 namespace rlhf {
 
 // ============================================================================
-// Phase 279: Proximal Policy Optimization (PPO) Clipped Surrogate Loss
+// Proximal Policy Optimization (PPO) Clipped Surrogate Loss
 // ============================================================================
 
 struct PPOResult {

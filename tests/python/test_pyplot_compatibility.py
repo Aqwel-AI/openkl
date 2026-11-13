@@ -1,5 +1,5 @@
 """
-Test Suite for Module 8: Matplotlib Drop-In API Compatibility (Phases 171–180).
+Test Suite for Module 8: Matplotlib Drop-In API Compatibility .
 Validates openkl.pyplot state machine, Axes hierarchy, styling, and DataFrame.plot.
 """
 

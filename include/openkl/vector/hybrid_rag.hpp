@@ -58,7 +58,7 @@ struct HybridRAGConfig {
 };
 
 /**
- * Phase 249: BM25 Sparse Lexical Inverted Index.
+ * BM25 Sparse Lexical Inverted Index.
  */
 class BM25LexicalIndex {
 public:
@@ -97,7 +97,7 @@ private:
 };
 
 /**
- * Phase 249: Hybrid Dense-Sparse RAG Search Engine.
+ * Hybrid Dense-Sparse RAG Search Engine.
  * Integrates HNSW dense semantic similarity with BM25 sparse keyword search,
  * executing rank fusion or score combination to eliminate hallucinations and recall misses.
  */

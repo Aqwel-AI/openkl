@@ -1,5 +1,5 @@
 """
-OpenKL Emscripten & Pyodide Compilation Targets & Manifest Export (Phase 229).
+OpenKL Emscripten & Pyodide Compilation Targets & Manifest Export .
 Generates WebAssembly deployment manifests, compiler flags, and Pyodide package descriptors.
 """
 

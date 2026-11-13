@@ -2,6 +2,7 @@
 import argparse
 import importlib.metadata
 import json
+import runpy
 from pathlib import Path
 import subprocess
 import sys
@@ -57,6 +58,21 @@ def main():
             assert dataset.import_csv(root / "facts.csv", "facts", {"id": "int64", "value": "int64"}, batch_size=1) == 2
             with dataset.query_batches("SELECT id, value FROM facts ORDER BY id", batch_size=1) as batches:
                 assert [row for batch in batches for row in batch] == [(9007199254740993, 2), (9007199254740994, None)]
+            profile = dataset.custom.profile("SELECT id, value FROM facts ORDER BY id", {"id": "int64", "value": "int64"}, batch_size=1)
+            assert profile["rows"] == 2 and profile["columns"]["value"]["missing_count"] == 1
+        # Exercise public workflow examples against installed modules, never a
+        # checkout binary. These files also ship in the source distribution.
+        examples = source / "examples"
+        original = runpy.run_path(str(examples / "11_custom_data_workflows.py"))["run_examples"]()
+        assert len(original) == 30 and original["validate_contract"]["passed"]
+        reusable = runpy.run_path(str(examples / "12_reusable_audited_workflows.py"))["run_examples"](root / "workflows")
+        assert reusable["cleaned"]["data"]["amount"].to_list() == [15, 40]
+        assert reusable["joined"]["data"]["region"].to_list() == ["north", "south"]
+        assert _openkl._gather_preserves_nulls
+        column = okl.Series(np.array([1, 2], dtype=np.int16), device="cpu")
+        column = okl.Series(_openkl.set_null_mask(column._col, okl.Series([False, True], device="cpu")._col))
+        gathered = okl.DataFrame({"x": column}, device="cpu").take([1, 0])
+        assert gathered["x"].is_null().to_list() == [1, 0]
     for option in ("--help", "--version"):
         subprocess.run([sys.executable, "-I", "-m", "openkl.cli", option], check=True, capture_output=True, text=True)
     request = {"source": "okl.Series([1.0, 2.0, 3.0], device='cpu').sum()", "device": "cpu"}
@@ -65,7 +81,7 @@ def main():
     responses = [json.loads(line[len("OPENKL_TUI:"):]) for line in worker.stdout.splitlines() if line.startswith("OPENKL_TUI:")]
     assert len(responses) == 2 and responses[0]["ready"]
     assert responses[1]["error"] is None and "6.0" in responses[1]["output"]
-    print(f"Installed OpenKL {okl.__version__}: CPU arrays, matmul, Series, SQL, disk dataset, UI worker, and CLI passed")
+    print(f"Installed OpenKL {okl.__version__}: CPU arrays, matmul, Series, SQL, disk datasets, all 30 custom workflows, reusable workflows, native nulls, UI worker, and CLI passed")
 
 
 if __name__ == "__main__":

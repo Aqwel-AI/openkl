@@ -15,7 +15,7 @@ namespace openkl {
 namespace quant {
 
 // ============================================================================
-// Phase 275: Quantized Serving Engine & Weight Format Loader
+// Quantized Serving Engine & Weight Format Loader
 // ============================================================================
 
 enum class QuantMethod {

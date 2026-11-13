@@ -1,5 +1,5 @@
 """
-Microbenchmark for Phase 316: Sub-2MB Self-Contained Deployment Packager (openkl-pack).
+Microbenchmark for Sub-2MB Self-Contained Deployment Packager (openkl-pack).
 Measures compiled standalone binary size and bare-metal cold start process execution latency.
 Target: < 1.5 ms cold start latency; binary size <= 1.85 MB stripped.
 """
@@ -13,7 +13,7 @@ import openkl as okl
 
 def bench_openkl_pack():
     print("================================================================================")
-    print("Phase 316: Sub-2MB Self-Contained Deployment Packager Benchmark")
+    print(" Sub-2MB Self-Contained Deployment Packager Benchmark")
     print("================================================================================")
 
     with tempfile.TemporaryDirectory() as tmpdir:

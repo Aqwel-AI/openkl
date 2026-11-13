@@ -1,4 +1,4 @@
-"""Test Suite for Phase 321: Cross-Platform Bit-Exact Mathematical Reproducibility Engine."""
+"""Test Suite for Cross-Platform Bit-Exact Mathematical Reproducibility Engine."""
 
 import pytest
 import numpy as np

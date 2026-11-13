@@ -1,6 +1,7 @@
 #include "cpu_engine.hpp"
 #include "reduction_executor.hpp"
 #include "openkl/device/profiler.hpp"
+#include "openkl/analytics/relational.hpp"
 #include <type_traits>
 #include <cmath>
 #include <limits>
@@ -1203,6 +1204,17 @@ static inline void gather_elements(const T* src, const uint32_t* indices, size_t
 }
 
 std::shared_ptr<Column> filter_indices(const Column& col, const uint32_t* indices, size_t count) {
+    // Preserve the optimized common numeric path, and delegate bitmap or
+    // metadata-sensitive gathers to the shared implementation.
+    const DataType type = col.type();
+    if (col.has_nulls() || !(type == DataType::Float32 || type == DataType::Float64
+            || type == DataType::Int32 || type == DataType::Int64 || type == DataType::Timestamp
+            || type == DataType::UInt8 || type == DataType::Bool || type == DataType::String)) {
+        if (count && !indices) throw std::invalid_argument("filter_indices requires indices");
+        std::vector<uint64_t> wide(count);
+        for (size_t i = 0; i < count; ++i) wide[i] = indices[i];
+        return relational::take(col, wide.data(), count);
+    }
     auto out = Column::create(col.type(), count, DeviceType::CPU, col.name());
 
     switch (col.type()) {

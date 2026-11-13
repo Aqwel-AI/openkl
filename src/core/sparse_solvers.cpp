@@ -65,7 +65,7 @@ static std::vector<double> extract_jacobi_inv(const CSRMatrix& A) {
 }
 
 // ============================================================================
-// Phase 239: Conjugate Gradient Solver
+// Conjugate Gradient Solver
 // ============================================================================
 
 SolverResult conjugate_gradient(const CSRMatrix& A,
@@ -208,7 +208,7 @@ SolverResult conjugate_gradient(const CSRMatrix& A,
 }
 
 // ============================================================================
-// Phase 239: BiCGSTAB Solver
+// BiCGSTAB Solver
 // ============================================================================
 
 SolverResult bicgstab(const CSRMatrix& A,

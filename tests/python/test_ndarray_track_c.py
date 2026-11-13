@@ -13,7 +13,7 @@ import openkl.losses as losses
 from openkl.safetensors import save_safetensors, load_safetensors, savez, savez_compressed, load_npz
 
 # --------------------------------------------------------------------------
-# Test 1: Native Autograd Engine (Phase 201)
+# Test 1: Native Autograd Engine
 # --------------------------------------------------------------------------
 def test_autograd_scalar_and_vector():
     # y = (x + 3.0) * 2.0
@@ -77,7 +77,7 @@ def test_autograd_no_grad_context():
     assert z._grad_fn is not None
 
 # --------------------------------------------------------------------------
-# Test 2: PyTorch DLPack Interop & OpenKLFunction (Phase 201)
+# Test 2: PyTorch DLPack Interop & OpenKLFunction
 # --------------------------------------------------------------------------
 def test_pytorch_dlpack_and_function():
     torch = pytest.importorskip("torch")
@@ -117,7 +117,7 @@ def test_pytorch_dlpack_and_function():
     assert y.shape == (4, 16)
 
 # --------------------------------------------------------------------------
-# Test 3: Loss Functions (Phase 203)
+# Test 3: Loss Functions
 # --------------------------------------------------------------------------
 def test_loss_functions():
     pred_np = np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float32)
@@ -162,7 +162,7 @@ def test_loss_functions():
     np.testing.assert_allclose(cos_sim.to_numpy().flatten(), [1.0, -1.0], rtol=1e-4)
 
 # --------------------------------------------------------------------------
-# Test 4: Hardware Optimizers (Phase 204)
+# Test 4: Hardware Optimizers
 # --------------------------------------------------------------------------
 def test_optimizers():
     # 1. SGD with momentum
@@ -193,7 +193,7 @@ def test_optimizers():
     assert w_lion.to_numpy()[0] < 2.0
 
 # --------------------------------------------------------------------------
-# Test 5: Neural Network Modules (Phases 205–206)
+# Test 5: Neural Network Modules
 # --------------------------------------------------------------------------
 def test_nn_linear_and_conv2d():
     # Linear Layer
@@ -226,7 +226,7 @@ def test_nn_linear_and_conv2d():
     assert out_seq.shape == (4, 2)
 
 # --------------------------------------------------------------------------
-# Test 6: Activation Functions (Phase 207)
+# Test 6: Activation Functions
 # --------------------------------------------------------------------------
 def test_nn_activations():
     x_np = np.array([-2.0, 0.0, 2.0], dtype=np.float32)
@@ -258,7 +258,7 @@ def test_nn_activations():
     np.testing.assert_allclose(out_tanh.to_numpy()[1], 0.0, atol=1e-5)
 
 # --------------------------------------------------------------------------
-# Test 7: Normalizations & Embeddings (Phases 208–209)
+# Test 7: Normalizations & Embeddings
 # --------------------------------------------------------------------------
 def test_normalizations_and_embedding():
     # LayerNorm
@@ -282,7 +282,7 @@ def test_normalizations_and_embedding():
     assert vecs.shape == (4, 32)
 
 # --------------------------------------------------------------------------
-# Test 8: Multi-Head Scaled Dot-Product Attention with Causal Mask (Phase 209)
+# Test 8: Multi-Head Scaled Dot-Product Attention with Causal Mask
 # --------------------------------------------------------------------------
 def test_multihead_attention():
     mha = nn.MultiheadAttention(embed_dim=32, num_heads=4)
@@ -298,7 +298,7 @@ def test_multihead_attention():
     assert out_causal.shape == (B, S, D)
 
 # --------------------------------------------------------------------------
-# Test 9: End-to-End Training Convergence (Phase 210)
+# Test 9: End-to-End Training Convergence
 # --------------------------------------------------------------------------
 def test_end_to_end_model_convergence():
     # Train simple linear regression: y = 2*x + 1
@@ -332,7 +332,7 @@ def test_end_to_end_model_convergence():
     assert final_loss < 0.05
 
 # --------------------------------------------------------------------------
-# Test 10: HuggingFace Safetensors Read/Write Parity (Phase 190)
+# Test 10: HuggingFace Safetensors Read/Write Parity
 # --------------------------------------------------------------------------
 def test_safetensors_roundtrip():
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -355,7 +355,7 @@ def test_safetensors_roundtrip():
             assert tensors[k].dtype == loaded[k].dtype
 
 # --------------------------------------------------------------------------
-# Test 11: NPZ Compressed & Uncompressed Archives (Phase 181)
+# Test 11: NPZ Compressed & Uncompressed Archives
 # --------------------------------------------------------------------------
 def test_npz_archive_roundtrip():
     with tempfile.TemporaryDirectory() as tmpdir:

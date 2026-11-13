@@ -1,5 +1,5 @@
 """
-Test Suite for Module 9: Headless Export & Multi-Format Rendering (Phases 181–190).
+Test Suite for Module 9: Headless Export & Multi-Format Rendering .
 Validates PNG, BMP, PPM, SVG, PDF, EPS, HTML, Jupyter display protocols, and memory resilience.
 """
 

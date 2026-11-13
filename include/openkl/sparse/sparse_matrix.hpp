@@ -15,7 +15,7 @@ class CSCMatrix;
 class BSRMatrix;
 
 // ============================================================================
-// Phase 236: Compressed Sparse Row Matrix (CSRMatrix)
+// Compressed Sparse Row Matrix (CSRMatrix)
 // ============================================================================
 class CSRMatrix : public std::enable_shared_from_this<CSRMatrix> {
 public:
@@ -62,7 +62,7 @@ private:
 };
 
 // ============================================================================
-// Phase 236: Compressed Sparse Column Matrix (CSCMatrix)
+// Compressed Sparse Column Matrix (CSCMatrix)
 // ============================================================================
 class CSCMatrix : public std::enable_shared_from_this<CSCMatrix> {
 public:
@@ -101,7 +101,7 @@ private:
 };
 
 // ============================================================================
-// Phase 236: Coordinate Format Matrix (COOMatrix)
+// Coordinate Format Matrix (COOMatrix)
 // ============================================================================
 class COOMatrix : public std::enable_shared_from_this<COOMatrix> {
 public:
@@ -140,7 +140,7 @@ private:
 };
 
 // ============================================================================
-// Phase 236: Block Sparse Row Matrix (BSRMatrix)
+// Block Sparse Row Matrix (BSRMatrix)
 // ============================================================================
 class BSRMatrix : public std::enable_shared_from_this<BSRMatrix> {
 public:

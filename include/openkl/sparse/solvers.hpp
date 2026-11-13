@@ -9,7 +9,7 @@ namespace openkl {
 namespace sparse {
 
 // ============================================================================
-// Phase 239: Iterative Krylov Subspace Sparse Linear Solvers
+// Iterative Krylov Subspace Sparse Linear Solvers
 // ============================================================================
 
 struct SolverResult {

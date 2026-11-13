@@ -10,7 +10,7 @@ namespace openkl {
 namespace diffusion {
 
 // ============================================================================
-// Phase 269: Tensor Patchification & De-Patchification (PatchEmbed / Unpatchify)
+// Tensor Patchification & De-Patchification (PatchEmbed / Unpatchify)
 // ============================================================================
 
 // 2D Image Patchification:

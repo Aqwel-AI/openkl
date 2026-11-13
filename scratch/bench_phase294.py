@@ -4,7 +4,7 @@ from openkl import array as ka
 
 def main():
     print("=" * 100)
-    print("OpenKL Phase 294: Hardware Telemetry, Execution Tracer & Auto-Placement Micro-Profiler")
+    print("OpenKL Hardware Telemetry, Execution Tracer & Auto-Placement Micro-Profiler")
     print("=" * 100)
 
     # 1. Traced Profiling Session with Real Operations

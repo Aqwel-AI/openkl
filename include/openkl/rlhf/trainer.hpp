@@ -12,7 +12,7 @@ namespace openkl {
 namespace rlhf {
 
 // ============================================================================
-// Phase 280: RLHF Pipeline Coordinator & Trainer Engine
+// RLHF Pipeline Coordinator & Trainer Engine
 // ============================================================================
 
 struct RLHFConfig {

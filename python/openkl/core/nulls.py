@@ -1,5 +1,5 @@
 """
-OpenKL Vectorized Missing Data Imputation, Null Propagation & Masking Engine (Phase 56)
+OpenKL Vectorized Missing Data Imputation, Null Propagation & Masking Engine
 Provides Polars and Pandas missing data parity:
 - Fast Arrow bitmask null checks: is_null(), is_not_null(), null_count()
 - Multi-strategy imputation: fill_null(value=..., strategy="forward"|"backward"|"mean"|"min"|"max"|"zero")

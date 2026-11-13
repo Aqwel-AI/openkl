@@ -10,7 +10,7 @@ namespace openkl {
 namespace quant {
 
 // ============================================================================
-// Phase 272: GPTQ Second-Order Optimal Brain Surgeon (OBS) Quantization
+// GPTQ Second-Order Optimal Brain Surgeon (OBS) Quantization
 // ============================================================================
 
 struct GPTQQuantResult {
@@ -34,7 +34,7 @@ std::shared_ptr<NDArray> gptq_invert_hessian(const NDArray& H, float damping = 0
 
 // GPTQ second-order optimal brain surgeon quantization:
 // Iteratively quantizes weight columns and updates unquantized weights:
-//   w_k -= (w_j - quant(w_j)) / H_inv[j, j] * H_inv[j, k]
+// w_k -= (w_j - quant(w_j)) / H_inv[j, j] * H_inv[j, k]
 GPTQQuantResult gptq_quantize(const NDArray& W,
                               const NDArray& H,
                               int bits = 4,

@@ -1,5 +1,5 @@
 """
-OpenKL High-Performance Join Engine (Phase 53)
+OpenKL High-Performance Join Engine
 Provides advanced As-Of tolerance matching (continuous numeric & temporal, exact match toggling),
 multi-column partition matching, relational Cross, Semi, and Anti joins, and
 parallel Sorted Merge joins.

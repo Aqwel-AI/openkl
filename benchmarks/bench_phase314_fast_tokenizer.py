@@ -1,5 +1,5 @@
 """
-Microbenchmark for Phase 314: Bare-Metal Multi-Threaded C++ BPE & WordPiece Tokenizer.
+Microbenchmark for Bare-Metal Multi-Threaded C++ BPE & WordPiece Tokenizer.
 Measures tokenization throughput across large multi-batch text corpora.
 Target: > 25,000,000 tokens per second across CPU worker threads.
 """
@@ -10,7 +10,7 @@ import openkl as okl
 
 def bench_fast_tokenizer():
     print("================================================================================")
-    print("Phase 314: Bare-Metal Multi-Threaded C++ Tokenizer Benchmark")
+    print(" Bare-Metal Multi-Threaded C++ Tokenizer Benchmark")
     print("================================================================================")
 
     # 1. Build a representative synthetic BPE vocabulary (10,000 tokens)

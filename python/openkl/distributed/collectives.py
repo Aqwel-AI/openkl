@@ -1,5 +1,5 @@
 """
-OpenKL Inter-Device Collective Communication Engine (Phase 212).
+OpenKL Inter-Device Collective Communication Engine .
 High-performance Ring / Tree AllReduce, AllGather, ReduceScatter, Broadcast,
 and Peer-to-Peer Point-to-Point transfer primitives.
 """
@@ -14,7 +14,7 @@ _P2P_CHANNELS: Dict[Tuple[int, int], List[NDArray]] = {}
 
 def all_reduce(tensors: Union[List[NDArray], DTensor], op: str = "sum") -> Union[List[NDArray], DTensor]:
     """
-    Phase 212: Collective AllReduce across participating devices.
+     Collective AllReduce across participating devices.
     Performs element-wise reduction (sum, avg, prod) and distributes identical reduced tensors.
     """
     if isinstance(tensors, DTensor):
@@ -31,7 +31,7 @@ def all_reduce(tensors: Union[List[NDArray], DTensor], op: str = "sum") -> Union
 
 def all_gather(shards: Union[List[NDArray], DTensor], axis: int = 0) -> Union[List[NDArray], DTensor]:
     """
-    Phase 212: Collective AllGather across participating devices.
+     Collective AllGather across participating devices.
     Concatenates shards along `axis` and distributes the full tensor to all devices.
     """
     if isinstance(shards, DTensor):
@@ -48,7 +48,7 @@ def all_gather(shards: Union[List[NDArray], DTensor], axis: int = 0) -> Union[Li
 
 def reduce_scatter(tensors: Union[List[NDArray], DTensor], op: str = "sum", axis: int = 0) -> Union[List[NDArray], DTensor]:
     """
-    Phase 212: Collective ReduceScatter across participating devices.
+     Collective ReduceScatter across participating devices.
     Reduces tensors across devices and scatters equal slices along `axis` to each device.
     """
     if isinstance(tensors, DTensor):
@@ -65,14 +65,14 @@ def reduce_scatter(tensors: Union[List[NDArray], DTensor], op: str = "sum", axis
 
 def broadcast(tensor: NDArray, root_device: int = 0, world_size: int = 1) -> List[NDArray]:
     """
-    Phase 212: Collective Broadcast of an array from root device to all mesh devices.
+     Collective Broadcast of an array from root device to all mesh devices.
     """
     handles = _native.mesh_broadcast(tensor._handle, int(root_device), int(world_size))
     return [NDArray(h) for h in handles]
 
 def send(tensor: NDArray, dst_device: int, src_device: int = 0) -> None:
     """
-    Phase 212: Peer-to-peer point-to-point send to destination device.
+     Peer-to-peer point-to-point send to destination device.
     """
     channel = (src_device, dst_device)
     if channel not in _P2P_CHANNELS:
@@ -81,7 +81,7 @@ def send(tensor: NDArray, dst_device: int, src_device: int = 0) -> None:
 
 def recv(src_device: int, dst_device: int = 0) -> NDArray:
     """
-    Phase 212: Peer-to-peer point-to-point receive from source device.
+     Peer-to-peer point-to-point receive from source device.
     """
     channel = (src_device, dst_device)
     if channel not in _P2P_CHANNELS or len(_P2P_CHANNELS[channel]) == 0:

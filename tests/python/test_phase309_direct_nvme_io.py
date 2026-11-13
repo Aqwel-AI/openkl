@@ -1,5 +1,5 @@
 """
-Unit tests for Phase 309: Direct NVMe Asynchronous Bypass-I/O Streaming Tensors (Track T, TSK-309).
+Unit tests for Direct NVMe Asynchronous Bypass-I/O Streaming Tensors.
 Validates direct synchronous and asynchronous tensor reading/writing, kernel cache bypass (F_NOCACHE),
 offset-based reading/writing, hardware queue-depth chunk streaming, and telemetry stats.
 """

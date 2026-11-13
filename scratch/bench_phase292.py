@@ -1,5 +1,5 @@
 """
-Phase 292 Benchmark: Zero-Copy Heterogeneous Co-Execution & Cross-Device Operator Fusion (TSK-292).
+ Benchmark: Zero-Copy Heterogeneous Co-Execution & Cross-Device Operator Fusion.
 Compares latency and throughput between:
   1. Homogeneous CPU Execution (CPU + CPU, CPU @ CPU)
   2. Homogeneous GPU Execution (GPU + GPU, GPU @ GPU)
@@ -74,7 +74,7 @@ def benchmark_mixed_gemm(size=1024, iterations=10):
 
 if __name__ == "__main__":
     print("=" * 76)
-    print("OpenKL Phase 292: Zero-Copy Heterogeneous Co-Execution Benchmark")
+    print("OpenKL Zero-Copy Heterogeneous Co-Execution Benchmark")
     print("=" * 76)
 
     print("\n[Benchmark 1: 1,000,000 Element Vector Addition]")

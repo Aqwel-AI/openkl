@@ -13,7 +13,7 @@ namespace openkl {
 namespace diffusion {
 
 // ============================================================================
-// Phase 270: High-Level DiffusionPipeline & Samplers
+// High-Level DiffusionPipeline & Samplers
 // ============================================================================
 
 // Progress inspection callback: (step index, normalized time / timestep, current latent)
@@ -40,7 +40,7 @@ public:
 
     // Generative sampling trajectory from initial noise x_0 to data x_1:
     // Applies Classifier-Free Guidance (CFG) when cond and uncond are provided and guidance_scale > 1.0:
-    //   v = v_uncond + guidance_scale * (v_cond - v_uncond)
+    // v = v_uncond + guidance_scale * (v_cond - v_uncond)
     std::shared_ptr<NDArray> sample(const NDArray& x_init,
                                     int num_steps,
                                     const ConditionedVelocityFn& velocity_fn,

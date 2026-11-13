@@ -1,4 +1,4 @@
-"""Phase 317 Microbenchmark: In-Engine Microsecond Asynchronous Serving Engine.
+"""Microbenchmark: In-Engine Microsecond Asynchronous Serving Engine.
 Verifies > 120,000 req/s in-process inference dispatch and < 15 us per-request overhead.
 """
 
@@ -45,7 +45,7 @@ def run_benchmark():
 
     assert req_per_sec >= 120000.0, f"Throughput {req_per_sec} < 120,000 req/s"
     assert latency_us <= 15.0, f"Latency {latency_us} us > 15.0 us"
-    print("[PASS] Phase 317 Microbenchmark Successfully Verified!")
+    print("[PASS]Microbenchmark Successfully Verified!")
 
 
 if __name__ == "__main__":

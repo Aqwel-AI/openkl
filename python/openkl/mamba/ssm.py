@@ -1,5 +1,5 @@
 """
-OpenKL State-Space Model (SSM) Discretization & Selective Scan (Phases 262–263).
+OpenKL State-Space Model (SSM) Discretization & Selective Scan .
 Provides Zero-Order Hold (ZOH), Bilinear Continuous-to-Discrete Transforms,
 and the Hardware-Fused Selective Scan (Mamba S6 Engine).
 """
@@ -41,7 +41,7 @@ def _parse_discretize_method(m: Union[str, _openkl.DiscretizeMethod]) -> _openkl
 
 
 # =========================================================================
-# Phase 262: State-Space Discretization
+# State-Space Discretization
 # =========================================================================
 
 def discretize_A(
@@ -80,7 +80,7 @@ def discretize_B(
 
 
 # =========================================================================
-# Phase 263: Hardware-Fused Selective Scan (Mamba S6 Engine)
+# Hardware-Fused Selective Scan (Mamba S6 Engine)
 # =========================================================================
 
 def selective_scan(

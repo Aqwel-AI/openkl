@@ -10,7 +10,7 @@ namespace openkl {
 namespace vector {
 
 /**
- * Phase 247: Product Quantization (PQ) Engine.
+ * Product Quantization (PQ) Engine.
  * Divides D-dimensional vectors into M sub-vectors of dimension D/M,
  * quantizing each subspace into K centroids (typically 256, encoded as 1 byte UInt8).
  * Enables 8x–16x memory footprint reduction and fast Asymmetric Distance Computation (ADC).
@@ -50,7 +50,7 @@ private:
 };
 
 /**
- * Phase 247: Quantized Inverted File Index (IVF-PQ).
+ * Quantized Inverted File Index (IVF-PQ).
  * Partitions the vector space into Voronoi cells via coarse centroids,
  * encoding residual vectors within each cell using Product Quantization.
  */

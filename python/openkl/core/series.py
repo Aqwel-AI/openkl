@@ -173,7 +173,7 @@ class Series:
         return len(self)
 
     def backward(self, gradient=None):
-        """Phase 304: Reverse-mode automatic differentiation over tabular Series."""
+        """Reverse-mode automatic differentiation over tabular Series."""
         from ..autograd import backward as _backward
         _backward(self, gradient)
 
@@ -291,7 +291,7 @@ class Series:
     @property
     def values(self):
         """
-        Phase 109: OpenKL Column <-> NDArray Interop.
+         OpenKL Column <-> NDArray Interop.
         Returns a zero-copy OpenKL NDArray view over this Series' underlying column memory.
         """
         from ..compute.ndarray import NDArray
@@ -1125,11 +1125,11 @@ class Series:
 
     @property
     def data_ptr(self) -> int:
-        """Phase 301: Raw memory address of the backing column buffer."""
+        """Raw memory address of the backing column buffer."""
         return self._col.data_ptr()
 
     def to_tensor_view(self):
-        """Phase 301: Convert Series to 1D NDArray tensor view with zero copy."""
+        """Convert Series to 1D NDArray tensor view with zero copy."""
         from ..ndarray import NDArray
         handle = self._col.to_tensor_view()
         return NDArray(handle)

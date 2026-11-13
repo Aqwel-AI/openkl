@@ -29,7 +29,7 @@ enum class ColorSpace {
     YCbCr
 };
 
-// Phase 258: Spatial Transformations & Grid Sampling
+// Spatial Transformations & Grid Sampling
 // Generates 2D sampling grid [N, H_out, W_out, 2] from affine matrices [N, 2, 3]
 std::shared_ptr<NDArray> affine_grid(const NDArray& theta,
                                      const std::vector<int64_t>& size,
@@ -65,7 +65,7 @@ std::shared_ptr<NDArray> scale(const NDArray& input,
                                double sy,
                                InterpolationMode mode = InterpolationMode::Bilinear);
 
-// Phase 259: Color Space Conversions & Vision Augmentations
+// Color Space Conversions & Vision Augmentations
 std::shared_ptr<NDArray> convert_color(const NDArray& input,
                                        ColorSpace src,
                                        ColorSpace dst);

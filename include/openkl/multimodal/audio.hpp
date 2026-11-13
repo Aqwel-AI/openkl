@@ -23,14 +23,14 @@ enum class PadMode {
     Replicate
 };
 
-// Phase 256: Windowing Functions
+// Windowing Functions
 std::shared_ptr<NDArray> hann_window(int64_t window_length, bool periodic = true);
 std::shared_ptr<NDArray> hamming_window(int64_t window_length, bool periodic = true);
 std::shared_ptr<NDArray> blackman_window(int64_t window_length, bool periodic = true);
 std::shared_ptr<NDArray> bartlett_window(int64_t window_length);
 std::shared_ptr<NDArray> kaiser_window(int64_t window_length, double beta = 12.0);
 
-// Phase 256: Short-Time Fourier Transform (STFT) & Inverse STFT (ISTFT)
+// Short-Time Fourier Transform (STFT) & Inverse STFT (ISTFT)
 // Returns [frames, n_fft / 2 + 1, 2] representing (real, imag)
 std::shared_ptr<NDArray> stft(const NDArray& signal,
                               int64_t n_fft = 512,
@@ -59,7 +59,7 @@ std::shared_ptr<NDArray> magnitude_spectrogram(const NDArray& stft_tensor);
 // Computes power spectrogram (real^2 + imag^2) -> shape [frames, n_fft / 2 + 1]
 std::shared_ptr<NDArray> power_spectrogram(const NDArray& stft_tensor);
 
-// Phase 257: Mel-Scale Filterbanks & MFCC Feature Extractor
+// Mel-Scale Filterbanks & MFCC Feature Extractor
 // Generates [n_mels, n_fft / 2 + 1] triangular filterbank matrix
 std::shared_ptr<NDArray> mel_filterbank(int64_t n_mels,
                                         int64_t n_fft,

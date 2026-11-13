@@ -1,7 +1,7 @@
 """
 OpenKL In-Memory Serialization & Storage Interop:
-- Phase 190: HuggingFace Safetensors reader/writer with zero memory copying.
-- Phase 181: Compressed & uncompressed NPZ archive reader/writer.
+- HuggingFace Safetensors reader/writer with zero memory copying.
+- Compressed & uncompressed NPZ archive reader/writer.
 """
 
 from typing import Dict, Any, Optional
@@ -47,7 +47,7 @@ SAFETENSORS_TO_DTYPE = {
 
 def save_safetensors(tensors: Dict[str, Any], path: str, metadata: Optional[Dict[str, str]] = None) -> None:
     """
-    Phase 190: Write dictionary of OpenKL NDArrays to HuggingFace .safetensors format.
+     Write dictionary of OpenKL NDArrays to HuggingFace .safetensors format.
     """
     header: Dict[str, Any] = {}
     if metadata:
@@ -86,7 +86,7 @@ def save_safetensors(tensors: Dict[str, Any], path: str, metadata: Optional[Dict
 
 def load_safetensors(path: str) -> Dict[str, NDArray]:
     """
-    Phase 190: Load HuggingFace .safetensors file into OpenKL NDArrays.
+     Load HuggingFace .safetensors file into OpenKL NDArrays.
     """
     with open(path, "rb") as f:
         header_len_bytes = f.read(8)
@@ -128,13 +128,13 @@ def load_safetensors(path: str) -> Dict[str, NDArray]:
 
 def savez(path: str, *args: Any, **kwds: Any) -> None:
     """
-    Phase 181: Save multiple arrays into an uncompressed .npz ZIP archive.
+     Save multiple arrays into an uncompressed .npz ZIP archive.
     """
     _save_npz_internal(path, compression=zipfile.ZIP_STORED, *args, **kwds)
 
 def savez_compressed(path: str, *args: Any, **kwds: Any) -> None:
     """
-    Phase 181: Save multiple arrays into a compressed (DEFLATE) .npz ZIP archive.
+     Save multiple arrays into a compressed (DEFLATE) .npz ZIP archive.
     """
     _save_npz_internal(path, compression=zipfile.ZIP_DEFLATED, *args, **kwds)
 
@@ -160,7 +160,7 @@ def _save_npz_internal(path: str, compression: int, *args: Any, **kwds: Any) -> 
 
 def load_npz(path: str) -> Dict[str, NDArray]:
     """
-    Phase 181: Load arrays from a .npz ZIP archive into OpenKL NDArrays.
+     Load arrays from a .npz ZIP archive into OpenKL NDArrays.
     """
     if not path.endswith(".npz"):
         path += ".npz"

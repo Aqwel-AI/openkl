@@ -1,5 +1,5 @@
 """
-OpenKL Phase 293: Thread-Isolated & Asyncio-Safe Device Context Manager.
+OpenKL Thread-Isolated & Asyncio-Safe Device Context Manager.
 
 Provides dual-layer execution context isolation:
 1. Python Layer: contextvars.ContextVar for asynchronous coroutines and concurrent tasks.

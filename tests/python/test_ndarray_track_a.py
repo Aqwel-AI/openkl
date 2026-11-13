@@ -4,7 +4,7 @@ import openkl as kl
 import openkl.numpy as knp
 
 def test_bf16_creation_and_properties():
-    """Phase 164: Brain Floating Point (bfloat16) creation and properties."""
+    """Brain Floating Point (bfloat16) creation and properties."""
     data = [1.0, -2.5, 4.0, 0.125]
     arr = knp.array(data, dtype=knp.bfloat16)
     assert arr.dtype == "bfloat16"
@@ -21,7 +21,7 @@ def test_bf16_creation_and_properties():
         assert abs(orig - val) < 1e-2
 
 def test_bf16_zeros_ones_multidim():
-    """Phase 164: BF16 multidimensional zeros, ones, and reshaping."""
+    """BF16 multidimensional zeros, ones, and reshaping."""
     z = knp.zeros((3, 4), dtype=knp.bfloat16)
     assert z.dtype == "bfloat16"
     assert z.shape == (3, 4)
@@ -34,7 +34,7 @@ def test_bf16_zeros_ones_multidim():
     assert all(x == 1.0 for row in o.tolist() for x in row)
 
 def test_bf16_vector_arithmetic():
-    """Phase 165: BFloat16 Vector Math (+, -, *, /) and Reductions."""
+    """BFloat16 Vector Math (+, -, *, /) and Reductions."""
     a = knp.array([1.0, 2.0, 3.0, 4.0], dtype=knp.bfloat16)
     b = knp.array([0.5, 1.5, 2.5, 3.5], dtype=knp.bfloat16)
     
@@ -59,7 +59,7 @@ def test_bf16_vector_arithmetic():
     assert [round(x, 2) for x in c_div.tolist()] == [2.0, 1.34, 1.2, 1.14]
 
 def test_bf16_type_promotion():
-    """Phase 165: Type promotion rules for BFloat16."""
+    """Type promotion rules for BFloat16."""
     bf = knp.array([1.0, 2.0], dtype=knp.bfloat16)
     f32 = knp.array([3.0, 4.0], dtype=knp.float32)
     f64 = knp.array([5.0, 6.0], dtype=knp.float64)
@@ -79,7 +79,7 @@ def test_bf16_type_promotion():
     assert casted_back.dtype == "bfloat16"
 
 def test_bf16_pytorch_dlpack_zero_copy():
-    """Phase 165/166: Bidirectional zero-copy DLPack interop with torch.bfloat16."""
+    """Bidirectional zero-copy DLPack interop with torch.bfloat16."""
     try:
         import torch
     except ImportError:
@@ -101,7 +101,7 @@ def test_bf16_pytorch_dlpack_zero_copy():
     assert torch.allclose(t, t2)
 
 def test_int8_quantization_symmetric():
-    """Phase 166: INT8 Symmetric Quantization and Dequantization."""
+    """INT8 Symmetric Quantization and Dequantization."""
     orig = knp.array([-10.0, -5.0, 0.0, 5.0, 10.0], dtype=knp.float32)
     q_arr, scale, zp = knp.quantize_int8(orig, symmetric=True)
     
@@ -114,7 +114,7 @@ def test_int8_quantization_symmetric():
         assert abs(o - d) <= scale * 1.5
 
 def test_int8_quantization_asymmetric():
-    """Phase 166: INT8 Asymmetric Quantization and Dequantization."""
+    """INT8 Asymmetric Quantization and Dequantization."""
     orig = knp.array([2.0, 3.5, 7.0, 11.2, 15.0], dtype=knp.float32)
     q_arr, scale, zp = knp.quantize_int8(orig, symmetric=False)
     
@@ -126,7 +126,7 @@ def test_int8_quantization_asymmetric():
         assert abs(o - d) <= scale * 1.5
 
 def test_int4_packed_quantization():
-    """Phase 167: 4-Bit Sub-Byte Packed Quantization (INT4 / Q4_0)."""
+    """4-Bit Sub-Byte Packed Quantization (INT4 / Q4_0)."""
     raw_vals = [float(i) * 0.5 for i in range(32)]
     orig = knp.array(raw_vals, dtype=knp.float32)
     
@@ -147,7 +147,7 @@ def test_int4_packed_quantization():
         assert abs(o - d) <= 1.0
 
 def test_fp8_e4m3_and_e5m2_formats():
-    """Phase 168: Microscaling FP8 E4M3 and E5M2 Formats."""
+    """Microscaling FP8 E4M3 and E5M2 Formats."""
     data = [1.0, 2.0, -0.5, 4.0]
     
     # FP8 E4M3
@@ -177,7 +177,7 @@ def test_fp8_e4m3_and_e5m2_formats():
     assert c_f32.dtype == "float32"
 
 def test_fused_dynamic_dequantize_matmul():
-    """Phase 169 & 170: Fused Dequantize-MatMul Mixed-Precision GEMM."""
+    """Fused Dequantize-MatMul Mixed-Precision GEMM."""
     A = knp.array([[1.0, 2.0], [3.0, 4.0]], dtype="float32")
     W = knp.array([[0.5, -1.0], [2.0, 1.5]], dtype="float32")
     

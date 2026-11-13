@@ -10,7 +10,7 @@ namespace openkl {
 namespace quant {
 
 // ============================================================================
-// Phase 271: Activation-Aware Weight Quantization (AWQ)
+// Activation-Aware Weight Quantization (AWQ)
 // ============================================================================
 
 struct AWQQuantResult {

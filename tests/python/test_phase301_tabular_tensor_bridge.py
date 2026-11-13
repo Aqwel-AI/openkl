@@ -1,5 +1,5 @@
 """
-Test Suite for Phase 301: Zero-Copy Tabular <-> Tensor Bridge
+Test Suite for Zero-Copy Tabular <-> Tensor Bridge
 Validates bidirectional zero-copy views, pointer identity, live mutation,
 single-column 1D views, and copy-fallback semantics between DataFrame and NDArray.
 """

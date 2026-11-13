@@ -1,5 +1,5 @@
 """
-Phase 70: CPU-Only Fallback & Accelerator Inspection Tests.
+ CPU-Only Fallback & Accelerator Inspection Tests.
 """
 import os
 import sys

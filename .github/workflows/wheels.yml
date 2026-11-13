@@ -23,8 +23,6 @@ jobs:
             arch: arm64
           - os: macos-15-intel
             arch: x86_64
-          - os: windows-2022
-            arch: AMD64
 
     steps:
       - name: Checkout Code
@@ -38,15 +36,6 @@ jobs:
       - name: Install build tools
         run: |
           python -m pip install --upgrade pip build
-
-      - name: Install Windows zlib
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install zlib:x64-windows-static-md
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $toolchain = ($env:VCPKG_INSTALLATION_ROOT -replace '\\', '/') + '/scripts/buildsystems/vcpkg.cmake'
-          "CMAKE_ARGS=-DCMAKE_TOOLCHAIN_FILE=$toolchain -DVCPKG_TARGET_TRIPLET=x64-windows-static-md" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Build binary wheels with cibuildwheel
         uses: pypa/cibuildwheel@79b0dd328794e1180a7268444d46cdf12e1abd01

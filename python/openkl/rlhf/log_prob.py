@@ -1,5 +1,5 @@
 """
-OpenKL Sequence Log-Likelihood & Logit Cross-Entropy with Masking (Track O, Phase 276).
+OpenKL Sequence Log-Likelihood & Logit Cross-Entropy with Masking .
 """
 
 from typing import Optional, Any

@@ -1,5 +1,5 @@
 """
-TPC-H SF1 & ClickBench Analytical Benchmark Script (Phase 66).
+TPC-H SF1 & ClickBench Analytical Benchmark Script .
 Provides a reproducible benchmark comparing OpenKL against Pandas and Polars on:
 - TPC-H Q1: Pricing Summary Report Query (Filtering, Aggregations, GroupBy)
 - TPC-H Q6: Forecasting Revenue Change Query (Multi-attribute range filter & Sum)

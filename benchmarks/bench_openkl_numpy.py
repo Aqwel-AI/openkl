@@ -99,7 +99,7 @@ def main():
     t_bc_kl = time_fn(lambda: grid_col_kl + grid_row_kl, iters=5)
     results.append(("4000x4000 Outer Grid Broadcast Add", t_bc_np, t_bc_kl))
 
-    # Function Vectorization (Phase 117): lambda x, y: x**2 + 2*y + 1
+    # Function Vectorization : lambda x, y: x**2 + 2*y + 1
     v_fn = lambda x, y: x**2 + 2*y + 1
     v_x_np = np.random.randn(50_000).astype(np.float64)
     v_y_np = np.random.randn(50_000).astype(np.float64)

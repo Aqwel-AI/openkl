@@ -1,5 +1,5 @@
 """
-Unit tests for Phase 292: Zero-Copy Heterogeneous Co-Execution & Cross-Device Operator Fusion (TSK-292).
+Unit tests for Zero-Copy Heterogeneous Co-Execution & Cross-Device Operator Fusion.
 """
 
 import pytest

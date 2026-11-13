@@ -15,7 +15,7 @@ enum class DiscretizeMethod {
     Euler         // First-order forward Euler: I + delta * A
 };
 
-// Phase 262: State-Space Discretization
+// State-Space Discretization
 // Computes discrete A_bar given delta and diagonal continuous A:
 // A_bar = exp(delta * A)
 // delta shape: [B, D, L] or [D] or [B, D]

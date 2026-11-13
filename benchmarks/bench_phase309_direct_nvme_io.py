@@ -1,5 +1,5 @@
 """
-Microbenchmark for Phase 309: Direct NVMe Asynchronous Bypass-I/O Streaming Tensors.
+Microbenchmark for Direct NVMe Asynchronous Bypass-I/O Streaming Tensors.
 Measures direct sequential read/write bandwidth and async streaming prefetch throughput (GB/s)
 bypassing OS buffer cache (F_NOCACHE / O_DIRECT).
 """
@@ -63,7 +63,7 @@ def bench_direct_nvme_io():
 
 if __name__ == "__main__":
     print("=" * 65)
-    print("  Phase 309: Direct NVMe Bypass-I/O Streaming Microbenchmark   ")
+    print(" Direct NVMe Bypass-I/O Streaming Microbenchmark   ")
     print("=" * 65)
     bench_direct_nvme_io()
     print("=" * 65)

@@ -21,7 +21,7 @@ struct HNSWConfig {
 };
 
 /**
- * Phase 248: Hierarchical Navigable Small World (HNSW) Graph Index.
+ * Hierarchical Navigable Small World (HNSW) Graph Index.
  * Multi-layer proximity graph with logarithmic query complexity O(log N)
  * and sub-millisecond Approximate Nearest Neighbor (ANN) search.
  */

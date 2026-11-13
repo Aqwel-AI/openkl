@@ -275,12 +275,12 @@ class SqrtBackward(Node):
         return grad / two_sqrt
 
 # =========================================================================
-# Phase 304: Relational Algebra & SQL Autograd Nodes
+# Relational Algebra & SQL Autograd Nodes
 # =========================================================================
 
 class GroupBySumBackward(Node):
     """
-    Phase 304: Reverse-mode gradient for GroupBy-Sum.
+     Reverse-mode gradient for GroupBy-Sum.
     d(GroupBySum(X)) / d(X_i) = 1 for the corresponding group.
     """
     def __init__(self, x_input: Any, group_ids: np.ndarray, num_groups: int):
@@ -316,7 +316,7 @@ class GroupBySumBackward(Node):
 
 class GroupByMeanBackward(Node):
     """
-    Phase 304: Reverse-mode gradient for GroupBy-Mean.
+     Reverse-mode gradient for GroupBy-Mean.
     d(GroupByMean(X)) / d(X_i) = 1 / group_count[group_id[i]].
     """
     def __init__(self, x_input: Any, group_ids: np.ndarray, group_counts: np.ndarray):
@@ -353,7 +353,7 @@ class GroupByMeanBackward(Node):
 
 class JoinBackward(Node):
     """
-    Phase 304: Reverse-mode gradient for Relational Joins.
+     Reverse-mode gradient for Relational Joins.
     Scatter-adds output gradients back to matching left and right table row positions.
     """
     def __init__(self, left_input: Any, right_input: Any, left_indices: np.ndarray, right_indices: np.ndarray):
@@ -400,7 +400,7 @@ class JoinBackward(Node):
 
 class FilterBackward(Node):
     """
-    Phase 304: Reverse-mode gradient for Hard Filtering.
+     Reverse-mode gradient for Hard Filtering.
     Scatter gradients back into the original table rows; unselected rows get gradient 0.
     """
     def __init__(self, x_input: Any, selected_indices: np.ndarray, total_rows: int):
@@ -437,7 +437,7 @@ class FilterBackward(Node):
 
 class SoftFilterBackward(Node):
     """
-    Phase 304: Reverse-mode subgradient for Soft Differentiable Filtering.
+     Reverse-mode subgradient for Soft Differentiable Filtering.
     y = x * sigmoid(beta * (cond - threshold))
     """
     def __init__(self, x_input: Any, cond_input: Any, weights: np.ndarray, beta: float):
@@ -483,7 +483,7 @@ def backward(root: Any, gradient: Optional[Any] = None) -> None:
     """
     Executes backpropagation starting from root node down the DAG.
     Accumulates vector-Jacobian products into tensor.grad / series.grad attributes.
-    Supports both N-D tensors and tabular DataFrame/Series expressions (Phase 304).
+    Supports both N-D tensors and tabular DataFrame/Series expressions .
     """
     if not getattr(root, "requires_grad", False):
         raise RuntimeError("backward() called on a tensor or series that does not require grad.")

@@ -1,5 +1,5 @@
 """
-Real-Time Event Streaming & Kafka Micro-Batching Engine (Phase 22).
+Real-Time Event Streaming & Kafka Micro-Batching Engine .
 
 Provides:
 - Native lock-free streaming ring buffer ingestion

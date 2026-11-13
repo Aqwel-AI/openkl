@@ -1,5 +1,5 @@
 """
-OpenKL Phase 295: Non-Blocking Asynchronous Command Queues & Stream Pipelining.
+OpenKL Non-Blocking Asynchronous Command Queues & Stream Pipelining.
 """
 
 from __future__ import annotations

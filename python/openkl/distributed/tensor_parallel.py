@@ -1,5 +1,5 @@
 """
-OpenKL Distributed Tensor Parallelism (Phase 213).
+OpenKL Distributed Tensor Parallelism .
 Implements Megatron-LM style ColumnParallelLinear, RowParallelLinear, and
 TensorParallelMLP with optimal communication overlapping (1 AllReduce forward / 1 AllReduce backward).
 """
@@ -14,7 +14,7 @@ from .collectives import all_reduce, all_gather
 
 class ColumnParallelLinear(Module):
     """
-    Phase 213: Megatron-LM Column-Parallel Linear Layer.
+     Megatron-LM Column-Parallel Linear Layer.
     Partitions weight matrix W [out_features, in_features] along dimension 0 (output features).
     Each device i holds W_i [out_features / K, in_features].
     """
@@ -76,7 +76,7 @@ class ColumnParallelLinear(Module):
 
 class RowParallelLinear(Module):
     """
-    Phase 213: Megatron-LM Row-Parallel Linear Layer.
+     Megatron-LM Row-Parallel Linear Layer.
     Partitions weight matrix W [out_features, in_features] along dimension 1 (input features).
     Each device i holds W_i [out_features, in_features / K].
     Performs exactly ONE AllReduce(sum) across devices to produce the final output.
@@ -136,7 +136,7 @@ class RowParallelLinear(Module):
 
 class TensorParallelMLP(Module):
     """
-    Phase 213: End-to-End Megatron-LM Tensor Parallel MLP Block.
+     End-to-End Megatron-LM Tensor Parallel MLP Block.
     ColumnParallelLinear -> Activation -> RowParallelLinear.
     Guarantees exactly ONE AllReduce communication collective across the whole block!
     """

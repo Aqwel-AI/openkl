@@ -1,5 +1,5 @@
 """
-Apache Arrow Flight SQL Remote Server & High-Throughput gRPC Query Engine (Phase 21).
+Apache Arrow Flight SQL Remote Server & High-Throughput gRPC Query Engine .
 
 Provides:
 - Standalone in-memory Arrow Flight SQL server (openkl-server)

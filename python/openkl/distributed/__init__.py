@@ -7,7 +7,7 @@ from .federated import *
 from .consensus import *
 from .partitioning import *
 
-# Track D: Distributed Multi-Node SPMD, Mesh Device Topologies & Tensor Parallelism (Phases 211–215)
+# Distributed Multi-Node SPMD, Mesh Device Topologies & Tensor Parallelism
 from .mesh import DeviceMesh, Placement, Shard, Replicate, Partial, DTensor, distribute_tensor
 from .collectives import all_reduce, all_gather, reduce_scatter, broadcast, send, recv
 from .tensor_parallel import ColumnParallelLinear, RowParallelLinear, TensorParallelMLP
@@ -20,7 +20,6 @@ __all__ = [
     'Partition', 'PartitionSet', 'row_slice_partition', 'hash_partition', 'round_robin_partition',
     'RaftNode', 'RaftCluster', 'ConsensusCoordinator',
     'FederatedEngine', 'federated_sql',
-    # Track D
     'DeviceMesh', 'Placement', 'Shard', 'Replicate', 'Partial', 'DTensor', 'distribute_tensor',
     'all_reduce', 'all_gather', 'reduce_scatter', 'broadcast', 'send', 'recv',
     'ColumnParallelLinear', 'RowParallelLinear', 'TensorParallelMLP',

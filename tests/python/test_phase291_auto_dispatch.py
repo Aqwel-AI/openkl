@@ -1,5 +1,5 @@
 """
-Unit tests for Phase 291: Adaptive Workload Thresholding & Auto Device Dispatch (TSK-291).
+Unit tests for Adaptive Workload Thresholding & Auto Device Dispatch.
 """
 
 import pytest

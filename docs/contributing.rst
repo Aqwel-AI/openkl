@@ -49,7 +49,10 @@ The release validation workflow checks package/runtime versions, builds source
 and native wheels, smoke-tests installations, checks metadata, and generates
 installed-environment inventory evidence. Manual workflow dispatch does not
 publish. Version-tag publishing requires successful dependencies plus configured
-GitHub/PyPI trusted publishing for the ``pypi`` environment.
+GitHub/PyPI trusted publishing for the ``pypi`` environment. The publisher
+that matches this repository is owner ``Aksel588``, repository ``OpenKL``,
+workflow file ``release.yml``, and environment ``pypi``. Do not add a second
+publishing workflow.
 
 Public package tags match the Python package version. The UI display version is
 independent. Do not push a tag merely to test the workflow. Windows and each

@@ -24,7 +24,7 @@ from openkl.vector import (
 
 
 # =============================================================================
-# Phase 246: High-Throughput Distance Kernels & Metric Engine
+# High-Throughput Distance Kernels & Metric Engine
 # =============================================================================
 
 def test_phase246_single_vector_distances():
@@ -108,7 +108,7 @@ def test_phase246_batch_top_k():
 
 
 # =============================================================================
-# Phase 247: Product Quantization (PQ) & Quantized Inverted File Index (IVF-PQ)
+# Product Quantization (PQ) & Quantized Inverted File Index (IVF-PQ)
 # =============================================================================
 
 def test_phase247_product_quantizer_compression_and_adc():
@@ -173,7 +173,7 @@ def test_phase247_ivf_pq_index_search():
 
 
 # =============================================================================
-# Phase 248: Hierarchical Navigable Small World (HNSW)
+# Hierarchical Navigable Small World (HNSW)
 # =============================================================================
 
 def test_phase248_hnsw_construction_and_recall():
@@ -227,7 +227,7 @@ def test_phase248_hnsw_incremental_add():
 
 
 # =============================================================================
-# Phase 249: Hybrid Dense-Sparse RAG Search (BM25 + HNSW + RRF)
+# Hybrid Dense-Sparse RAG Search (BM25 + HNSW + RRF)
 # =============================================================================
 
 def test_phase249_bm25_lexical_search():
@@ -290,7 +290,7 @@ def test_phase249_hybrid_rag_fusion():
 
 
 # =============================================================================
-# Phase 250: Unified Vector Search Engine
+# Unified Vector Search Engine
 # =============================================================================
 
 def test_phase250_unified_vector_index_flat():

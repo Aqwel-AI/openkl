@@ -22,7 +22,7 @@ ODESolverMethod parse_ode_solver_method(const std::string& method);
 std::string ode_solver_method_to_string(ODESolverMethod method);
 
 // ============================================================================
-// Phase 266: Optimal Transport (OT) Displacement Interpolants & Flow Solvers
+// Optimal Transport (OT) Displacement Interpolants & Flow Solvers
 // ============================================================================
 
 // Linear Optimal Transport (OT) displacement interpolant:

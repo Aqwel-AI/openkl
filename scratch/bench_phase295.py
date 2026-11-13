@@ -60,7 +60,7 @@ def benchmark_event_timing():
 
 def main():
     print("=" * 84)
-    print("OpenKL Phase 295: Non-Blocking Asynchronous Command Queues & Stream Pipelining")
+    print("OpenKL Non-Blocking Asynchronous Command Queues & Stream Pipelining")
     print("=" * 84)
 
     # 1. Dispatch latency

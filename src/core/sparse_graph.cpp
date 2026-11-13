@@ -9,7 +9,7 @@ namespace openkl {
 namespace sparse {
 
 // ============================================================================
-// Phase 240: Graph Laplacian Implementation
+// Graph Laplacian Implementation
 // ============================================================================
 
 std::shared_ptr<CSRMatrix> graph_laplacian(const CSRMatrix& adj, bool normalized) {
@@ -105,7 +105,7 @@ std::shared_ptr<CSRMatrix> graph_laplacian(const CSRMatrix& adj, bool normalized
 }
 
 // ============================================================================
-// Phase 240: Kipf & Welling GCN Adjacency Normalization
+// Kipf & Welling GCN Adjacency Normalization
 // ============================================================================
 
 std::shared_ptr<CSRMatrix> gcn_norm(const CSRMatrix& adj, bool add_self_loops) {
@@ -177,7 +177,7 @@ std::shared_ptr<CSRMatrix> gcn_norm(const CSRMatrix& adj, bool add_self_loops) {
 }
 
 // ============================================================================
-// Phase 240: Adjacency From Edge Lists
+// Adjacency From Edge Lists
 // ============================================================================
 
 std::shared_ptr<CSRMatrix> adjacency_from_edges(const NDArray& src,

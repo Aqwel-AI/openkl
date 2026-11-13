@@ -1,5 +1,5 @@
 """
-Multi-Query Subexpression Merging & Common Plan Elimination (Phase 285).
+Multi-Query Subexpression Merging & Common Plan Elimination .
 Multi-Query DAG optimization and shared-memory scan pipelines.
 """
 

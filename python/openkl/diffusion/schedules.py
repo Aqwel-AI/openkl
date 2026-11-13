@@ -1,5 +1,5 @@
 """
-OpenKL Discrete Noise Schedules & SDE/ODE Diffusion Integrators (Track M, Phase 267).
+OpenKL Discrete Noise Schedules & SDE/ODE Diffusion Integrators .
 
 Provides variance schedules (Linear, Cosine, Sigmoid, ScaledLinear),
 forward diffusion sampling (q_sample), stochastic DDPM and deterministic DDIM steps,

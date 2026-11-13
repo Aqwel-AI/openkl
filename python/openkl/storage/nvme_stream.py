@@ -1,4 +1,4 @@
-"""GPUDirect Storage (GDS) & NVMe Direct Streaming Engine for OpenKL (Phase 18).
+"""GPUDirect Storage (GDS) & NVMe Direct Streaming Engine for OpenKL .
 
 Provides direct asynchronous NVMe sector reads, Apple Metal GPU direct
 memory-mapped unified streaming, and bounded-memory execution profile (<4 GB RAM)

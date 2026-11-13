@@ -1,5 +1,5 @@
 """
-OpenKL Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator (Phase 57)
+OpenKL Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator
 Provides bounded-memory aggregation for massive datasets:
 - Automatically partitions billions of keys into L3-cache-resident 256-way radix partitions.
 - Spills overflow partitions to NVMe storage when memory budget or key limit is reached.

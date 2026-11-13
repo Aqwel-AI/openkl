@@ -8,7 +8,7 @@ namespace openkl {
 namespace rlhf {
 
 // ============================================================================
-// Phase 276: Sequence Log-Likelihood & Logit Cross-Entropy with Masking
+// Sequence Log-Likelihood & Logit Cross-Entropy with Masking
 // ============================================================================
 
 struct SequenceLogProbResult {

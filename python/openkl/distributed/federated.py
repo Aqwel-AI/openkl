@@ -1,5 +1,5 @@
 """
-Federated Query Engine (Phase 26).
+Federated Query Engine .
 
 Enables single SQL query execution across heterogeneous enterprise storage:
 - Local memory / NVMe streaming tables

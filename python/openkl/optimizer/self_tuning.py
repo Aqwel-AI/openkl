@@ -1,5 +1,5 @@
 """
-Self-Tuning Secondary Indices & Automatic Materialized Views (Phase 284).
+Self-Tuning Secondary Indices & Automatic Materialized Views .
 Bit-Sliced Indexing, Workload Frequency Analysis, and Incremental View Maintenance.
 """
 

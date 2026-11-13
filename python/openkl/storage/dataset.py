@@ -50,6 +50,12 @@ class DiskDataset:
     def close(self):
         self._connection.close()
 
+    @property
+    def custom(self):
+        """Exact batch profiling and contract validation of read-only query results."""
+        from..analytics.custom.batch import DiskDiagnostics
+        return DiskDiagnostics(self)
+
     @staticmethod
     def _batch_size(value):
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:

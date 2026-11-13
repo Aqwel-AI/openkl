@@ -1,12 +1,12 @@
 """
-OpenKL Multi-Modal Vision & Audio Tensor Pipeline (Track K, Phases 256–260).
+OpenKL Multi-Modal Vision & Audio Tensor Pipeline .
 
 Provides end-to-end tensor transformations for vision and audio:
-- Phase 256: Windowing (Hann, Hamming, Blackman, Bartlett, Kaiser), STFT, ISTFT, Spectrograms
-- Phase 257: Mel-Scale Filterbanks, Log-Mel Spectrograms, MFCC Features & Deltas
-- Phase 258: Spatial Transformations, affine_grid, grid_sample, resize, rotate, translate, scale
-- Phase 259: Vectorized Color Conversions (RGB, BGR, Grayscale, HSV), Color Jitter, Normalize, Flips, Crops
-- Phase 260: Multi-Modal Dataset, TensorDataset, and Prefetching DataLoader
+- Windowing (Hann, Hamming, Blackman, Bartlett, Kaiser), STFT, ISTFT, Spectrograms
+- Mel-Scale Filterbanks, Log-Mel Spectrograms, MFCC Features & Deltas
+- Spatial Transformations, affine_grid, grid_sample, resize, rotate, translate, scale
+- Vectorized Color Conversions (RGB, BGR, Grayscale, HSV), Color Jitter, Normalize, Flips, Crops
+- Multi-Modal Dataset, TensorDataset, and Prefetching DataLoader
 """
 
 from .audio import (

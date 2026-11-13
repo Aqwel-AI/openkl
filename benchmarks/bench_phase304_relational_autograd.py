@@ -4,7 +4,7 @@ import openkl as okl
 
 def run_benchmarks():
     print("=" * 70)
-    print("   OpenKL Phase 304: Relational Autograd & Subgradient Benchmark   ")
+    print("   OpenKL Relational Autograd & Subgradient Benchmark   ")
     print("=" * 70)
 
     n_rows = 500_000

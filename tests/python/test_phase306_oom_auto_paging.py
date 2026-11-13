@@ -1,6 +1,6 @@
 """
-Test Suite for Phase 306: Transparent Memory Tiering & Automatic NVMe OOM Paging
-Track T: Heterogeneous Memory Resilience & Co-Execution
+Test Suite for Transparent Memory Tiering & Automatic NVMe OOM Paging
+: Heterogeneous Memory Resilience & Co-Execution
 Validates that OpenKL eliminates OutOfMemoryError and SIGKILL crashes by segmenting
 tensor buffers into virtual memory pages and automatically evacuating LRU pages to NVMe.
 """

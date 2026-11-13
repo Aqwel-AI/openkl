@@ -1,5 +1,5 @@
 """
-Zero-Copy Inter-Process Shared Memory (IPC) & Memory-Mapped Ring-Buffers (Phase 27).
+Zero-Copy Inter-Process Shared Memory (IPC) & Memory-Mapped Ring-Buffers .
 
 Allows multiple independent OS processes (Python workers, microservices) to query
 the same in-memory openkl.Table with zero memory duplication at memory bus speeds (100+ GB/s).
@@ -193,7 +193,7 @@ class SharedMemoryRingBuffer:
                 pass
 
 
-# Phase 308: Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC
+# Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC
 try:
     from ..ipc import SharedTensorQueue, RingQueue, IPCTensorRingBuffer
 except Exception:

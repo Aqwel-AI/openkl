@@ -24,17 +24,22 @@ DEVICES = ("auto", "cpu", "metal", "cuda", "hip")
 HELP = """Python: expressions, assignments, or multiline code. okl and np are available.
 SQL: select SQL mode (F3), then query a loaded dataset by its name.
 
-/load "path/to/data.csv" [name]    Load CSV/Parquet; default name: tbl
-/datasets                         List dataset names and shapes
-/inspect name                     Preview a dataset and its schema
-/device auto|cpu|metal|cuda|hip    Change execution preference
-/mode python|sql                  Change input mode
-/settings                         All preferences and available commands
-/info                             CLI version, system, backends, and preferences
-/clear                            Clear the conversation
-/reset                            Restart the code workspace
-/help                             Show this help
-/exit                             Close OpenKL
+/load "path/to/data.csv" [name] Load CSV/Parquet; default name: tbl
+/save name "path/to/out.parquet" Write one dataset to CSV or Parquet
+/datasets List dataset names and shapes
+/inspect name Preview a dataset and its schema
+/drop name Remove one loaded dataset
+/vars List names kept between runs
+/sql SELECT... Run one SQL query without switching mode
+/history Show recent inputs
+/device auto|cpu|metal|cuda|hip Change execution preference
+/mode python|sql Change input mode
+/settings All preferences and available commands
+/info CLI version, system, backends, and preferences
+/clear Clear the conversation
+/reset Restart the code workspace
+/help Show this help
+/exit Close OpenKL
 
 F2 settings · F3 Python/SQL · F4 datasets · F6 conversation/prompt
 Enter run · Alt+Enter newline · Tab complete · Ctrl+C stop/clear · Ctrl+Q quit
@@ -95,7 +100,7 @@ class Workspace:
             if not name.isidentifier() or keyword.iskeyword(name) or name.startswith("_") or name in ("np", "okl"):
                 raise ValueError("Choose a Python identifier other than np, okl, or an underscore-prefixed name.")
             if name in self.namespace:
-                raise ValueError(f"{name!r} already exists. Choose another name or /reset the workspace.")
+                raise ValueError(f"{name!r} already exists. Choose another name, /drop it, or /reset the workspace.")
             path = Path(parts[1]).expanduser()
             reader = {".csv": self.okl.read_csv, ".parquet": self.okl.read_parquet}.get(path.suffix.lower())
             if reader is None:
@@ -108,8 +113,41 @@ class Workspace:
         elif parts[0] == "/inspect" and len(parts) == 2:
             value = self.namespace[parts[1]]
             print(f"{parts[1]}: {getattr(value, 'shape', '')}\n{getattr(value, 'dtypes', '')}\n{self._preview(value, rows)}")
+        elif parts[0] == "/vars" and len(parts) == 1:
+            names = [name for name in self.namespace if not name.startswith("_") and name not in ("okl", "np")]
+            if not names:
+                print("No user variables. okl and np are always available.")
+            else:
+                print("\n".join(f"{name} dataset" if name in self.datasets else name for name in sorted(names)))
+        elif parts[0] == "/drop" and len(parts) == 2:
+            name = parts[1]
+            if name not in self.datasets:
+                raise ValueError(f"{name} is not a loaded dataset. Use /datasets.")
+            del self.datasets[name]
+            self.namespace.pop(name, None)
+            print(f"Dropped {name}.")
+        elif parts[0] == "/save" and len(parts) == 3:
+            name, raw_path = parts[1], parts[2]
+            if name not in self.datasets:
+                raise ValueError(f"{name} is not a loaded dataset. Use /datasets.")
+            path = Path(raw_path).expanduser()
+            suffix = path.suffix.lower()
+            if suffix not in (".csv", ".parquet"):
+                raise ValueError("Save as a.csv or.parquet file.")
+            if not path.parent.exists():
+                raise ValueError(f"Directory does not exist: {path.parent}")
+            method = getattr(self.datasets[name], "to_csv" if suffix == ".csv" else "to_parquet", None)
+            if not callable(method):
+                raise ValueError(f"{name} cannot be saved as a {suffix} file.")
+            method(str(path))
+            print(f"Saved {name} to {path}")
         else:
             raise ValueError("Unknown command or arguments. Use /help.")
+
+    def _run_sql(self, source, rows):
+        result = eval("_sql(_text)", self.namespace, {"_sql": self.okl.sql, "_text": source})
+        self.namespace["result"] = result
+        print(self._preview(result, rows))
 
     def execute(self, request):
         source = request["source"]
@@ -138,16 +176,18 @@ class Workspace:
                 with contextlib.redirect_stdout(capture), contextlib.redirect_stderr(capture):
                     try:
                         with self.okl.device(device), profiler:
-                            if source.lstrip().startswith("/"):
+                            head, _, query = source.lstrip().partition(" ")
+                            if head == "/sql":
+                                if not query.strip():
+                                    raise ValueError("Usage: /sql SELECT...")
+                                self._run_sql(query.strip(), rows)
+                            elif source.lstrip().startswith("/"):
                                 self._command(source, rows, device)
                             elif request.get("mode", "python") == "sql":
                                 # SQL discovers tables in its caller's scope.
                                 # Keep names such as 'query' usable as datasets,
                                 # without colliding with sql() keyword arguments.
-                                result = eval("_sql(_text)", self.namespace,
-                                              {"_sql": self.okl.sql, "_text": source})
-                                self.namespace["result"] = result
-                                print(self._preview(result, rows))
+                                self._run_sql(source, rows)
                             else:
                                 tree = ast.parse(source, filename="<openkl>", mode="exec")
                                 last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None

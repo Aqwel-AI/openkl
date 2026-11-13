@@ -29,7 +29,7 @@ from openkl.distributed import (
 )
 
 # --------------------------------------------------------------------------
-# Test 1: DeviceMesh 1D & 2D Topologies & Coordinate Mapping (Phase 211)
+# Test 1: DeviceMesh 1D & 2D Topologies & Coordinate Mapping
 # --------------------------------------------------------------------------
 def test_device_mesh_1d_and_2d_topologies():
     # 1. 1D Mesh Topology
@@ -68,7 +68,7 @@ def test_device_mesh_1d_and_2d_topologies():
     assert tp_slice_2 == [12, 15]
 
 # --------------------------------------------------------------------------
-# Test 2: DTensor 1D Sharding, Placements & Full Tensor Roundtrip (Phase 211)
+# Test 2: DTensor 1D Sharding, Placements & Full Tensor Roundtrip
 # --------------------------------------------------------------------------
 def test_dtensor_sharding_and_gather_roundtrip():
     mesh = DeviceMesh([2], [0, 1])
@@ -116,7 +116,7 @@ def test_dtensor_sharding_and_gather_roundtrip():
     np.testing.assert_array_equal(dt_rep.full_tensor().to_numpy(), orig_np)
 
 # --------------------------------------------------------------------------
-# Test 3: DTensor 2D Mesh Sharding [Shard(0), Shard(1)] (Phase 211)
+# Test 3: DTensor 2D Mesh Sharding [Shard(0), Shard(1)]
 # --------------------------------------------------------------------------
 def test_dtensor_2d_mesh_dp_tp():
     # 2x2 grid (4 devices): DP=2, TP=2
@@ -147,7 +147,7 @@ def test_dtensor_2d_mesh_dp_tp():
     np.testing.assert_array_equal(reconstructed.to_numpy(), orig_np)
 
 # --------------------------------------------------------------------------
-# Test 4: Collective AllReduce (Phase 212)
+# Test 4: Collective AllReduce
 # --------------------------------------------------------------------------
 def test_collectives_all_reduce():
     t1_np = np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float32)
@@ -180,7 +180,7 @@ def test_collectives_all_reduce():
     np.testing.assert_array_equal(all_red_dt.to_local(1).to_numpy(), expected_sum)
 
 # --------------------------------------------------------------------------
-# Test 5: AllGather, ReduceScatter, Broadcast & P2P (Phase 212)
+# Test 5: AllGather, ReduceScatter, Broadcast & P2P
 # --------------------------------------------------------------------------
 def test_collectives_all_gather_and_reduce_scatter():
     s1_np = np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float32)
@@ -220,7 +220,7 @@ def test_collectives_all_gather_and_reduce_scatter():
     np.testing.assert_array_equal(recvd.to_numpy(), [42.0, 99.0])
 
 # --------------------------------------------------------------------------
-# Test 6: DTensor SPMD Element-Wise Arithmetic (Phase 211)
+# Test 6: DTensor SPMD Element-Wise Arithmetic
 # --------------------------------------------------------------------------
 def test_dtensor_spmd_elementwise_arithmetic():
     mesh = DeviceMesh([2], [0, 1])
@@ -248,7 +248,7 @@ def test_dtensor_spmd_elementwise_arithmetic():
     np.testing.assert_array_equal(dt_div.full_tensor().to_numpy(), x_np / 2.0)
 
 # --------------------------------------------------------------------------
-# Test 7: DTensor Dynamic Placement Redistribution (Phase 211)
+# Test 7: DTensor Dynamic Placement Redistribution
 # --------------------------------------------------------------------------
 def test_dtensor_redistribution():
     mesh = DeviceMesh([2], [0, 1])
@@ -273,7 +273,7 @@ def test_dtensor_redistribution():
     np.testing.assert_array_equal(dt_shard1.to_local(1).to_numpy(), orig_np[:, 2:])
 
 # --------------------------------------------------------------------------
-# Test 8: Megatron ColumnParallelLinear (Phase 213)
+# Test 8: Megatron ColumnParallelLinear
 # --------------------------------------------------------------------------
 def test_column_parallel_linear():
     mesh = DeviceMesh([2], [0, 1])
@@ -294,7 +294,7 @@ def test_column_parallel_linear():
     assert out_dt.to_local(1).shape == (4, 8)
 
 # --------------------------------------------------------------------------
-# Test 9: Megatron RowParallelLinear (Phase 213)
+# Test 9: Megatron RowParallelLinear
 # --------------------------------------------------------------------------
 def test_row_parallel_linear():
     mesh = DeviceMesh([2], [0, 1])
@@ -306,7 +306,7 @@ def test_row_parallel_linear():
     assert out.shape == (4, 8)
 
 # --------------------------------------------------------------------------
-# Test 10: End-to-End Megatron TensorParallelMLP Numerical Parity (Phase 213)
+# Test 10: End-to-End Megatron TensorParallelMLP Numerical Parity
 # --------------------------------------------------------------------------
 def test_tensor_parallel_mlp_parity():
     mesh = DeviceMesh([2], [0, 1])
@@ -349,7 +349,7 @@ def test_tensor_parallel_mlp_parity():
     np.testing.assert_allclose(y_tp.to_numpy(), y_dense, rtol=1e-4, atol=1e-4)
 
 # --------------------------------------------------------------------------
-# Test 11: Pipeline Parallelism 1F1B Micro-Batch Schedule (Phase 214)
+# Test 11: Pipeline Parallelism 1F1B Micro-Batch Schedule
 # --------------------------------------------------------------------------
 def test_pipeline_parallel_1f1b():
     # 2 Stages: Stage 0 (Linear 8->16) -> Stage 1 (Linear 16->4)
@@ -377,7 +377,7 @@ def test_pipeline_parallel_1f1b():
     assert stage1.module.parameters()[0].grad is not None
 
 # --------------------------------------------------------------------------
-# Test 12: FSDP / ZeRO-3 Parameter Sharding & Gradient Aggregation (Phase 215)
+# Test 12: FSDP / ZeRO-3 Parameter Sharding & Gradient Aggregation
 # --------------------------------------------------------------------------
 def test_fsdp_zero3_parameter_sharding():
     mesh = DeviceMesh([2], [0, 1])

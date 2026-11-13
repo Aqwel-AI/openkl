@@ -29,11 +29,11 @@ data/*.parquet
 data/*.csv
 
 # LaTeX Auxiliary Build Artifacts
-paper/*.aux
-paper/*.log
-paper/*.out
-paper/*.toc
-paper/*.synctex.gz
+paper/**/*.aux
+paper/**/*.log
+paper/**/*.out
+paper/**/*.toc
+paper/**/*.synctex.gz
 paper/page*.png
 paper/openkl_paper.pdf.png
 .coverage

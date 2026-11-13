@@ -10,10 +10,10 @@ from openkl.polyhedral import SymbolicGraph, SymbolicFusionEngine
 
 
 def test_track_v_end_to_end_synthesis_pipeline():
-    """Synthesis Test: Combines Phase 316 (Packager), Phase 317 (MicroServer),
-    Phase 318 (CoW Checkpointing), and Phase 319 (Symbolic Dynamic Shapes)."""
+    """Synthesis Test: Combines(Packager),(MicroServer),
+    (CoW Checkpointing), and(Symbolic Dynamic Shapes)."""
 
-    # 1. Phase 319: Construct a dynamic symbolic computation graph
+    # Construct a dynamic symbolic computation graph
     graph = SymbolicGraph()
     x = graph.placeholder("x", shape=("Batch", 4))
     w = np.ones((2, 4), dtype=np.float32) * 0.5
@@ -25,7 +25,7 @@ def test_track_v_end_to_end_synthesis_pipeline():
     assert kernel.compilation_count == 1
     assert poly_engine.total_recompilations == 0
 
-    # 2. Phase 318: Wrap weights in CoW Checkpointer and verify instant time-travel
+    # Wrap weights in CoW Checkpointer and verify instant time-travel
     chk = CoWCheckpoint({"weights": w, "bias": b})
     init_snap = chk.create_checkpoint("v1.0")
 
@@ -37,7 +37,7 @@ def test_track_v_end_to_end_synthesis_pipeline():
     assert chk.restore(init_snap)
     assert np.allclose(w, np.ones((2, 4), dtype=np.float32) * 0.5)
 
-    # 3. Phase 317: Deploy kernel into In-Engine MicroServer
+    # Deploy kernel into In-Engine MicroServer
     def infer_handler(inputs):
         b_size = len(inputs) // 4
         in_arr = np.array(inputs, dtype=np.float32)
@@ -61,7 +61,7 @@ def test_track_v_end_to_end_synthesis_pipeline():
     assert kernel.compilation_count == 1
     assert poly_engine.total_recompilations == 0
 
-    # 4. Phase 316: Pack the model into a standalone minimal binary
+    # Pack the model into a standalone minimal binary
     spec = ModelSpec()
     spec.input_dim = 4
     spec.output_dim = 2

@@ -1,5 +1,5 @@
 """
-OpenKL Vector Analytics & Search Engine (Phases 246–250).
+OpenKL Vector Analytics & Search Engine .
 
 Provides hardware-accelerated SIMD vector distance kernels, Product Quantization (PQ/IVF-PQ),
 Hierarchical Navigable Small World (HNSW) graph indexing, Dense-Sparse Hybrid RAG search (BM25 + HNSW + RRF),
@@ -91,7 +91,7 @@ def _parse_fusion_mode(mode: Union[str, _openkl.VectorFusionMode]) -> _openkl.Ve
 
 
 # =========================================================================
-# Phase 246: Vector Distance Kernels & Metric Engine
+# Vector Distance Kernels & Metric Engine
 # =========================================================================
 
 def vector_distance(a: Any, b: Any, metric: Union[str, _openkl.DistanceMetric] = "cosine") -> float:
@@ -131,7 +131,7 @@ def batch_top_k(queries: Any, vectors: Any, k: int = 10,
 
 
 # =========================================================================
-# Phase 247: Product Quantization (PQ) & Quantized Inverted File Index (IVF-PQ)
+# Product Quantization (PQ) & Quantized Inverted File Index (IVF-PQ)
 # =========================================================================
 
 class ProductQuantizer:
@@ -235,7 +235,7 @@ class IVFPQIndex:
 
 
 # =========================================================================
-# Phase 248: Hierarchical Navigable Small World (HNSW)
+# Hierarchical Navigable Small World (HNSW)
 # =========================================================================
 
 class HNSWIndex:
@@ -298,7 +298,7 @@ class HNSWIndex:
 
 
 # =========================================================================
-# Phase 249: Hybrid Dense-Sparse RAG Search (BM25 + HNSW + RRF)
+# Hybrid Dense-Sparse RAG Search (BM25 + HNSW + RRF)
 # =========================================================================
 
 class BM25Index:
@@ -383,7 +383,7 @@ class HybridRAGIndex:
 
 
 # =========================================================================
-# Phase 250: Unified Vector Search Engine
+# Unified Vector Search Engine
 # =========================================================================
 
 class UnifiedVectorIndex:

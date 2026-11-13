@@ -10,7 +10,7 @@ namespace openkl {
 namespace diffusion {
 
 // ============================================================================
-// Phase 268: Spatial Cross-Attention & adaLN-Zero Modulation
+// Spatial Cross-Attention & adaLN-Zero Modulation
 // ============================================================================
 
 // Adaptive LayerNorm (adaLN) modulation:

@@ -1,4 +1,4 @@
-"""Synthesis Verification Suite for Track W: Mathematical Determinism, Hardware Traps & Native Telemetry."""
+"""Synthesis Verification Suite for: Mathematical Determinism, Hardware Traps & Native Telemetry."""
 
 import pytest
 import numpy as np

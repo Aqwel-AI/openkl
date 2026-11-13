@@ -1,5 +1,5 @@
 """
-Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader (Phase 36).
+Zero-Copy PyTorch / CUDA-IPC Deep Learning DataLoader .
 
 Provides:
 - High-performance multi-GPU streaming DataLoader feeding PyTorch models directly from OpenKL memory

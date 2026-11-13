@@ -1,5 +1,5 @@
 """
-Tests for Phase 40: Distributed Consensus & Multi-Master ACID Metadata Coordinator (openkl.consensus).
+Tests for Distributed Consensus & Multi-Master ACID Metadata Coordinator (openkl.consensus).
 """
 
 import pytest

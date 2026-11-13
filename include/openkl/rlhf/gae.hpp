@@ -7,7 +7,7 @@ namespace openkl {
 namespace rlhf {
 
 // ============================================================================
-// Phase 278: Generalized Advantage Estimation (GAE-lambda)
+// Generalized Advantage Estimation (GAE-lambda)
 // ============================================================================
 
 struct GAEResult {

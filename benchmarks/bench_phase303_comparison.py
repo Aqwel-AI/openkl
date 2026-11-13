@@ -7,7 +7,7 @@ import openkl as okl
 
 def run_comparison():
     print("=" * 80)
-    print("   OpenKL Phase 303: Vector Search Comparison vs NumPy, PyTorch, Polars, DuckDB   ")
+    print("   OpenKL Vector Search Comparison vs NumPy, PyTorch, Polars, DuckDB   ")
     print("=" * 80)
 
     n_vectors = 100_000
@@ -26,7 +26,7 @@ def run_comparison():
     raw_vectors /= norms
     query = raw_vectors[42].copy()
 
-    # 1. OpenKL (Phase 303 Fused SIMD Kernel on DataFrame)
+    # OpenKL Fused SIMD Kernel on DataFrame)
     df_okl = okl.DataFrame({
         "id": np.arange(n_vectors, dtype=np.int64),
         "embedding": raw_vectors
@@ -118,7 +118,7 @@ def run_comparison():
     print("-" * 80)
     print(f"{'Library / Engine':<22} | {'Latency (Top-10)':<18} | {'Throughput':<22} | {'Speedup':<10}")
     print("-" * 80)
-    print(f"{'OpenKL (Phase 303)':<22} | {okl_time_ms:>13.3f} ms   | {okl_throughput:>15,.0f} vec/s   | {'1.0x (Ref)':<10}")
+    print(f"{'OpenKL ':<22} | {okl_time_ms:>13.3f} ms   | {okl_throughput:>15,.0f} vec/s   | {'1.0x (Ref)':<10}")
     print(f"{'NumPy (BLAS + heap)':<22} | {numpy_time_ms:>13.3f} ms   | {numpy_throughput:>15,.0f} vec/s   | {numpy_time_ms / okl_time_ms:>8.2f}x slower")
     print(f"{'PyTorch (CPU)':<22} | {torch_time_ms:>13.3f} ms   | {torch_throughput:>15,.0f} vec/s   | {torch_time_ms / okl_time_ms:>8.2f}x slower")
     print(f"{'Polars (List to NumPy)':<22} | {polars_time_ms:>13.3f} ms   | {polars_throughput:>15,.0f} vec/s   | {polars_time_ms / okl_time_ms:>8.2f}x slower")

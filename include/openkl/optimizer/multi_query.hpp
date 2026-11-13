@@ -86,7 +86,7 @@ private:
 };
 
 /**
- * Phase 285: Shared Memory Scan Pipeline.
+ * Shared Memory Scan Pipeline.
  * Single producer thread streaming data chunks to K consumer queries with differing filters.
  */
 struct ConsumerFilter {

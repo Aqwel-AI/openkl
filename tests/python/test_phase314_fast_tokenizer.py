@@ -1,5 +1,5 @@
 """
-Unit and integration test suite for Phase 314:
+Unit and integration test suite for
 Bare-Metal Multi-Threaded C++ BPE & WordPiece Tokenizer.
 """
 

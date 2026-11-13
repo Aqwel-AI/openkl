@@ -20,7 +20,7 @@ struct BitNetStats {
 };
 
 /**
- * 1.58-bit Ternary BitNet GEMM Engine (Track U, Phase 311).
+ * 1.58-bit Ternary BitNet GEMM Engine .
  * Weights in {-1, 0, +1} are packed 2 bits per weight (4 weights per byte):
  *   00_2 ->  0
  *   01_2 -> +1

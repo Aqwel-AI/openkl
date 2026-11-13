@@ -111,7 +111,7 @@ public:
     void scatter3d(const NDArray& x, const NDArray& y, const NDArray& z, double s = 4.0, const std::string& color = "blue", double elev = 30.0, double azim = -60.0);
     void surface3d(const NDArray& X, const NDArray& Y, const NDArray& Z, const std::string& cmap = "viridis", double elev = 30.0, double azim = -60.0);
 
-    // Interactive spatial queries (Phase 194)
+    // Interactive spatial queries
     int64_t hit_test(double screen_x, double screen_y, double max_dist = 10.0) const;
     std::vector<int64_t> select_rect(double x0, double y0, double x1, double y1) const;
 

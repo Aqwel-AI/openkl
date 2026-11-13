@@ -1,5 +1,5 @@
 """
-OpenKL In-Browser Test Harness & Benchmark Suite (Phase 230).
+OpenKL In-Browser Test Harness & Benchmark Suite .
 Generates standalone in-browser verification pages and benchmark execution reports.
 """
 

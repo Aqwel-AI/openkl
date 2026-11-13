@@ -1,5 +1,5 @@
 """
-Unit and integration test suite for Phase 313:
+Unit and integration test suite for
 Pure C++ Zero-Copy GGUF (v1-v3) & Safetensors Fast Direct Loader.
 """
 

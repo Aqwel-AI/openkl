@@ -5,8 +5,8 @@ import openkl as okl
 
 def run_benchmarks():
     print("=" * 76)
-    print("   OpenKL Phase 306: Transparent Memory Tiering & Auto-OOM Paging   ")
-    print("      Track T: Heterogeneous Memory Resilience & Co-Execution       ")
+    print("   OpenKL Transparent Memory Tiering & Auto-OOM Paging   ")
+    print(": Heterogeneous Memory Resilience & Co-Execution       ")
     print("=" * 76)
 
     # Test 1: Out-of-Core Virtual Tensor Allocation & Streaming Throughput
@@ -84,7 +84,7 @@ def run_benchmarks():
     print(" NumPy              | Crashes with MemoryError or OS SIGKILL thrashing")
     print(" Polars (In-Memory) | Panics / OS Out-of-Memory SIGKILL")
     print(" DuckDB             | Spills tabular queries, but lacks tensor N-D math")
-    print(" OpenKL (Track T)   | SelfHealingTierManager: Transparent NVMe paging")
+    print(" OpenKL | SelfHealingTierManager: Transparent NVMe paging")
     print("                    | 16x RAM Oversubscription with ZERO errors!")
     print("=" * 76)
 

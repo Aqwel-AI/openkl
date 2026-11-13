@@ -1,6 +1,6 @@
 """
 OpenKL LLM Acceleration Engine (openkl.llm).
-Phase 312: Zero-Copy Paged Key-Value Cache with Native Prefix Tree De-duplication.
+ Zero-Copy Paged Key-Value Cache with Native Prefix Tree De-duplication.
 """
 
 from typing import List, Optional, Tuple, Any

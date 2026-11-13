@@ -2,8 +2,10 @@ Terminal workspace
 ==================
 
 Run ``openkl`` in an interactive terminal, or explicitly use ``openkl ui``.
-The green welcome includes an OPENKL wordmark, the independently versioned
-``0.1.0v`` UI title, and Kilo, the terminal mascot. It is a local Python/SQL
+The green welcome types the OPENKL wordmark one letter at a time, then reveals
+a large Welcome to OpenKL greeting and the command hints. The independently versioned
+``0.1.0v`` UI title follows the wordmark. Input sits in a rounded
+prompt box, with one dim status line underneath. It is a local Python/SQL
 workspace; natural-language AI assistance is not implemented.
 
 Commands
@@ -19,8 +21,13 @@ Commands
    /mode python
    /mode sql
    /load "/path/sales data.csv" sales
+   /save sales "/path/sales.parquet"
    /datasets
    /inspect sales
+   /drop sales
+   /vars
+   /sql SELECT SUM(amount) AS total FROM sales
+   /history
    /clear
    /reset
    /exit
@@ -51,4 +58,7 @@ selection affects future operations, not the placement of existing data.
 Recorded actual devices may differ from the preference because of fallback.
 
 The large welcome becomes compact after output; ``/clear`` restores it on a
-sufficiently large terminal. Smaller terminals use the compact mascot header.
+sufficiently large terminal. Smaller terminals use the compact header.
+``/sql`` runs one query without changing the input mode. ``/drop`` removes one
+loaded dataset, and ``/save`` writes it to CSV or Parquet. ``/vars`` lists names
+kept between runs. ``/history`` shows the latest inputs stored in this folder.

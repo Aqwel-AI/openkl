@@ -1,5 +1,5 @@
 """
-openkl.plot: Hardware-Accelerated Visual Analytics Engine (Phases 151–200).
+openkl.plot: Hardware-Accelerated Visual Analytics Engine .
 Written from scratch in C++20 with Metal/CUDA rasterization pipelines.
 """
 
@@ -166,7 +166,7 @@ class Figure:
 
     def show(self, block: bool = False):
         """
-        Interactive Native Desktop Window & Platform Preview (Phase 191).
+        Interactive Native Desktop Window & Platform Preview .
         """
         with tempfile.NamedTemporaryFile(suffix=".html", delete=False) as tmp:
             tmp_path = tmp.name
@@ -178,7 +178,7 @@ class Figure:
 
     def to_webgpu_html(self, filepath: Optional[str] = None) -> str:
         """
-        WebGPU In-Browser Interactive Canvas Engine (Phase 192).
+        WebGPU In-Browser Interactive Canvas Engine .
         """
         html = f"""<!DOCTYPE html>
 <html>
@@ -206,7 +206,7 @@ initWebGPU();
                 f.write(html)
         return html
 
-    # Jupyter Notebook Inline Display Protocol (Phase 185)
+    # Jupyter Notebook Inline Display Protocol
     def _repr_png_(self) -> bytes:
         return self.to_png_bytes()
 
@@ -217,7 +217,7 @@ initWebGPU();
     def _repr_svg_(self) -> str:
         return self.to_svg()
 
-    # Web & Dashboard Connectors (Phase 189)
+    # Web & Dashboard Connectors
     def to_base64(self) -> str:
         return base64.b64encode(self.to_png_bytes()).decode("ascii")
 
@@ -229,7 +229,7 @@ initWebGPU();
 
 class StreamingPlot:
     """
-    Real-Time Live Streaming Data Visualizer (Phase 193).
+    Real-Time Live Streaming Data Visualizer .
     High-frequency circular ring-buffer visualizer.
     """
     def __init__(self, capacity: int = 1000, width: int = 800, height: int = 400):
@@ -254,7 +254,7 @@ class StreamingPlot:
 
 class LinkedDashboard:
     """
-    Integrated Multi-Plot Dashboard Grid & Linked Brushing (Phase 196).
+    Integrated Multi-Plot Dashboard Grid & Linked Brushing .
     """
     def __init__(self, figures: List[Figure]):
         self.figures = figures
@@ -265,7 +265,7 @@ class LinkedDashboard:
 
 class Animation:
     """
-    High-speed Video & Animation Generator (Phase 186).
+    High-speed Video & Animation Generator .
     """
     def __init__(self, fig: Figure, func: Any, frames: int = 30, interval: int = 50):
         self.fig = fig

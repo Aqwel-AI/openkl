@@ -10,7 +10,7 @@ namespace openkl {
 namespace quant {
 
 // ============================================================================
-// Phase 273: SmoothQuant Activation-to-Weight Smoothing Migration
+// SmoothQuant Activation-to-Weight Smoothing Migration
 // ============================================================================
 
 struct SmoothQuantResult {

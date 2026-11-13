@@ -1,5 +1,5 @@
 """
-OpenKL Spatial Cross-Attention & adaLN-Zero Modulation (Track M, Phase 268).
+OpenKL Spatial Cross-Attention & adaLN-Zero Modulation .
 
 Provides modulated LayerNorm (adaLN-Zero) with scale/shift parameters,
 gated residual connections, and multi-head spatial cross/self-attention.

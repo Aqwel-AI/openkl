@@ -1,5 +1,5 @@
 """
-OpenKL WebAssembly 2.0 SIMD128 Vector Engine (Phase 226).
+OpenKL WebAssembly 2.0 SIMD128 Vector Engine .
 High-throughput 128-bit vector arithmetic, horizontal reductions, and micro-kernel GEMM.
 """
 

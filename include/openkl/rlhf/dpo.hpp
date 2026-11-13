@@ -8,7 +8,7 @@ namespace openkl {
 namespace rlhf {
 
 // ============================================================================
-// Phase 277: Direct Preference Optimization (DPO) Loss & Reward Margins
+// Direct Preference Optimization (DPO) Loss & Reward Margins
 // ============================================================================
 
 enum class DPOLossType {

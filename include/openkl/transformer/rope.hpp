@@ -8,14 +8,14 @@
 namespace openkl {
 namespace transformer {
 
-// Phase 242: Rotary Position Embedding (RoPE) and ALiBi context embeddings
+// Rotary Position Embedding (RoPE) and ALiBi context embeddings
 struct RoPEFreqs {
     std::shared_ptr<NDArray> cos; // Shape: [max_seq_len, dim / 2]
     std::shared_ptr<NDArray> sin; // Shape: [max_seq_len, dim / 2]
 };
 
 /**
- * Phase 242: Precomputes cos and sin tables for Rotary Position Embeddings.
+ * Precomputes cos and sin tables for Rotary Position Embeddings.
  * theta_k = base^(-2k / dim)
  *
  * @param max_seq_len Maximum sequence length
@@ -31,7 +31,7 @@ RoPEFreqs compute_rope_freqs(
 );
 
 /**
- * Phase 242: Applies Rotary Position Embeddings to Q or K tensors.
+ * Applies Rotary Position Embeddings to Q or K tensors.
  *
  * Supports both standard split-half rotation (LLaMA, Mistral, Gemma)
  * and interleaved rotation (GPT-NeoX, Falcon).
@@ -50,7 +50,7 @@ std::shared_ptr<NDArray> apply_rotary_pos_emb(
 );
 
 /**
- * Phase 242: Backward pass for Rotary Position Embeddings.
+ * Backward pass for Rotary Position Embeddings.
  * Computes dX from incoming grad_out via transposed rotation.
  */
 std::shared_ptr<NDArray> rope_backward(
@@ -61,7 +61,7 @@ std::shared_ptr<NDArray> rope_backward(
 );
 
 /**
- * Phase 242: Precomputes ALiBi (Attention with Linear Biases) head bias matrices.
+ * Precomputes ALiBi (Attention with Linear Biases) head bias matrices.
  * Head slope: m_h = 2^(-8 * (h + 1) / num_heads)
  * Bias: B_{h, i, j} = -m_h * (i - j) for causal attention
  *

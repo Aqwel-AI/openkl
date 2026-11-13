@@ -58,7 +58,7 @@ async def benchmark_asyncio_throughput(num_tasks=50, ops_per_task=100):
 
 def main():
     print("=" * 76)
-    print("OpenKL Phase 293: Thread-Isolated & Asyncio Device Context Benchmark")
+    print("OpenKL Thread-Isolated & Asyncio Device Context Benchmark")
     print("=" * 76)
 
     # 1. Micro-latency

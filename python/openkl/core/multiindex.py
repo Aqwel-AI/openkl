@@ -1,5 +1,5 @@
 """
-OpenKL Hierarchical Indexing, Multi-Level Slicing & Pivot Stacking (Phase 58)
+OpenKL Hierarchical Indexing, Multi-Level Slicing & Pivot Stacking
 Provides full Pandas MultiIndex parity:
 - Hierarchical tuple and array indices: MultiIndex.from_tuples, MultiIndex.from_arrays, MultiIndex.from_product
 - Cross-section extraction: df.xs(key, level=...)

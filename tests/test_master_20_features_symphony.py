@@ -15,7 +15,7 @@ def test_master_symphony_all_20_features():
     """Executes the master end-to-end symphony unifying all 20 differentiating capabilities."""
 
     # =========================================================================
-    # Track S: Unified Tabular-Tensor Synthesis Engine (Features 1, 2, 3, 15)
+    # Unified Tabular-Tensor Synthesis Engine (Features 1, 2, 3, 15)
     # =========================================================================
     # Feature 1: Zero-Copy Tabular <-> Tensor Bridge
     t_f = okl.ones((20, 5), dtype=np.float32, order="F")
@@ -48,7 +48,7 @@ def test_master_symphony_all_20_features():
     assert np.allclose(w.grad.to_numpy(), [2.0, 0.5, 1.0])
 
     # =========================================================================
-    # Track T: Heterogeneous Resilience & Split-Execution (Features 4, 5, 6, 7)
+    # Heterogeneous Resilience & Split-Execution (Features 4, 5, 6, 7)
     # =========================================================================
     # Feature 4: Transparent Memory Tiering & Auto-OOM Paging
     okl.set_memory_limit("512MB", auto_spill=True)
@@ -82,7 +82,7 @@ def test_master_symphony_all_20_features():
         assert loaded is not None
 
     # =========================================================================
-    # Track U: Next-Gen Micro-Bit & Native GenAI (Features 8, 9, 10, 11, 12)
+    # Next-Gen Micro-Bit & Native GenAI (Features 8, 9, 10, 11, 12)
     # =========================================================================
     # Feature 8: 1.58-Bit Ternary BitNet GEMM Kernels
     X_f32 = np.array([[1.0, 2.0, 3.0, 4.0]], dtype=np.float32)
@@ -118,7 +118,7 @@ def test_master_symphony_all_20_features():
     assert dec is not None
 
     # =========================================================================
-    # Track V: Micro-Latency Serving & Zero-Dependency Deployment (Features 13, 14, 16, 20)
+    # Micro-Latency Serving & Zero-Dependency Deployment (Features 13, 14, 16, 20)
     # =========================================================================
     # Feature 13: Sub-2MB Self-Contained Deployment Packager
     assert hasattr(okl.pack, "export_standalone")
@@ -157,7 +157,7 @@ def test_master_symphony_all_20_features():
     assert kernel.compilation_count == 1
 
     # =========================================================================
-    # Track W: Mathematical Determinism, Hardware Traps & Visualization (Features 17, 18, 19)
+    # Mathematical Determinism, Hardware Traps & Visualization (Features 17, 18, 19)
     # =========================================================================
     with okl.bit_exact(True):
         with okl.nan_watchpoint(abort_on_nan=False):

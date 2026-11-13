@@ -1,5 +1,5 @@
 """
-Cost-Based Dynamic Programming Join Order Optimizer (Phase 282).
+Cost-Based Dynamic Programming Join Order Optimizer .
 Bushy join tree exploration with hardware-aware cost modeling.
 """
 

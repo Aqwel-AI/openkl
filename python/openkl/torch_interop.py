@@ -28,7 +28,7 @@ def from_torch(tensor: Any) -> NDArray:
 if _HAS_TORCH:
     class OpenKLFunction(torch.autograd.Function):
         """
-        Phase 201: PyTorch autograd.Function executing on OpenKL hardware tensor engines.
+         PyTorch autograd.Function executing on OpenKL hardware tensor engines.
         Runs forward GEMM + activation on OpenKL and returns zero-copy PyTorch tensor.
         Computes backward vector-Jacobian products on OpenKL.
         """

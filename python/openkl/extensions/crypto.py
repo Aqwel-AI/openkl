@@ -1,5 +1,5 @@
 """
-Hardware-Accelerated Encrypted & Differential Privacy Analytics (Phase 31).
+Hardware-Accelerated Encrypted & Differential Privacy Analytics .
 
 Provides:
 - Column-level AES-256-GCM authenticated encryption and decryption.

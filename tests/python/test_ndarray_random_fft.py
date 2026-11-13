@@ -1,5 +1,5 @@
 """
-Test Suite for Module 5: Random, FFT & Signal Processing (Phases 141–150).
+Test Suite for Module 5: Random, FFT & Signal Processing .
 Validates 100% from-scratch OpenKL implementation against external differential baselines.
 """
 

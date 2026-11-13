@@ -1,5 +1,5 @@
 """
-Phase 79 & Phase 80: Jupyter HTML Display and Configuration Unit Tests.
+ Jupyter HTML Display and Configuration Unit Tests.
 """
 import pytest
 import numpy as np

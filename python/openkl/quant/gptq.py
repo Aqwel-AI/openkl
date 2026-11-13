@@ -1,5 +1,5 @@
 """
-OpenKL Generalized Post-Training Quantization (GPTQ) (Track N, Phase 272).
+OpenKL Generalized Post-Training Quantization (GPTQ) .
 
 GPTQ performs second-order Optimal Brain Surgeon (OBS) weight updates using
 the empirical activation Hessian matrix to compensate for quantization error.

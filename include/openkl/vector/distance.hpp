@@ -43,7 +43,7 @@ struct TopKResult {
 };
 
 /**
- * Phase 246: Compute single distance between two 1D vectors u and v.
+ * Compute single distance between two 1D vectors u and v.
  */
 float compute_vector_distance(
     const NDArray& u,
@@ -52,7 +52,7 @@ float compute_vector_distance(
 );
 
 /**
- * Phase 246: Compute distance between 1D query vector and 2D matrix of vectors [N, D].
+ * Compute distance between 1D query vector and 2D matrix of vectors [N, D].
  * Returns 1D Float32 NDArray of length N.
  */
 std::shared_ptr<NDArray> compute_query_distances(
@@ -62,7 +62,7 @@ std::shared_ptr<NDArray> compute_query_distances(
 );
 
 /**
- * Phase 246: Compute batch pairwise distances between queries [M, D] and vectors [N, D].
+ * Compute batch pairwise distances between queries [M, D] and vectors [N, D].
  * Returns 2D Float32 NDArray of shape [M, N].
  */
 std::shared_ptr<NDArray> compute_pairwise_distances(
@@ -72,7 +72,7 @@ std::shared_ptr<NDArray> compute_pairwise_distances(
 );
 
 /**
- * Phase 246: High-throughput batch Top-K vector search with optional row filter mask.
+ * High-throughput batch Top-K vector search with optional row filter mask.
  * Returns indices [M, K] and scores [M, K].
  */
 TopKResult batch_top_k(

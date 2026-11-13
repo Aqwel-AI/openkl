@@ -10,7 +10,7 @@ namespace openkl {
 namespace sparse {
 
 // ============================================================================
-// Phase 237: SpMV Implementation
+// SpMV Implementation
 // ============================================================================
 
 std::shared_ptr<NDArray> spmv(const CSRMatrix& A, const NDArray& x) {
@@ -100,7 +100,7 @@ std::shared_ptr<NDArray> spmv(const CSRMatrix& A, const NDArray& x) {
 }
 
 // ============================================================================
-// Phase 237: SpMM Implementation (Sparse x Dense)
+// SpMM Implementation (Sparse x Dense)
 // ============================================================================
 
 std::shared_ptr<NDArray> spmm(const CSRMatrix& A, const NDArray& B) {
@@ -193,7 +193,7 @@ std::shared_ptr<NDArray> spmm(const CSRMatrix& A, const NDArray& B) {
 }
 
 // ============================================================================
-// Phase 237: Dense x Sparse Matrix Multiplication (spmm_dense_sparse)
+// Dense x Sparse Matrix Multiplication (spmm_dense_sparse)
 // ============================================================================
 
 std::shared_ptr<NDArray> spmm_dense_sparse(const NDArray& B, const CSRMatrix& A) {
@@ -248,7 +248,7 @@ std::shared_ptr<NDArray> spmm_dense_sparse(const NDArray& B, const CSRMatrix& A)
 }
 
 // ============================================================================
-// Phase 237: BSR Block-Sparse SpMM
+// BSR Block-Sparse SpMM
 // ============================================================================
 
 std::shared_ptr<NDArray> bsr_spmm(const BSRMatrix& A, const NDArray& B) {
@@ -320,7 +320,7 @@ std::shared_ptr<NDArray> bsr_spmm(const BSRMatrix& A, const NDArray& B) {
 }
 
 // ============================================================================
-// Phase 238: SpGEMM (Sparse x Sparse Matrix Multiplication)
+// SpGEMM (Sparse x Sparse Matrix Multiplication)
 // ============================================================================
 
 std::shared_ptr<CSRMatrix> spgemm(const CSRMatrix& A, const CSRMatrix& B) {
@@ -435,7 +435,7 @@ std::shared_ptr<CSRMatrix> spgemm(const CSRMatrix& A, const CSRMatrix& B) {
 }
 
 // ============================================================================
-// Phase 238: Sparse Add (alpha * A + beta * B)
+// Sparse Add (alpha * A + beta * B)
 // ============================================================================
 
 std::shared_ptr<CSRMatrix> sparse_add(const CSRMatrix& A, const CSRMatrix& B, double alpha, double beta) {

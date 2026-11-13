@@ -15,7 +15,7 @@ namespace openkl {
 namespace optimizer {
 
 /**
- * Phase 284: Bit-Sliced Index (BSI) for integer columns.
+ * Bit-Sliced Index (BSI) for integer columns.
  * Slices columnar integers into B bit-vectors for SIMD bitwise range evaluation and fast popcount sum.
  */
 class BitSlicedIndex {
@@ -93,7 +93,7 @@ private:
 };
 
 /**
- * Phase 284: Incremental Materialized View.
+ * Incremental Materialized View.
  */
 struct ViewDefinition {
     std::string view_name;

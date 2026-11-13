@@ -9,7 +9,7 @@ import openkl.numpy as knp
 from .ndarray import NDArray
 
 def mse_loss(pred: NDArray, target: Any, reduction: str = "mean") -> NDArray:
-    """Phase 203: Mean Squared Error Loss."""
+    """Mean Squared Error Loss."""
     target_arr = knp.asarray(target, dtype=pred.dtype)
     diff = pred - target_arr
     sq = diff * diff
@@ -20,7 +20,7 @@ def mse_loss(pred: NDArray, target: Any, reduction: str = "mean") -> NDArray:
     return sq
 
 def huber_loss(pred: NDArray, target: Any, delta: float = 1.0, reduction: str = "mean") -> NDArray:
-    """Phase 203: Huber Loss (Smooth L1 Loss)."""
+    """Huber Loss (Smooth L1 Loss)."""
     target_arr = knp.asarray(target, dtype=pred.dtype)
     diff = pred - target_arr
     diff_np = diff.to_numpy()
@@ -44,7 +44,7 @@ def huber_loss(pred: NDArray, target: Any, delta: float = 1.0, reduction: str = 
     return loss
 
 def bce_loss(pred: NDArray, target: Any, eps: float = 1e-12, reduction: str = "mean") -> NDArray:
-    """Phase 203: Binary Cross-Entropy Loss."""
+    """Binary Cross-Entropy Loss."""
     target_arr = knp.asarray(target, dtype=pred.dtype)
     p_np = np.clip(pred.to_numpy(), eps, 1.0 - eps)
     t_np = target_arr.to_numpy()
@@ -68,7 +68,7 @@ def bce_loss(pred: NDArray, target: Any, eps: float = 1e-12, reduction: str = "m
 
 def cross_entropy_loss(logits: NDArray, target: Any, reduction: str = "mean") -> NDArray:
     """
-    Phase 203: Numerically stable Cross-Entropy Loss from unnormalized logits.
+     Numerically stable Cross-Entropy Loss from unnormalized logits.
     target can be 1D integer class indices or one-hot distributions.
     """
     logits_np = logits.to_numpy()
@@ -108,7 +108,7 @@ def cross_entropy_loss(logits: NDArray, target: Any, reduction: str = "mean") ->
     return loss
 
 def cosine_similarity(x1: NDArray, x2: Any, dim: int = -1, eps: float = 1e-8) -> NDArray:
-    """Phase 203: Vectorized Cosine Similarity."""
+    """Vectorized Cosine Similarity."""
     x2_arr = knp.asarray(x2, dtype=x1.dtype)
     dot_prod = (x1 * x2_arr).sum(axis=dim, keepdims=True)
     norm1 = (x1 * x1).sum(axis=dim, keepdims=True).sqrt().add_scalar(eps)

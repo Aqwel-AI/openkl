@@ -1,5 +1,6 @@
 #include "openkl/analytics/relational.hpp"
 #include "openkl/analytics/window.hpp"
+#include "openkl/core/nulls.hpp"
 #include <algorithm>
 #include <numeric>
 #include <cmath>
@@ -193,6 +194,7 @@ KeyValue extract_key(const Column& col, uint64_t row) {
 // 1. Gather / Take
 // ==============================================================================
 std::shared_ptr<Column> take(const Column& col, const uint64_t* indices, size_t count) {
+    if (count && !indices) throw std::invalid_argument("take requires indices");
     auto out = Column::create(col.type(), count, col.device(), col.name());
 
     switch (col.type()) {
@@ -256,20 +258,21 @@ std::shared_ptr<Column> take(const Column& col, const uint64_t* indices, size_t 
                     gathered.emplace_back(col.get_string(idx));
                 }
             }
-            return Column::from_strings(gathered, col.device(), col.name());
+            out = Column::from_strings(gathered, col.device(), col.name());
+            break;
         }
         case DataType::Categorical: {
-            std::vector<std::string> gathered;
-            gathered.reserve(count);
+            // Gather codes directly; rebuilding a dictionary from observed
+            // values would lose unused categories and their ordering.
+            const int32_t* src = col.data<int32_t>();
+            int32_t* dst = out->data<int32_t>;
+            out->set_categories(col.categories);
+            out->set_ordered(col.is_ordered);
             for (size_t i = 0; i < count; ++i) {
                 uint64_t idx = indices[i];
-                if (idx == INVALID_INDEX || idx >= col.size()) {
-                    gathered.emplace_back("");
-                } else {
-                    gathered.emplace_back(col.get_string(idx));
-                }
+                dst[i] = (idx == INVALID_INDEX || idx >= col.size()) ? 0 : src[idx];
             }
-            return Column::from_categorical(gathered, col.device(), col.name());
+            break;
         }
         case DataType::Decimal128: {
             const __int128_t* src = col.data<__int128_t>();
@@ -297,10 +300,48 @@ std::shared_ptr<Column> take(const Column& col, const uint64_t* indices, size_t 
                     std::memcpy(dst + i * dim, src + idx * dim, dim * sizeof(float));
                 }
             }
-            return out_vec;
+            out = std::move(out_vec);
+            break;
+        }
+        case DataType::Int8:
+        case DataType::Int16:
+        case DataType::UInt16:
+        case DataType::UInt32:
+        case DataType::UInt64:
+        case DataType::Float16:
+        case DataType::BFloat16:
+        case DataType::FP8_E4M3:
+        case DataType::FP8_E5M2:
+        case DataType::Int4:
+        case DataType::Int1_58: {
+            const size_t width = data_type_size(col.type());
+            const uint8_t* src = col.data<uint8_t>();
+            uint8_t* dst = out->data<uint8_t>;
+            for (size_t i = 0; i < count; ++i) {
+                const uint64_t idx = indices[i];
+                if (idx == INVALID_INDEX || idx >= col.size())
+                    std::memset(dst + i * width, 0, width);
+                else
+                    std::memcpy(dst + i * width, src + idx * width, width);
+            }
+            break;
         }
     }
 
+    bool needs_bitmap = col.has_nulls;
+    for (size_t i = 0; i < count && !needs_bitmap; ++i)
+        needs_bitmap = indices[i] == INVALID_INDEX || indices[i] >= col.size();
+    if (needs_bitmap && count) {
+        auto bitmap = nulls::create_null_bitmap(count, true, col.device());
+        const uint8_t* source = col.null_bitmap ? col.null_bitmap->as<uint8_t> : nullptr;
+        for (size_t i = 0; i < count; ++i) {
+            const uint64_t idx = indices[i];
+            const bool valid = idx != INVALID_INDEX && idx < col.size()
+                && (!source || nulls::get_null_bit(source, idx));
+            nulls::set_null_bit(bitmap->as<uint8_t>, i, valid);
+        }
+        out->set_null_bitmap(std::move(bitmap));
+    }
     return out;
 }
 

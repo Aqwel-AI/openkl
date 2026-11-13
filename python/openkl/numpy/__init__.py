@@ -53,9 +53,9 @@ def get_device_thresholds() -> dict:
     from .. import _openkl
     return _openkl.device_dispatcher_get_thresholds()
 
-def set_device_thresholds(elementwise: Optional[int] = None, 
-                          reduction: Optional[int] = None, 
-                          gemm: Optional[int] = None, 
+def set_device_thresholds(elementwise: Optional[int] = None,
+                          reduction: Optional[int] = None,
+                          gemm: Optional[int] = None,
                           allocation: Optional[int] = None) -> None:
     """Configure adaptive workload dispatch thresholds."""
     from .. import _openkl
@@ -94,10 +94,10 @@ def _shape_and_flatten(obj: Any) -> Tuple[Tuple[int, ...], List[Any]]:
     _flat_rec(obj)
     return tuple(shape), flat
 
-def array(object: Any, 
-          dtype: Optional[str] = None, 
-          copy: bool = True, 
-          device: Optional[str] = None, 
+def array(object: Any,
+          dtype: Optional[str] = None,
+          copy: bool = True,
+          device: Optional[str] = None,
           order: str = "C",
           requires_grad: bool = False) -> NDArray:
     """
@@ -253,8 +253,8 @@ def array(object: Any,
     arr.requires_grad = requires_grad
     return arr
 
-def zeros(shape: Union[int, Tuple[int, ...], List[int]], 
-          dtype: str = "float64", 
+def zeros(shape: Union[int, Tuple[int, ...], List[int]],
+          dtype: str = "float64",
           device: Optional[str] = None,
           requires_grad: bool = False,
           order: str = "C",
@@ -264,8 +264,8 @@ def zeros(shape: Union[int, Tuple[int, ...], List[int]],
     arr.requires_grad = requires_grad
     return arr
 
-def ones(shape: Union[int, Tuple[int, ...], List[int]], 
-         dtype: str = "float64", 
+def ones(shape: Union[int, Tuple[int, ...], List[int]],
+         dtype: str = "float64",
          device: Optional[str] = None,
          requires_grad: bool = False,
          order: str = "C",
@@ -275,16 +275,16 @@ def ones(shape: Union[int, Tuple[int, ...], List[int]],
     arr.requires_grad = requires_grad
     return arr
 
-def empty(shape: Union[int, Tuple[int, ...], List[int]], 
-          dtype: str = "float64", 
-          device: Optional[str] = None, 
+def empty(shape: Union[int, Tuple[int, ...], List[int]],
+          dtype: str = "float64",
+          device: Optional[str] = None,
           order: str = "C") -> NDArray:
     dev = device if device is not None else get_device()
     return NDArray.create(shape, dtype=dtype, device=dev, fortran_order=(order == "F"))
 
-def full(shape: Union[int, Tuple[int, ...], List[int]], 
-         fill_value: Any, 
-         dtype: Optional[str] = None, 
+def full(shape: Union[int, Tuple[int, ...], List[int]],
+         fill_value: Any,
+         dtype: Optional[str] = None,
          device: Optional[str] = None) -> NDArray:
     """Return a new array of given shape and type, filled with fill_value."""
     dev = device if device is not None else get_device()
@@ -293,9 +293,9 @@ def full(shape: Union[int, Tuple[int, ...], List[int]],
         arr = arr + fill_value
     return arr
 
-def full_like(a: Any, 
-              fill_value: Any, 
-              dtype: Optional[str] = None, 
+def full_like(a: Any,
+              fill_value: Any,
+              dtype: Optional[str] = None,
               device: Optional[str] = None) -> NDArray:
     """Return a full array with the same shape and type as a given array."""
     arr = asarray(a)
@@ -339,7 +339,7 @@ def ascontiguousarray(a: Any) -> NDArray:
 
 def asfortranarray(a: Any) -> NDArray:
     """
-    Phase 107: Return an array (dimension >= 1) laid out in Fortran order in memory.
+     Return an array (dimension >= 1) laid out in Fortran order in memory.
     """
     if isinstance(a, NDArray):
         return a.asfortranarray()
@@ -362,7 +362,7 @@ def from_jax(arr: Any) -> NDArray:
 
 def swapaxes(a: Any, axis1: int, axis2: int) -> NDArray:
     """
-    Phase 107: Interchange two axes of an array.
+     Interchange two axes of an array.
     """
     if isinstance(a, NDArray):
         return a.swapaxes(axis1, axis2)
@@ -370,7 +370,7 @@ def swapaxes(a: Any, axis1: int, axis2: int) -> NDArray:
 
 def save(file: str, arr: Any) -> None:
     """
-    Phase 108: Save an array to a binary file in NumPy .npy format.
+     Save an array to a binary file in NumPy .npy format.
     """
     from .. import _openkl
     if not isinstance(arr, NDArray):
@@ -379,7 +379,7 @@ def save(file: str, arr: Any) -> None:
 
 def load(file: str, mmap_mode: Optional[str] = None) -> Any:
     """
-    Phase 108/181: Load an array from a .npy file or archive from a .npz file.
+     Load an array from a .npy file or archive from a .npz file.
     When mmap_mode is given ('r', 'r+', etc.), memory-maps the file with zero-copy.
     """
     if str(file).endswith(".npz"):
@@ -397,7 +397,7 @@ def reshape(a: Any, newshape: Any) -> NDArray:
 
 def broadcast_to(array: Any, shape: Any) -> NDArray:
     """
-    Phase 111: Broadcast an array to a new shape.
+     Broadcast an array to a new shape.
     """
     if not isinstance(array, NDArray):
         array = asarray(array)
@@ -405,7 +405,7 @@ def broadcast_to(array: Any, shape: Any) -> NDArray:
 
 def broadcast_arrays(*args: Any) -> Tuple[NDArray, ...]:
     """
-    Phase 111: Broadcast any number of arrays against one another.
+     Broadcast any number of arrays against one another.
     """
     from .. import _openkl
     arrs = [asarray(a) for a in args]
@@ -420,7 +420,7 @@ def broadcast_arrays(*args: Any) -> Tuple[NDArray, ...]:
         curr_shape = _openkl.broadcast_shapes(curr_shape, list(a.shape))
     return tuple(a.broadcast_to(curr_shape) for a in arrs)
 
-# Phase 112–114: Universal Arithmetic Functions
+# Universal Arithmetic Functions
 def add(x1: Any, x2: Any) -> NDArray:
     a = asarray(x1) if not isinstance(x1, NDArray) else x1
     return a + x2
@@ -470,7 +470,7 @@ def transpose(a: Any, axes: Optional[List[int]] = None) -> NDArray:
 
 def promote_types(type1: str, type2: str) -> str:
     """
-    Phase 106: Returns the data type with the smallest size and smallest scalar kind
+     Returns the data type with the smallest size and smallest scalar kind
     to which both type1 and type2 can safely be cast.
     """
     from .. import _openkl
@@ -478,12 +478,12 @@ def promote_types(type1: str, type2: str) -> str:
 
 def can_cast(from_: str, to: str, casting: str = "safe") -> bool:
     """
-    Phase 106: Returns True if cast between data types can occur according to the casting rule.
+     Returns True if cast between data types can occur according to the casting rule.
     """
     from .. import _openkl
     return _openkl.can_cast(str(from_).lower(), str(to).lower(), str(casting).lower())
 
-# Phase 115: Transcendental Math Functions
+# Transcendental Math Functions
 def sin(x: Any) -> NDArray: return asarray(x).sin()
 def cos(x: Any) -> NDArray: return asarray(x).cos()
 def tan(x: Any) -> NDArray: return asarray(x).tan()
@@ -499,7 +499,7 @@ def sinh(x: Any) -> NDArray: return asarray(x).sinh()
 def cosh(x: Any) -> NDArray: return asarray(x).cosh()
 def tanh(x: Any) -> NDArray: return asarray(x).tanh()
 
-# Phase 116: Comparisons, Bitwise Operators & Where
+# Comparisons, Bitwise Operators & Where
 def equal(x1: Any, x2: Any) -> NDArray: return asarray(x1) == x2
 def not_equal(x1: Any, x2: Any) -> NDArray: return asarray(x1) != x2
 def less(x1: Any, x2: Any) -> NDArray: return asarray(x1) < x2
@@ -562,10 +562,10 @@ def minimum(x1: Any, x2: Any) -> NDArray:
     a2 = asarray(x2)
     return where(a1 <= a2, a1, a2)
 
-# Phase 117: Custom Function Vectorizer
+# Custom Function Vectorizer
 class vectorize:
     """
-    Phase 117: Custom Python UFunc Vectorization.
+     Custom Python UFunc Vectorization.
     Directly leverages C++ SIMD arithmetic operator vectorization over OpenKL NDArray buffers.
     """
     def __init__(self, pyfunc: Any, otypes: Optional[Any] = None):
@@ -591,7 +591,7 @@ class vectorize:
         out_arr = array(out)
         return out_arr.reshape(bc_args[0].shape)
 
-# Phase 118: Floating-Point Rounding & Clipping
+# Floating-Point Rounding & Clipping
 def floor(x: Any) -> NDArray: return asarray(x).floor()
 def ceil(x: Any) -> NDArray: return asarray(x).ceil()
 def trunc(x: Any) -> NDArray: return asarray(x).trunc()
@@ -600,7 +600,7 @@ def around(x: Any, decimals: int = 0) -> NDArray: return asarray(x).round()
 def clip(a: Any, a_min: float, a_max: float) -> NDArray: return asarray(a).clip(a_min, a_max)
 def copysign(x1: Any, x2: Any) -> NDArray: return asarray(x1).copysign(x2)
 
-# Phase 119: Memory Aliasing Detection
+# Memory Aliasing Detection
 def shares_memory(a: Any, b: Any) -> bool:
     if isinstance(a, NDArray) and isinstance(b, NDArray):
         return a.shares_memory_with(b)
@@ -609,7 +609,7 @@ def shares_memory(a: Any, b: Any) -> bool:
 def may_share_memory(a: Any, b: Any) -> bool:
     return shares_memory(a, b)
 
-# Phase 120: Generalized Reductions
+# Generalized Reductions
 def sum(a: Any, axis: Any = None, keepdims: bool = False) -> NDArray:
     return asarray(a).sum(axis=axis, keepdims=keepdims)
 
@@ -635,7 +635,7 @@ def outer(a: Any, b: Any) -> NDArray:
     from .. import _openkl
     return NDArray(_openkl.ndarray_outer(asarray(a)._handle, asarray(b)._handle))
 
-# Module 3: Linear Algebra & Contractions (Phases 121–130)
+# Module 3: Linear Algebra & Contractions
 from . import linalg
 
 def matmul(x1: Any, x2: Any) -> NDArray:
@@ -664,7 +664,7 @@ def tensordot(a: Any, b: Any, axes: Any = 2) -> NDArray:
     from . import linalg as _linalg
     return _linalg.tensordot(a, b, axes)
 
-# Module 4: Structural, Reductions, Indexing & Sets (Phases 131–140)
+# Module 4: Structural, Reductions, Indexing & Sets
 def concatenate(arrays: Any, axis: int = 0) -> NDArray:
     from .. import _openkl
     arrs = [asarray(a)._handle for a in arrays]
@@ -777,7 +777,7 @@ def squeeze(a: Any, axis: Any = None) -> NDArray:
 def expand_dims(a: Any, axis: Any) -> NDArray:
     return asarray(a).expand_dims(axis)
 
-# Module 5: Numerical & Signal Processing (Phases 146–149)
+# Module 5: Numerical & Signal Processing
 def convolve(a: Any, v: Any, mode: str = "full") -> NDArray:
     from .. import _openkl
     return NDArray(_openkl.signal_convolve(asarray(a)._handle, asarray(v)._handle, mode))
@@ -816,14 +816,14 @@ def interp(x: Any, xp: Any, fp: Any, left: float = 0.0, right: float = 0.0) -> N
     return NDArray(_openkl.interp(asarray(x)._handle, asarray(xp)._handle, asarray(fp)._handle, left, right))
 
 # =========================================================================
-# Module 7 / Track A: Low-Precision & LLM Quantization Engine (Phases 164–170)
+# Module 7 /: Low-Precision & LLM Quantization Engine
 # =========================================================================
 
 import builtins as _builtins
 
 def quantize_int8(arr: NDArray, symmetric: bool = True) -> Tuple[NDArray, float, int]:
     """
-    Phase 166: 8-Bit Dynamic Range & INT8 Vector Quantization Engine.
+     8-Bit Dynamic Range & INT8 Vector Quantization Engine.
     Quantizes a floating-point array to 8-bit signed integer format.
     Supports both symmetric (zero-point = 0) and asymmetric modes.
     Returns: (quantized_array, scale, zero_point)
@@ -855,7 +855,7 @@ def quantize_int8(arr: NDArray, symmetric: bool = True) -> Tuple[NDArray, float,
 
 def dequantize_int8(q_arr: NDArray, scale: float, zero_point: int = 0, dtype: str = "float32") -> NDArray:
     """
-    Phase 166: Dequantizes an INT8 tensor back to floating-point representation:
+     Dequantizes an INT8 tensor back to floating-point representation:
     x = (q - zero_point) * scale
     """
     f = (q_arr.astype(dtype) - float(zero_point)) * float(scale)
@@ -863,7 +863,7 @@ def dequantize_int8(q_arr: NDArray, scale: float, zero_point: int = 0, dtype: st
 
 def quantize_int4(arr: NDArray, block_size: int = 32) -> Tuple[NDArray, NDArray, NDArray]:
     """
-    Phase 167: 4-Bit Packed Quantization Engine (INT4 / Q4_0 / Q4_1).
+     4-Bit Packed Quantization Engine (INT4 / Q4_0 / Q4_1).
     Packs two 4-bit nibbles (range 0..15) per byte with block-wise scale and zero-point.
     Returns: (packed_weights, scales, zero_points)
     """
@@ -909,7 +909,7 @@ def quantize_int4(arr: NDArray, block_size: int = 32) -> Tuple[NDArray, NDArray,
 
 def dequantize_int4(packed: NDArray, scales: NDArray, zeros: NDArray, original_shape: Tuple[int, ...], block_size: int = 32, dtype: str = "float32") -> NDArray:
     """
-    Phase 167: Unpacks 4-bit nibbles and reconstructs full precision tensor:
+     Unpacks 4-bit nibbles and reconstructs full precision tensor:
     x = nibble * scale + zero_point
     """
     raw_bytes = bytes(memoryview(packed._handle))
@@ -944,20 +944,20 @@ def dequantize_int4(packed: NDArray, scales: NDArray, zeros: NDArray, original_s
 
 def quantize_fp8(arr: NDArray, format: str = "e4m3") -> NDArray:
     """
-    Phase 168: Block-Floating-Point Microscaling (FP8 E4M3 & E5M2) Formats.
+     Block-Floating-Point Microscaling (FP8 E4M3 & E5M2) Formats.
     """
     target = "fp8_e4m3" if "4" in format else "fp8_e5m2"
     return arr.astype(target)
 
 def dequantize_fp8(arr: NDArray, dtype: str = "float32") -> NDArray:
     """
-    Phase 168: Upcasts FP8 array to Float32 or Float16.
+     Upcasts FP8 array to Float32 or Float16.
     """
     return arr.astype(dtype)
 
 def matmul_quantized(a: NDArray, q_weight: NDArray, scale: Any, zero_point: Any = 0, is_int4: bool = False, original_shape: Optional[Tuple[int, ...]] = None, block_size: int = 32) -> NDArray:
     """
-    Phase 169 & 170: Fused / Dynamic Dequantize-MatMul Mixed Precision GEMM.
+     Fused / Dynamic Dequantize-MatMul Mixed Precision GEMM.
     Dequantizes weights dynamically on-the-fly and executes hardware matrix multiplication.
     """
     if is_int4:

@@ -1,5 +1,5 @@
 """
-DataFrame Plot Accessor (Phase 173).
+DataFrame Plot Accessor .
 Integrates OpenKL hardware-accelerated plotting directly with DataFrame.
 """
 

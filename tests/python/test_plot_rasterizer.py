@@ -1,5 +1,5 @@
 """
-Test Suite for Module 6: GPU Hardware Rasterization Pipeline (Phases 151–160).
+Test Suite for Module 6: GPU Hardware Rasterization Pipeline .
 Validates openkl.plot and openkl.pyplot bare-metal rendering engine.
 """
 

@@ -1,5 +1,5 @@
 """
-OpenKL Direct Preference Optimization (DPO) (Track O, Phase 277).
+OpenKL Direct Preference Optimization (DPO) .
 
 Implements the DPO objective:
     L_DPO = - E_{(x, y_w, y_l)} [ log sigma( beta * log(pi(y_w)/ref(y_w)) - beta * log(pi(y_l)/ref(y_l)) ) ]

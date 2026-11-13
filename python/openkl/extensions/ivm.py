@@ -1,5 +1,5 @@
 """
-Continuous Real-Time Materialized Views & Incremental View Maintenance (IVM) (Phase 35).
+Continuous Real-Time Materialized Views & Incremental View Maintenance (IVM) .
 
 Provides:
 - Dynamic stream update propagation for aggregations and joins with sub-microsecond delta refreshes

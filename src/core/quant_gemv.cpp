@@ -10,7 +10,7 @@ namespace openkl {
 namespace quant {
 
 // ============================================================================
-// Phase 274: Packing & Unpacking Routines
+// Packing & Unpacking Routines
 // ============================================================================
 
 static inline uint8_t read_byte_as_uint8(const NDArray& arr, const void* ptr, int64_t idx) {
@@ -259,7 +259,7 @@ std::shared_ptr<NDArray> unpack_int3(const NDArray& packed_tensor, int64_t origi
 }
 
 // ============================================================================
-// Phase 274: Fused Low-Bit GEMV Micro-Kernels
+// Fused Low-Bit GEMV Micro-Kernels
 // ============================================================================
 
 std::shared_ptr<NDArray> gemv_int4(const NDArray& x,

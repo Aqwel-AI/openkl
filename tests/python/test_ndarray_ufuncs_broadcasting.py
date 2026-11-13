@@ -5,7 +5,7 @@ import openkl.numpy as knp
 
 def test_phase_111_broadcasting_shapes_and_zero_copy_strides():
     """
-    Phase 111: Generalized N-Dimensional Broadcasting Iterator.
+     Generalized N-Dimensional Broadcasting Iterator.
     Verify dimension expansion, prepended singleton axes, and 0-stride zero-copy views.
     """
     # 1D to 2D broadcast
@@ -36,7 +36,7 @@ def test_phase_111_broadcasting_shapes_and_zero_copy_strides():
 
 def test_phase_112_vectorized_arithmetic_kernels():
     """
-    Phase 112: Vectorized SIMD Arithmetic (+, -, *, /, //, %, **, neg, abs).
+     Vectorized SIMD Arithmetic (+, -, *, /, //, %, **, neg, abs).
     Differential verification against NumPy baseline.
     """
     np_x = np.array([10.0, 20.0, 35.0, 42.0], dtype=np.float64)
@@ -80,7 +80,7 @@ def test_phase_112_vectorized_arithmetic_kernels():
 
 def test_phase_113_metal_gpu_arithmetic():
     """
-    Phase 113: Apple Metal GPU Shading Language Arithmetic Kernels.
+     Apple Metal GPU Shading Language Arithmetic Kernels.
     """
     dev_name = okl.get_device_info()
     if "Metal" in dev_name:
@@ -101,7 +101,7 @@ def test_phase_113_metal_gpu_arithmetic():
 
 def test_phase_114_multidimensional_and_scalar_broadcasting():
     """
-    Phase 114: Multidimensional N-D Grid Broadcasting & Scalar Arithmetic.
+     Multidimensional N-D Grid Broadcasting & Scalar Arithmetic.
     (3, 1) + (1, 4) -> (3, 4)
     (2, 3, 4) * (4,) -> (2, 3, 4)
     """
@@ -150,7 +150,7 @@ def test_phase_114_multidimensional_and_scalar_broadcasting():
 
 def test_phase_114_mixed_type_promotion_arithmetic():
     """
-    Phase 114: Automatic type promotion during arithmetic.
+     Automatic type promotion during arithmetic.
     int32 + float32 -> float64
     int8 + uint8 -> int16
     """
@@ -166,7 +166,7 @@ def test_phase_114_mixed_type_promotion_arithmetic():
 
 def test_phase_115_transcendental_math_functions():
     """
-    Phase 115: Transcendental Math Functions.
+     Transcendental Math Functions.
     Differential verification against NumPy baseline.
     """
     np_v = np.array([0.1, 0.5, 0.9, 1.5, 2.5], dtype=np.float64)
@@ -194,7 +194,7 @@ def test_phase_115_transcendental_math_functions():
 
 def test_phase_116_comparisons_bitwise_where():
     """
-    Phase 116: Bitwise, Logical & Comparison Operators + Where Selection.
+     Bitwise, Logical & Comparison Operators + Where Selection.
     """
     np_a = np.array([1, 5, 10, 15, 20], dtype=np.int64)
     np_b = np.array([2, 5, 8, 15, 25], dtype=np.int64)
@@ -226,7 +226,7 @@ def test_phase_116_comparisons_bitwise_where():
 
 def test_phase_117_custom_python_vectorize():
     """
-    Phase 117: Custom Python UFunc Vectorization.
+     Custom Python UFunc Vectorization.
     """
     fn = lambda x, y: x**2 + 2*y + 1
     v_okl = knp.vectorize(fn)
@@ -243,7 +243,7 @@ def test_phase_117_custom_python_vectorize():
 
 def test_phase_118_rounding_and_clipping():
     """
-    Phase 118: Floating-point Rounding & Clipping Kernels.
+     Floating-point Rounding & Clipping Kernels.
     """
     np_vals = np.array([-2.7, -1.2, 0.0, 1.3, 2.8, 5.5], dtype=np.float64)
     k_vals = knp.array(np_vals)
@@ -263,7 +263,7 @@ def test_phase_118_rounding_and_clipping():
 
 def test_phase_119_inplace_arithmetic_and_aliasing():
     """
-    Phase 119: In-place Arithmetic (+=, -=, *=, /=) & Aliasing Detection.
+     In-place Arithmetic (+=, -=, *=, /=) & Aliasing Detection.
     """
     a = knp.array([10.0, 20.0, 30.0, 40.0])
     b = knp.array([1.0, 2.0, 3.0, 4.0])
@@ -294,7 +294,7 @@ def test_phase_119_inplace_arithmetic_and_aliasing():
 
 def test_phase_120_generalized_reductions():
     """
-    Phase 120: Generalized Reduction Engine (sum, prod, min, max, mean, cumsum, outer).
+     Generalized Reduction Engine (sum, prod, min, max, mean, cumsum, outer).
     """
     np_mat = np.arange(1, 13, dtype=np.float64).reshape((3, 4))
     k_mat = knp.array(np_mat)

@@ -1,5 +1,5 @@
 """
-Microbenchmark for Phase 308: Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC.
+Microbenchmark for Zero-Copy POSIX Shared Memory Ring-Buffer Tensor IPC.
 Measures queue push/pop roundtrip latency (target < 1.2 us) and bandwidth (target > 40 GB/s)
 comparing OpenKL lock-free POSIX shared memory queues vs Python multiprocessing.Queue.
 """
@@ -90,7 +90,7 @@ def bench_vs_multiprocessing_queue():
 
 if __name__ == "__main__":
     print("=" * 65)
-    print("  Phase 308: Zero-Copy POSIX Shared Memory Ring IPC Benchmark  ")
+    print(" Zero-Copy POSIX Shared Memory Ring IPC Benchmark  ")
     print("=" * 65)
     bench_push_pop_latency()
     bench_zero_copy_bandwidth()

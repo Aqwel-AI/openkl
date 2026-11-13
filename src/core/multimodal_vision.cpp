@@ -290,7 +290,7 @@ std::shared_ptr<NDArray> scale(const NDArray& input,
     return grid_sample(input, *grid, mode, GridPadMode::Border, true);
 }
 
-// Phase 259: Color Space & Augmentations
+// Color Space & Augmentations
 std::shared_ptr<NDArray> rgb_to_grayscale(const NDArray& input) {
     const auto& s = input.shape();
     int64_t N = s[0];

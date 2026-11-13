@@ -1,5 +1,5 @@
 """
-Phase 92: Security Review Automated Verification Tests.
+ Security Review Automated Verification Tests.
 Tests IPC name sanitization, Flight SQL localhost defaults, and security disclosures.
 """
 

@@ -1,5 +1,5 @@
 """
-Benchmark Suite for Phase 302: Embedded ANSI SQL Over N-D Tensor Hyperplanes & Slices
+Benchmark Suite for Embedded ANSI SQL Over N-D Tensor Hyperplanes & Slices
 Measures query planning latency, execution throughput, and compares against
 traditional array-to-database extraction baselines.
 """
@@ -12,7 +12,7 @@ from openkl import array as ka
 
 def run_benchmarks():
     print("=" * 70)
-    print("⚡ OpenKL Phase 302: Embedded Tensor SQL Engine Benchmark")
+    print("⚡ OpenKL Embedded Tensor SQL Engine Benchmark")
     print("=" * 70)
 
     test_sizes = [
@@ -87,7 +87,7 @@ def run_benchmarks():
     assert res_dot["dot_product"][0] == float(N)
 
     print("\n" + "=" * 70)
-    print("✅ All Phase 302 Tensor SQL benchmarks completed successfully!")
+    print("✅ AllTensor SQL benchmarks completed successfully!")
     print("=" * 70)
 
 if __name__ == "__main__":

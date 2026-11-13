@@ -1,5 +1,5 @@
 """
-OpenKL Tensor Patchification & De-Patchification (Track M, Phase 269).
+OpenKL Tensor Patchification & De-Patchification .
 
 Provides 2D image and 3D spatio-temporal video tubelet decomposition,
 exact inverse reconstruction (unpatchify), and linear patch embedding projections.

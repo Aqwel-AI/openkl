@@ -4,7 +4,7 @@ import openkl as okl
 
 def run_benchmarks():
     print("=" * 70)
-    print("   OpenKL Phase 303: Hardware-Accelerated Vector Search Benchmark   ")
+    print("   OpenKL Hardware-Accelerated Vector Search Benchmark   ")
     print("=" * 70)
 
     # 1. 100k Vectors of Dim 128 (Top-10 retrieval latency)

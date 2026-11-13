@@ -1,5 +1,5 @@
 """
-Test Suite for Module 7: Massive-Scale 10M+ Point Visualizations (Phases 161–170).
+Test Suite for Module 7: Massive-Scale 10M+ Point Visualizations .
 Validates high-performance visual primitives: scatter, heatmap, hist, candlestick, waveform, etc.
 """
 

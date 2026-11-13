@@ -1,5 +1,5 @@
 """
-Phase 64: Edge-Case Hardening & Extreme Boundary Conditions.
+ Edge-Case Hardening & Extreme Boundary Conditions.
 
 Tests extreme and pathological inputs across OpenKL:
 1. Empty DataFrames and zero-length columns.
