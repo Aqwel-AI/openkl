@@ -1,21 +1,25 @@
 """
-OpenKL Command-Line Interface (CLI) Executable Tool.
+OpenKL Command-Line Interface (CLI).
 High-Performance Columnar Analytical Engine.
 
-Theme:
-  - Green: Only for OpenKL logo/branding.
-  - Monochrome: White, bold white, and gray terminal theme for all other elements.
+Design:
+  - Every command is registered in COMMANDS with a status flag.
+  - A safe dispatcher runs each handler. If a command is not implemented,
+    is marked unavailable, or raises at runtime, the CLI prints a clear
+    RED "this command does not work now" message instead of crashing.
+  - Theme: Green only for OpenKL branding; monochrome white/gray elsewhere;
+    red reserved for broken / unavailable commands.
 
-Supported Commands:
-  openkl
-  openkl info
-  openkl version
+Commands:
+  openkl                 Open the interactive terminal workspace (if TTY)
+  openkl info            Hardware, team, and backend info
+  openkl version         Version and author metadata
+  openkl inspect <file>  Inspect dataset schema, rows, and preview
   openkl query <file> "<sql>"
-  openkl inspect <file>
   openkl bench [--rows N]
-  openkl doctor
-  openkl paper
-  openkl ui
+  openkl doctor          System diagnostics
+  openkl paper           Download papers as a zip
+  openkl ui              Open the interactive terminal workspace
 """
 import sys
 import argparse
@@ -31,24 +35,58 @@ TEAM = "Aqwel AI"
 AUTHOR = "Aksel Aghajanyan"
 LICENSE = "Apache-2.0"
 
-# Terminal Color Palette (Monochrome with Green OpenKL Branding)
-G_OPENKL = "\033[1;32m"  # ONLY for OpenKL
-W_BOLD   = "\033[1;37m"  # Bold white for headers & key labels
-W_NORM   = "\033[0;37m"  # Clean white for standard text
-W_DIM    = "\033[90m"    # Subdued gray for borders & dividers
-RESET    = "\033[0m"
+# ---------------------------------------------------------------------------
+# Terminal Color Palette
+#   Green  -> ONLY for OpenKL branding
+#   White  -> standard text / headers
+#   Gray   -> borders & dividers
+#   Red    -> broken / unavailable commands (and only that)
+# ---------------------------------------------------------------------------
+_COLOR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
 
-BANNER_OPENKL = r"""____                   __ __ __
+
+def _c(code: str) -> str:
+    return code if _COLOR else ""
+
+
+G_OPENKL = _c("\033[1;32m")   # OpenKL branding
+W_BOLD   = _c("\033[1;37m")   # bold white
+W_NORM   = _c("\033[0;37m")   # normal white
+W_DIM    = _c("\033[90m")     # gray
+RED      = _c("\033[1;31m")   # broken / unavailable
+RESET    = _c("\033[0m")
+
+BANNER_OPENKL = r""" ____                   __ __ __
   / __ \____  ___  ____  / //_// /
  / / / / __ \/ _ \/ __ \/ ,<  / /
 / /_/ / /_/ /  __/ / / / /| |/ /___
 \____/ .___/\___/_/ /_/_/ |_/_____/
     /_/"""
 
-BANNER_TAGLINE = r"""««« Hardware-Accelerated Big Data Engine »»»"""
+BANNER_TAGLINE = r"««« Hardware-Accelerated Big Data Engine »»»"
 
+
+# ---------------------------------------------------------------------------
+# Error helpers
+# ---------------------------------------------------------------------------
+class CommandUnavailable(Exception):
+    """Raised by handlers that are registered but not functional yet."""
+
+
+def warn_not_working(name: str, reason: str = "") -> None:
+    """Print the standard RED 'does not work now' banner for a command."""
+    tail = f" {W_DIM}({reason}){RESET}" if reason else ""
+    print(f"{RED}✗ The command '{name}' does not work now.{RESET}{tail}", file=sys.stderr)
+    print(f"{W_DIM}  It is either not implemented yet or unavailable in this build.{RESET}",
+          file=sys.stderr)
+
+
+# ---------------------------------------------------------------------------
+# Command handlers
+# ---------------------------------------------------------------------------
 def print_banner_and_info():
-    print(f"{G_OPENKL}{BANNER_OPENKL}{RESET}{W_NORM}{BANNER_TAGLINE}{RESET}\n")
+    print(f"{G_OPENKL}{BANNER_OPENKL}{RESET}")
+    print(f"{W_NORM}{BANNER_TAGLINE}{RESET}\n")
     print(f"{G_OPENKL}OpenKL{RESET} {W_NORM}v{VERSION} — Hardware-Accelerated Columnar Data Engine{RESET}")
     print(f"{W_DIM}──────────────────────────────────────────────────────────────────────────{RESET}")
     print(f"{W_NORM}• Team:         {W_BOLD}{TEAM}{RESET}")
@@ -70,42 +108,53 @@ def print_banner_and_info():
     except Exception as e:
         print(f"  {W_DIM}(Backend details unavailable: {e}){RESET}")
 
-    print(f"\n{W_BOLD}Available Commands:{RESET}")
-    print(f" {W_BOLD}openkl / openkl ui {RESET}{W_NORM}Open the interactive terminal workspace{RESET}")
-    print(f" {W_BOLD}openkl info {RESET}{W_NORM}Display hardware accelerator telemetry & team info{RESET}")
-    print(f" {W_BOLD}openkl version {RESET}{W_NORM}Display version, author, and build metadata{RESET}")
-    print(f" {W_BOLD}openkl inspect <file> {RESET}{W_NORM}Inspect dataset schema, row count, and preview{RESET}")
-    print(f" {W_BOLD}openkl query <file> \"<sql>\" {RESET}{W_NORM}Execute ANSI SQL query on CSV or Parquet{RESET}")
-    print(f" {W_BOLD}openkl bench [--rows N] {RESET}{W_NORM}Run hardware reduction micro-benchmark{RESET}")
-    print(f" {W_BOLD}openkl doctor {RESET}{W_NORM}Run system health & hardware diagnostics{RESET}")
-    print(f" {W_BOLD}openkl paper {RESET}{W_NORM}Ask to download every paper as a zip{RESET}")
-    print(f" {W_BOLD}openkl --help {RESET}{W_NORM}Show detailed command-line help{RESET}\n")
+    print_command_list()
 
-def cmd_info():
+
+def print_command_list():
+    """Render every registered command with a colored status dot."""
+    print(f"\n{W_BOLD}Available Commands:{RESET}")
+    for name, spec in COMMANDS.items():
+        if spec.get("hidden"):
+            continue
+        if spec["status"] == "ready":
+            dot = f"{G_OPENKL}●{RESET}"
+            help_text = f"{W_NORM}{spec['help']}{RESET}"
+        else:
+            dot = f"{RED}●{RESET}"
+            help_text = f"{RED}{spec['help']} — does not work now{RESET}"
+        usage = spec.get("usage", f"openkl {name}")
+        print(f"  {dot} {W_BOLD}{usage:<34}{RESET}{help_text}")
+    print(f"  {G_OPENKL}●{RESET} {W_BOLD}{'openkl --help':<34}{RESET}{W_NORM}Show detailed command-line help{RESET}\n")
+
+
+def cmd_info(args):
     print_banner_and_info()
 
-def cmd_version():
+
+def cmd_version(args):
     print(f"{G_OPENKL}OpenKL{RESET} {W_NORM}version {VERSION} ({TEAM} - {AUTHOR}){RESET}")
     print(f"{W_NORM}Python {platform.python_version()} on {platform.system()} ({platform.machine()}){RESET}")
     print(f"{W_NORM}License: {LICENSE}{RESET}")
 
-def cmd_inspect(filepath: str):
+
+def _load_table(filepath: str):
     import openkl as okl
     if not os.path.exists(filepath):
-        print(f"{W_BOLD}Error:{RESET} File not found: {filepath}", file=sys.stderr)
-        sys.exit(1)
+        raise CommandUnavailable(f"file not found: {filepath}")
+    if filepath.endswith(".csv"):
+        return okl.read_csv(filepath)
+    if filepath.endswith(".parquet"):
+        return okl.read_parquet(filepath)
+    raise CommandUnavailable("unsupported format; use .csv or .parquet")
 
-    file_size_mb = os.path.getsize(filepath) / (1024.0 * 1024.0)
-    print(f"{W_BOLD}Inspecting Dataset:{RESET} {filepath} ({file_size_mb:.2f} MB)")
+
+def cmd_inspect(args):
+    file_size_mb = os.path.getsize(args.file) / (1024.0 * 1024.0) if os.path.exists(args.file) else 0.0
+    print(f"{W_BOLD}Inspecting Dataset:{RESET} {args.file} ({file_size_mb:.2f} MB)")
 
     t0 = time.perf_counter()
-    if filepath.endswith(".csv"):
-        tbl = okl.read_csv(filepath)
-    elif filepath.endswith(".parquet"):
-        tbl = okl.read_parquet(filepath)
-    else:
-        print(f"{W_BOLD}Error:{RESET} Unsupported format. Supported: .csv, .parquet", file=sys.stderr)
-        sys.exit(1)
+    tbl = _load_table(args.file)
     load_time = (time.perf_counter() - t0) * 1000.0
 
     print(f"{W_NORM}Loaded in: {load_time:.2f} ms{RESET}")
@@ -117,34 +166,26 @@ def cmd_inspect(filepath: str):
     print(f"\n{W_BOLD}Preview (First 5 rows):{RESET}")
     print(tbl.head(5))
 
-def cmd_query(filepath: str, sql_str: str):
+
+def cmd_query(args):
     import openkl as okl
-    if not os.path.exists(filepath):
-        print(f"{W_BOLD}Error:{RESET} File not found: {filepath}", file=sys.stderr)
-        sys.exit(1)
-
     t0 = time.perf_counter()
-    if filepath.endswith(".csv"):
-        tbl = okl.read_csv(filepath)
-    elif filepath.endswith(".parquet"):
-        tbl = okl.read_parquet(filepath)
-    else:
-        print(f"{W_BOLD}Error:{RESET} Unsupported format (expected .csv or .parquet)", file=sys.stderr)
-        sys.exit(1)
-
+    tbl = _load_table(args.file)
     t_load = (time.perf_counter() - t0) * 1000.0
 
     t1 = time.perf_counter()
-    res = okl.sql(sql_str, caller_scope={"tbl": tbl})
+    res = okl.sql(args.sql, caller_scope={"tbl": tbl})
     t_query = (time.perf_counter() - t1) * 1000.0
 
     print(res)
     print(f"\n{W_DIM}[I/O Load: {t_load:.2f} ms | SQL Execution: {t_query:.2f} ms | Rows: {len(res):,}]{RESET}")
 
-def cmd_bench(rows: int):
+
+def cmd_bench(args):
     import openkl as okl
     import numpy as np
 
+    rows = args.rows
     print(f"{W_NORM}Running {G_OPENKL}OpenKL{RESET} {W_NORM}reduction micro-benchmark on {rows:,} rows...{RESET}")
     arr = np.random.uniform(0.0, 100.0, size=rows).astype(np.float32)
     s = okl.Series(arr)
@@ -156,6 +197,7 @@ def cmd_bench(rows: int):
 
     print(f"{W_BOLD}Result:{RESET} sum = {tot:.4f}")
     print(f"{W_NORM}Latency:{RESET} {elapsed:.3f} ms | {W_BOLD}Throughput:{RESET} {m_rows_sec:.2f} M rows/sec")
+
 
 def _paper_directory():
     candidates = []
@@ -178,19 +220,17 @@ def _paper_files(root):
     return included
 
 
-def cmd_paper(assume_yes=False):
+def cmd_paper(args):
     root = _paper_directory()
     if root is None:
-        print(f"{W_BOLD}Error:{RESET} The paper folder is not in this installation.", file=sys.stderr)
-        sys.exit(1)
+        raise CommandUnavailable("the paper folder is not in this installation")
     papers = _paper_files(root)
     if not papers:
-        print(f"{W_BOLD}Error:{RESET} No paper files were found.", file=sys.stderr)
-        sys.exit(1)
+        raise CommandUnavailable("no paper files were found")
     print(f"{W_BOLD}Papers{RESET}")
     for path in papers:
         print(f" {W_NORM}{path.relative_to(root / 'manuscripts')}{RESET}")
-    if not assume_yes:
+    if not args.yes:
         print(f"\n{W_BOLD}Do you want to download all papers? yes or no:{RESET} ", end="", flush=True)
         try:
             answer = input().strip().lower()
@@ -206,97 +246,166 @@ def cmd_paper(assume_yes=False):
     print(f"{G_OPENKL}Downloaded{RESET} {len(papers)} papers to {destination}")
 
 
-def cmd_doctor():
+def cmd_doctor(args):
     print(f"{W_BOLD}OpenKL System Health & Hardware Diagnostics{RESET}")
     print(f"{W_DIM}──────────────────────────────────────────────────────────{RESET}")
-    print(f"[{W_BOLD}✓{RESET}] OS Platform:            {W_NORM}{platform.system()} {platform.release()} ({platform.machine()}){RESET}")
-    print(f"[{W_BOLD}✓{RESET}] Python Environment:     {W_NORM}{sys.version.split()[0]} ({sys.executable}){RESET}")
+    print(f"[{G_OPENKL}✓{RESET}] OS Platform:            {W_NORM}{platform.system()} {platform.release()} ({platform.machine()}){RESET}")
+    print(f"[{G_OPENKL}✓{RESET}] Python Environment:     {W_NORM}{sys.version.split()[0]} ({sys.executable}){RESET}")
+
+    import openkl as okl
+    info = okl.backend_info()
+    metal_ok = info.get("metal_available", False)
+    cuda_ok = info.get("cuda_available", False)
+    simd_ok = info.get("cpu_simd", False)
+    active = info.get("active_backend", "CPU")
+
+    metal_status = f"{W_BOLD}Enabled (Apple Silicon UMA){RESET}" if metal_ok else f"{W_DIM}Not present on this host{RESET}"
+    cuda_status = f"{W_BOLD}Enabled (NVIDIA CUDA){RESET}" if cuda_ok else f"{W_DIM}Not present on this host{RESET}"
+    simd_status = f"{W_BOLD}Active (64-byte aligned SIMD){RESET}" if simd_ok else f"{W_DIM}Disabled{RESET}"
+
+    print(f"[{G_OPENKL}✓{RESET}] Active Engine Backend:   {G_OPENKL}{active}{RESET}")
+    print(f"[{G_OPENKL}✓{RESET}] Apple Metal GPU:         {metal_status}")
+    print(f"[{G_OPENKL}✓{RESET}] NVIDIA CUDA GPU:         {cuda_status}")
+    print(f"[{G_OPENKL}✓{RESET}] CPU SIMD Registers:      {simd_status}")
+    print(f"[{G_OPENKL}✓{RESET}] Zero-Copy Memory Model:  {W_BOLD}Supported (Arrow & DLPack){RESET}")
+    print(f"\n{W_BOLD}Status: All Core Engine Components Operational (100% Ready){RESET}")
+
+
+def cmd_ui(args):
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise CommandUnavailable("the terminal UI requires an interactive terminal")
+    try:
+        from .tui import run
+    except ModuleNotFoundError as exc:
+        if exc.name and exc.name.startswith("prompt_toolkit"):
+            raise CommandUnavailable(
+                "requires prompt-toolkit; install: pip install 'prompt-toolkit>=3.0.43,<4'"
+            )
+        raise
+    run()
+
+
+# ---------------------------------------------------------------------------
+# Command registry
+#   status: "ready"      -> functional
+#           "unavailable"-> registered but intentionally not working yet
+#   args:   list of (name_or_flag, kwargs) passed to add_argument
+# ---------------------------------------------------------------------------
+COMMANDS = {
+    "ui": {
+        "handler": cmd_ui, "status": "ready", "hidden": True,
+        "help": "Open the interactive terminal workspace",
+        "usage": "openkl ui",
+    },
+    "info": {
+        "handler": cmd_info, "status": "ready",
+        "help": "Display hardware accelerators, team, and backend info",
+        "usage": "openkl info",
+    },
+    "version": {
+        "handler": cmd_version, "status": "ready",
+        "help": "Display version, author, and build metadata",
+        "usage": "openkl version",
+    },
+    "inspect": {
+        "handler": cmd_inspect, "status": "ready",
+        "help": "Inspect dataset schema, row count, and preview",
+        "usage": "openkl inspect <file>",
+        "args": [("file", {"help": "Filepath to CSV or Parquet dataset"})],
+    },
+    "query": {
+        "handler": cmd_query, "status": "ready",
+        "help": "Execute ANSI SQL query on CSV or Parquet",
+        "usage": "openkl query <file> \"<sql>\"",
+        "args": [
+            ("file", {"help": "Filepath to CSV or Parquet dataset"}),
+            ("sql", {"help": "SQL query to execute (use 'tbl' as table name)"}),
+        ],
+    },
+    "bench": {
+        "handler": cmd_bench, "status": "ready",
+        "help": "Run hardware reduction micro-benchmark",
+        "usage": "openkl bench [--rows N]",
+        "args": [("--rows", {"type": int, "default": 100000, "help": "Row count for benchmark"})],
+    },
+    "doctor": {
+        "handler": cmd_doctor, "status": "ready",
+        "help": "Run system health & hardware diagnostics",
+        "usage": "openkl doctor",
+    },
+    "paper": {
+        "handler": cmd_paper, "status": "ready",
+        "help": "Ask to download every paper as a zip",
+        "usage": "openkl paper [--yes]",
+        "args": [("--yes", {"action": "store_true", "help": "Download the zip without asking"})],
+    },
+}
+
+
+def dispatch(name: str, args) -> int:
+    """Run a command safely. Returns a process exit code."""
+    spec = COMMANDS.get(name)
+    if spec is None:
+        warn_not_working(name, "unknown command")
+        print(f"{W_DIM}  Run 'openkl --help' to see available commands.{RESET}", file=sys.stderr)
+        return 127
+
+    if spec["status"] != "ready":
+        warn_not_working(name, "not implemented yet")
+        return 1
 
     try:
-        import openkl as okl
-        info = okl.backend_info()
-        metal_ok = info.get("metal_available", False)
-        cuda_ok = info.get("cuda_available", False)
-        simd_ok = info.get("cpu_simd", False)
-        active = info.get("active_backend", "CPU")
+        spec["handler"](args)
+        return 0
+    except CommandUnavailable as exc:
+        warn_not_working(name, str(exc))
+        return 1
+    except KeyboardInterrupt:
+        print(f"\n{W_DIM}Interrupted.{RESET}", file=sys.stderr)
+        return 130
+    except Exception as exc:  # noqa: BLE001 - CLI boundary, never crash raw
+        warn_not_working(name, f"{type(exc).__name__}: {exc}")
+        return 1
 
-        metal_status = f"{W_BOLD}Enabled (Apple Silicon UMA){RESET}" if metal_ok else f"{W_DIM}Not present on this host{RESET}"
-        cuda_status = f"{W_BOLD}Enabled (NVIDIA CUDA){RESET}" if cuda_ok else f"{W_DIM}Not present on this host{RESET}"
-        simd_status = f"{W_BOLD}Active (64-byte aligned SIMD){RESET}" if simd_ok else f"{W_DIM}Disabled{RESET}"
-
-        print(f"[{W_BOLD}✓{RESET}] Active Engine Backend:   {G_OPENKL}{active}{RESET}")
-        print(f"[{W_BOLD}✓{RESET}] Apple Metal GPU:         {metal_status}")
-        print(f"[{W_BOLD}✓{RESET}] NVIDIA CUDA GPU:         {cuda_status}")
-        print(f"[{W_BOLD}✓{RESET}] CPU SIMD Registers:      {simd_status}")
-        print(f"[{W_BOLD}✓{RESET}] Zero-Copy Memory Model:  {W_BOLD}Supported (Arrow & DLPack){RESET}")
-        print(f"\n{W_BOLD}Status: All Core Engine Components Operational (100% Ready){RESET}")
-    except Exception as e:
-        print(f"[{W_BOLD}!{RESET}] Diagnostics error: {e}")
 
 def main():
     parser = argparse.ArgumentParser(
         prog="openkl",
         description=f"OpenKL v{VERSION} ({TEAM}) - Hardware-Accelerated Columnar Analytical Engine",
-        formatter_class=argparse.RawDescriptionHelpFormatter
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("-v", "--version", action="store_true", help="Show OpenKL version, author, and team")
+    parser.add_argument("-v", "--version", action="store_true",
+                        help="Show OpenKL version, author, and team")
     subparsers = parser.add_subparsers(dest="subcommand", help="Available subcommands")
 
-    # Subcommand: info
-    subparsers.add_parser("info", help="Display hardware accelerators, team, and active backend info")
-    subparsers.add_parser("ui", help="Open the interactive terminal workspace")
+    for name, spec in COMMANDS.items():
+        sub = subparsers.add_parser(name, help=spec["help"])
+        for arg_name, arg_kwargs in spec.get("args", []):
+            sub.add_argument(arg_name, **arg_kwargs)
 
-    # Subcommand: version
-    subparsers.add_parser("version", help="Display version and author metadata")
-
-    # Subcommand: inspect
-    inspect_parser = subparsers.add_parser("inspect", help="Inspect dataset schema, row count, and preview")
-    inspect_parser.add_argument("file", help="Filepath to CSV or Parquet dataset")
-
-    # Subcommand: query
-    query_parser = subparsers.add_parser("query", help="Execute an ANSI SQL query against a dataset file")
-    query_parser.add_argument("file", help="Filepath to CSV or Parquet dataset")
-    query_parser.add_argument("sql", help="SQL query to execute (use 'tbl' as table name)")
-
-    # Subcommand: bench
-    bench_parser = subparsers.add_parser("bench", help="Run OpenKL quick micro-benchmark")
-    bench_parser.add_argument("--rows", type=int, default=100000, help="Row count for benchmark")
-
-    # Subcommand: doctor
-    subparsers.add_parser("doctor", help="Run system diagnostics and hardware check")
-    paper_parser = subparsers.add_parser("paper", help="Ask to download every paper as a zip")
-    paper_parser.add_argument("--yes", action="store_true", help="Download the zip without asking")
+    # Intercept an unknown command before argparse rejects it, so we can show
+    # the standard RED "does not work now" message instead of a usage dump.
+    for tok in sys.argv[1:]:
+        if tok in ("-h", "--help", "-v", "--version"):
+            break
+        if not tok.startswith("-"):
+            if tok not in COMMANDS:
+                sys.exit(dispatch(tok, None))
+            break
 
     args = parser.parse_args()
 
     if args.version:
-        cmd_version()
-        return
+        sys.exit(dispatch("version", args))
 
-    if args.subcommand == "ui" or (not args.subcommand and sys.stdin.isatty() and sys.stdout.isatty()):
-        if not sys.stdin.isatty() or not sys.stdout.isatty():
-            parser.error("The terminal UI requires an interactive terminal. Use openkl --help for script commands.")
-        try:
-            from .tui import run
-        except ModuleNotFoundError as exc:
-            if exc.name == "prompt_toolkit" or exc.name.startswith("prompt_toolkit."):
-                parser.error("The terminal UI requires prompt-toolkit. Install it with: python -m pip install 'prompt-toolkit>=3.0.43,<4'")
-            raise
-        run()
-    elif not args.subcommand or args.subcommand == "info":
-        cmd_info()
-    elif args.subcommand == "version":
-        cmd_version()
-    elif args.subcommand == "inspect":
-        cmd_inspect(args.file)
-    elif args.subcommand == "query":
-        cmd_query(args.file, args.sql)
-    elif args.subcommand == "bench":
-        cmd_bench(args.rows)
-    elif args.subcommand == "doctor":
-        cmd_doctor()
-    elif args.subcommand == "paper":
-        cmd_paper(assume_yes=args.yes)
+    # No subcommand: open UI on an interactive terminal, else show info.
+    if not args.subcommand:
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            sys.exit(dispatch("ui", args))
+        sys.exit(dispatch("info", args))
+
+    sys.exit(dispatch(args.subcommand, args))
+
 
 if __name__ == "__main__":
     main()
