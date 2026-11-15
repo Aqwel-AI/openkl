@@ -16,7 +16,7 @@
     OpenKL Multi-Tier Heterogeneous Architecture
   </text>
   <text x="80" y="105" font-family="system-ui, sans-serif" font-size="18" font-weight="400" fill="#94a3b8">
-    End-to-End System Design: Python API, PyBind11, Native C++20 Core, SIMD &amp; GPU Execution Engines
+    End-to-End System Design: Python API, PyBind11, Native C++17 Core, SIMD &amp; GPU Execution Engines
   </text>
 
   <!-- LAYER 1: Python API Surface -->
@@ -56,11 +56,11 @@
     </text>
   </g>
 
-  <!-- LAYER 2: Native C++20 Core Execution Engine -->
+  <!-- LAYER 2: Native C++17 Core Execution Engine -->
   <g transform="translate(80, 375)" filter="url(#shadow)">
     <rect width="1440" height="230" rx="16" fill="#0f172a" stroke="#818cf8" stroke-width="2"/>
     <text x="30" y="40" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#818cf8">
-      2. NATIVE C++20 EXECUTION &amp; STORAGE ENGINE (libopenkl_core.so / dylib)
+      2. NATIVE C++17 EXECUTION &amp; STORAGE ENGINE (libopenkl_core.so / dylib)
     </text>
 
     <rect x="30" y="65" width="335" height="140" rx="12" fill="#1e293b"/>
@@ -102,7 +102,7 @@
     <!-- Sub-backends -->
     <rect x="30" y="65" width="450" height="110" rx="12" fill="#1e293b"/>
     <text x="50" y="98" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#38bdf8">CPU SIMD Vectorization</text>
-    <text x="50" y="122" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8">AVX-512 / AVX2 / ARM NEON / SVE auto-dispatch</text>
+    <text x="50" y="122" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8">SIMD CPU kernels; CPU fallback for every device</text>
     <text x="50" y="145" font-family="system-ui, sans-serif" font-size="13" fill="#64748b">Filter masks, arithmetic vector ops, bit-level counts</text>
 
     <rect x="500" y="65" width="450" height="110" rx="12" fill="#1e293b"/>
@@ -118,6 +118,6 @@
 
   <!-- Footer note -->
   <text x="800" y="870" font-family="system-ui, sans-serif" font-size="15" fill="#64748b" text-anchor="middle">
-    OpenKL v1.0.0 Architecture • Designed for Production Analytics &amp; Machine Learning Pipelines • Apache 2.0 Licensed
+    OpenKL v0.1.0 Architecture • Experimental • Apache 2.0 Licensed
   </text>
 </svg>

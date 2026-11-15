@@ -58,3 +58,11 @@ Public package tags match the Python package version. The UI display version is
 independent. Do not push a tag merely to test the workflow. Windows and each
 OS/architecture/Python target require actual runner results; simulated filename
 tests or GPU compiler checks are insufficient qualifications.
+
+Files that stay out of git
+--------------------------
+
+Build output, caches, local data, maintainer-only material and secrets are
+ignored. ``repository_files.rst`` lists each ``.gitignore`` group and why it
+exists. Before committing, ``git ls-files -ci --exclude-standard`` should print
+nothing.

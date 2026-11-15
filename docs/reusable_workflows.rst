@@ -225,6 +225,6 @@ with --output DIRECTORY to retain artifacts, or omit it to use temporary files.
        tests/python/test_workflow_*.py tests/python/test_data_diagnostics.py \
        tests/python/test_nulls.py tests/python/test_join.py -q
 
-The plan is in ``docs/workflow_expansion_plan.rst``. The reproducible benchmark
+The reproducible benchmark
 runner is ``benchmarks/bench_custom_workflows.py``; full measurements and
 comparison limitations are in ``docs/workflow_benchmarks.rst``.

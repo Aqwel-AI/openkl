@@ -1,24 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
   <rect width="1200" height="630" fill="#020617" stroke="#38bdf8" stroke-width="3"/>
   <text x="80" y="80" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#38bdf8">HIGH PERFORMANCE COLUMNAR ENGINE FOR PYTHON</text>
-  <text x="80" y="160" font-family="system-ui, sans-serif" font-size="64" font-weight="900" fill="#f8fafc">OpenKL v1.0.0 is Live</text>
-  <text x="80" y="210" font-family="system-ui, sans-serif" font-size="22" font-weight="500" fill="#94a3b8">Sub-millisecond analytics with zero-copy Arrow &amp; hardware acceleration</text>
+  <text x="80" y="160" font-family="system-ui, sans-serif" font-size="64" font-weight="900" fill="#f8fafc">OpenKL v0.1.0</text>
+  <text x="80" y="210" font-family="system-ui, sans-serif" font-size="22" font-weight="500" fill="#94a3b8">One dataframe and SQL API across CPU and GPUs</text>
   <rect x="80" y="260" width="1040" height="60" rx="10" fill="#0f172a" stroke="#1e293b"/>
-  <text x="100" y="297" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">⚡ 10M rows in 4.1ms</text>
-  <text x="360" y="297" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">SIMD AVX-512 / ARM NEON auto-dispatching vectorized filters</text>
+  <text x="100" y="297" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">3.4x faster groupby</text>
+  <text x="360" y="297" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">10M rows: 29 ms vs pandas 98 ms (Apple M4 Pro, measured)</text>
 
   <rect x="80" y="336" width="1040" height="60" rx="10" fill="#0f172a" stroke="#1e293b"/>
-  <text x="100" y="373" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">🔥 Apple Metal &amp; CUDA</text>
-  <text x="360" y="373" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Native GPU pipelines with unified memory and zero CPU-GPU copy</text>
+  <text x="100" y="373" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">Metal, CUDA &amp; HIP</text>
+  <text x="360" y="373" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Selected GPU kernels; CPU fallback; profiler shows the real device</text>
 
   <rect x="80" y="412" width="1040" height="60" rx="10" fill="#0f172a" stroke="#1e293b"/>
-  <text x="100" y="449" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">🔄 Zero-Copy Arrow</text>
-  <text x="360" y="449" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">PyArrow C Data Interface pointers exchanged in nanoseconds</text>
+  <text x="100" y="449" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">Exact CSV reader</text>
+  <text x="360" y="449" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Typed, parallel, bit-exact floats; 7.5x faster than pandas</text>
 
   <rect x="80" y="488" width="1040" height="60" rx="10" fill="#0f172a" stroke="#1e293b"/>
-  <text x="100" y="525" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">📊 ANSI SQL &amp; IVM</text>
-  <text x="360" y="525" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Query Parquet, CSV, Iceberg &amp; Delta Lake with materializations</text>
+  <text x="100" y="525" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">SQL &amp; workflows</text>
+  <text x="360" y="525" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Native SQL for common queries; audited cleaning and joins</text>
 
   <text x="80" y="590" font-family="monospace" font-size="18" font-weight="700" fill="#38bdf8">pip install openkl</text>
-  <text x="300" y="590" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">| github.com/aksel/OpenKL | Apache-2.0 License</text>
+  <text x="300" y="590" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">| github.com/Aksel588/openkl | Apache-2.0 License</text>
 </svg>

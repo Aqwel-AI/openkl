@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to OpenKL are recorded here. Versions follow [semantic versioning](https://semver.org/); before 1.0.0, minor versions may change the API.
+
+## 0.1.0 (unreleased)
+
+First public release. Full notes: [docs/release_0_1_0.rst](docs/release_0_1_0.rst).
+
+### Added
+
+- CPU arrays, columnar DataFrames, SQL and an interactive terminal workspace.
+- Selected Metal, CUDA and experimental HIP kernels, with CPU fallback recorded in profiler events.
+- Thirty custom data workflows for profiling, validation, cleaning, comparisons and dataset preparation.
+- Disk-backed CSV analytics through `DiskDataset`.
+- Native execution for common single-table SQL (`SELECT`, `WHERE`, `GROUP BY`, `ORDER BY`, `LIMIT` with `SUM`, `AVG`, `MIN`, `MAX`, `COUNT`), with automatic fallback to SQLite.
+- `benchmarks/bench_vs_libraries.py`, comparing OpenKL with pandas, Polars and DuckDB.
+
+### Changed
+
+- Faster sort (stable radix sort), groupby, filter, join and CSV reading; see the README benchmark table.
+- Joins return rows in the same order as pandas, including duplicate right keys.
+- Sorting places NaN last.
+- `openkl info` and the launch images describe only measured or documented capabilities.
+
+### Fixed
+
+- `read_csv` parsed every column as float32, corrupting large integers, decimals and text. It now infers int64, float64 or text and parses floats exactly.
+- Groupby aggregates now skip missing values (NaN or null) as pandas does: `sum` of an all-missing group is 0, `mean`/`min`/`max`/`std` are NaN, and `count` counts present values. Previously one missing value made the whole group NaN.
+- The workflow benchmark script did not run.
+- Release checks that expected outdated version numbers.
+
+### Removed
+
+- The `openkl paper` command, and research manuscripts, promotional images (including charts with unmeasured numbers) and internal plans from the repository.

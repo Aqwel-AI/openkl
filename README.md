@@ -1,114 +1,78 @@
-# OpenKL
+<p align="center">
+  <img src="assets/openkl-banner.png" alt="OpenKL: heterogeneous GPU and columnar engine for Python" width="100%">
+</p>
 
-OpenKL is an experimental numerical and columnar analytics library. A C++17 core runs the CPU baseline, with selected Metal, CUDA, and experimental HIP paths. Python exposes arrays, DataFrames, SQL, and an interactive terminal workspace.
+<h1 align="center">OpenKL</h1>
 
-[![CI](https://github.com/Aksel588/openkl/actions/workflows/ci.yml/badge.svg)](https://github.com/Aksel588/openkl/actions/workflows/ci.yml)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://github.com/Aksel588/openkl/blob/main/docs/installation.rst)
-[![License Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
+<p align="center">
+  <strong>One dataframe and SQL API across the CPU and Apple, NVIDIA and AMD GPUs.</strong>
+</p>
 
-[Status](#status) · [Why OpenKL](#why-openkl) · [Devices](#devices-and-platforms) · [Install](#install) · [Quick start](#quick-start) · [Benchmarks](#where-it-is-faster-and-where-it-is-not) · [Terminal](#terminal) · [Develop](#develop-and-report) · [FAQ](#faq)
+<p align="center">
+  <a href="https://github.com/Aksel588/openkl/actions/workflows/ci.yml"><img src="https://github.com/Aksel588/openkl/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://pypi.org/project/openkl/"><img src="https://img.shields.io/pypi/v/openkl" alt="PyPI"></a>
+  <a href="docs/installation.rst"><img src="https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue" alt="Python 3.10 to 3.13"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-green" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/status-alpha-orange" alt="Status: alpha">
+</p>
 
-## Status
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="#performance">Performance</a> ·
+  <a href="#devices">Devices</a> ·
+  <a href="#terminal-workspace">Terminal</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
 
-OpenKL **0.1.0** is the first release of this experimental library. The terminal UI is versioned separately and displays `0.1.0v`.
+---
 
-| | |
-| --- | --- |
-| Qualified baseline | CPU on macOS and Linux |
-| Apple GPU | Selected Metal kernels. Float32 conformance has passed on an Apple M4 Pro. |
-| NVIDIA CUDA | Native kernels for selected operations. Hardware qualification is still pending. |
-| AMD HIP | Experimental Linux path. Hardware qualification is still pending. |
-| Windows | Native builds are unsupported. Use a Linux environment such as WSL2. |
-| Custom workflows | CPU only. They do not call the GPU kernels. |
+OpenKL is a columnar analytics library for Python with a C++17 core. It provides arrays, DataFrames, SQL, thirty audited data workflows and an interactive terminal workspace. The CPU is the always-available baseline; selected operations also run natively on Apple Metal, NVIDIA CUDA and, experimentally, AMD HIP. When a device or kernel is missing, work continues on the CPU, and profiler events record which device actually ran.
 
-A successful import, or a GPU name on a call, does not mean that operation ran on that device. Profiler events are the record. The full matrix is in [support](docs/support.rst).
+> **Status: 0.1.0 alpha.** The CPU path on macOS and Linux is the qualified baseline. CUDA and HIP kernels exist but are not yet qualified on hardware, and native Windows is not supported (use WSL2). See [support](docs/support.rst) for exactly what has been tested.
 
-## Why OpenKL
+## Highlights
 
-Most analytics code has to pick a lane. A CPU dataframe library runs everywhere the language runs, and stops at the host. A CUDA library assumes an NVIDIA GPU and leaves an Apple machine on another stack. An Apple-only GPU path does not travel to a Linux server with an NVIDIA or AMD card.
+- **Faster than pandas** on every operation in our benchmark: groupby, sort, join, filter and CSV reading (1.2× to 7.5× on ten million rows).
+- **Exact CSV reading.** Column types are inferred like pandas (int64, float64, text), quoted fields follow RFC 4180, and floats are parsed bit-exactly.
+- **Native SQL** for common single-table queries, with automatic fallback to SQLite for everything else.
+- **Pandas-compatible results** where it matters: groupby skips missing values, joins keep pandas' row order, and NaN sorts last.
+- **Audited workflows** (`df.custom`) for profiling, validation, cleaning, checked joins and dataset comparison, each returning a report of what changed.
+- **One API for every device:** pass `device="cpu"`, `"metal"`, `"cuda"`, `"hip"` or `"auto"`.
 
-OpenKL keeps those targets in one library. The same arrays, DataFrames, and SQL call a device by name: `cpu`, `metal`, `cuda`, `hip`, or `auto`. A laptop with an Apple GPU, a Linux box with an NVIDIA GPU, and a Linux box with an AMD GPU are different builds of the same project, not three products. When the requested device is missing, or the operation has no kernel there, execution continues on the CPU. Profiler events record the device that actually ran, so a GPU label on the call is not mistaken for a GPU kernel.
+## Installation
 
-That coverage is the reason to start here when the work has to move between machines. Write the analysis once, keep CPU as the baseline, and turn on the GPU that the host actually has. The terminal uses the same choice: `/device cpu`, `/device metal`, `/device cuda`, or `/device hip`.
-
-The library is still experimental. Native Windows is not a supported host. CUDA and HIP have native kernels for selected operations, and those kernels are not yet a hardware qualification. Custom data workflows stay on the CPU. The sections below say which device does what.
-
-## Devices and platforms
-
-OpenKL supports one host CPU and three GPU families. `auto` asks the runtime for an available device. It is a preference, not a promise that the next operation leaves the CPU.
-
-| Device | Hardware | Where it runs | Standing in 0.1.0 |
-| --- | --- | --- | --- |
-| `cpu` | The host processor | macOS and Linux | Baseline. Always present, and the fallback for every other device. |
-| `metal` | Apple GPU | macOS | Selected native kernels. Float32 reductions and equal-length arithmetic have passed conformance checks on an Apple M4 Pro. |
-| `cuda` | NVIDIA GPU | Linux, with the CUDA toolkit installed | Selected native kernels. Compilation checks exist. Hardware execution on NVIDIA is still pending. |
-| `hip` | AMD GPU | Linux, experimental | Selected native kernels, sharing the CUDA/HIP column of the support matrix. Hardware execution is pending. |
-| `auto` | Whichever device the process can use | The host you are on | Used by the terminal default. Later operations follow it. Data already placed is not moved. |
-
-Ask the installed build before relying on a GPU:
-
-```python
-import numpy as np
-import openkl as okl
-
-print(okl.backend_info())
-print("metal", okl.is_metal_available())
-print("cuda", okl.is_cuda_available())
-print("hip", okl.is_hip_available())
-```
-
-The `cuda` extra does not install a CUDA SDK. HIP is experimental and its native CMake path targets Linux. Both need the vendor toolchain on the machine that builds or runs them.
-
-Host platforms for the release wheels are CPython 3.10, 3.11, 3.12, and 3.13 on Linux x86_64, Linux aarch64, macOS arm64, and macOS x86_64. That list is the build matrix. It is not a claim that every combination has already passed. Recorded checks are in [support](docs/support.rst). Native Windows is unsupported because POSIX interfaces and Decimal128 still need a port. On Windows, use a Linux environment such as WSL2.
-
-What each device can run today:
-
-- **CPU.** Column sums, min, max, variance, arithmetic, and cumulative sums for the dtypes covered in the support matrix. Float32 and Float64 sums are native. Int32 and Int64 sums accumulate in a wider type. LAPACK decompositions use Accelerate on macOS and an optional LP64 system LAPACK on Linux. Disk-backed CSV analytics and the custom workflows run here only.
-- **Metal.** Native Float32 sum, min, max, and equal-length column arithmetic, with conformance tests on Apple silicon. Float64 sum, Int64 sum, min/max outside Float32, variance outside Float32, reductions that use a validity bitmap, and cumulative sum fall back to the CPU.
-- **CUDA and HIP.** Native paths exist for Float32 sum, min, max, and equal-length arithmetic, for Float64 sum, and for a wide Int64 sum. The same gaps as Metal, other than those native sums, fall back to the CPU. Calling the device name does not by itself prove the kernel ran on the GPU. Read `session.events()` or the terminal's actual-device line.
-
-Selected Float32 array arithmetic and rank-two matrix products also have native GPU paths. Public tests cover selected Float32, Float64, Int32, and Int64 shapes on the CPU and, where the machine has it, on Metal. An unsupported dtype or layout uses the CPU path.
-
-```python
-import numpy as np
-import openkl as okl
-
-a = okl.array(np.ones(16, dtype=np.float32), dtype="float32", device="cpu")
-with okl.device("cpu"), okl.profile() as session:
-    result = a + a
-print(result.to_numpy())
-print(session.events())
-```
-
-Swap `"cpu"` for `"metal"`, `"cuda"`, or `"hip"` only after the matching `is_*_available()` check is true. The event list is the record of which device performed the work.
-
-## Install
-
-Python 3.10 or newer and a C++17 compiler. macOS needs the Xcode command-line tools. Linux needs a C++ compiler, standard headers, and zlib. The isolated build installs CMake, Ninja, and pybind11. Native Windows is not supported; use a Linux environment such as WSL2.
-
-From this checkout:
-
-```sh
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install .
-```
-
-After the `v0.1.0` tag is published:
+Requirements: Python 3.10 or newer on macOS or Linux.
 
 ```sh
 python -m pip install openkl
 ```
 
-Optional extras, installed from a checkout. They are not required for arrays, the SQL example below, or the terminal.
+Optional integrations:
 
 ```sh
-python -m pip install ".[cloud]"   # PyArrow, Delta Lake, Iceberg
-python -m pip install ".[ml]"      # PyTorch, scikit-learn
-python -m pip install ".[ray]"     # Ray
+python -m pip install "openkl[cloud]"   # PyArrow, Delta Lake, Iceberg
+python -m pip install "openkl[ml]"      # PyTorch, scikit-learn
+python -m pip install "openkl[ray]"     # Ray
 ```
 
-Check the build you imported:
+### Building from source
+
+You need a C++17 compiler: the Xcode command-line tools on macOS, or a compiler, standard headers and zlib on Linux. The build installs CMake, Ninja and pybind11 automatically.
+
+```sh
+git clone https://github.com/Aksel588/openkl.git
+cd openkl
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+```
+
+CUDA and HIP builds need the vendor toolchain on the build machine; the `cuda` extra does not install a CUDA SDK. Details and troubleshooting are in [installation](docs/installation.rst).
+
+Check what your build supports:
 
 ```python
 import openkl as okl
@@ -118,11 +82,7 @@ print(okl.backend_info())
 print(okl.is_metal_available(), okl.is_cuda_available(), okl.is_hip_available())
 ```
 
-CUDA and HIP need the vendor toolchain and separate hardware qualification. The `cuda` extra does not install a CUDA SDK. HIP is experimental and its native build currently targets Linux. Details and troubleshooting are in [installation](docs/installation.rst).
-
 ## Quick start
-
-This output was printed by the checkout on 2026-11-13. It is not a sketched result.
 
 ```python
 import numpy as np
@@ -140,8 +100,10 @@ print(cleaned["data"]["amount"].to_list())
 print(cleaned["changes"])
 ```
 
+Output:
+
 ```text
-array([0., 2., 4., 6.], dtype=float32)
+[0. 2. 4. 6.]
  Index |    total (int64)
 -------+-----------------
      0 |                7
@@ -151,133 +113,200 @@ array([0., 2., 4., 6.], dtype=float32)
 [{'row': 2, 'column': 'amount', 'before': 100, 'after': 50.0}]
 ```
 
-`examples/11_custom_data_workflows.py` runs the 30 custom workflows on a six-row CPU frame. These workflows do not use the GPU kernels.
+## Usage
 
-## Where it is faster, and where it is not
+Load, filter, aggregate, join and query the sample data shipped in `examples/data/`:
 
-The numbers below are medians from `benchmarks/results/custom_workflows_320/`. The run was 2026-11-13 on an Apple M4 Pro, Python 3.10.11, NumPy 2.1.2, pandas 2.2.3, Release build, seed 2026, one warmup, five repetitions. Each cell is the full operation, including the report. The pandas side is an equivalent wrapper; converting the input is not included in its time. Lower is faster.
+```python
+import openkl as okl
 
-The result file records the development version OpenKL 3.1.0; these measurements predate the 0.1.0 release version. This host is not the earlier Python 3.12 / pandas 3.0.6 machine, so those older milliseconds are not a paired before and after.
+orders = okl.read_csv("examples/data/orders.csv")      # types are inferred per column
+customers = okl.read_csv("examples/data/customers.csv")
 
-| Rows | Operation | OpenKL ms | pandas ms | Faster |
-| --- | --- | ---: | ---: | --- |
-| 1,000 | profile_data | 0.304 | 1.027 | OpenKL |
-| 1,000 | parse_numeric | 0.415 | 0.979 | OpenKL |
-| 1,000 | compare_rows | 0.407 | 2.224 | OpenKL |
-| 1,000 | checked_merge | 0.689 | 1.171 | OpenKL |
-| 10,000 | profile_data | 2.419 | 2.560 | OpenKL |
-| 10,000 | parse_numeric | 3.772 | 7.247 | OpenKL |
-| 10,000 | compare_rows | 3.323 | 3.284 | pandas |
-| 10,000 | checked_merge | 6.104 | 2.128 | pandas |
-| 100,000 | profile_data | 26.271 | 17.433 | pandas |
-| 100,000 | parse_numeric | 36.903 | 69.216 | OpenKL |
-| 100,000 | compare_rows | 37.670 | 14.599 | pandas |
-| 100,000 | checked_merge | 67.614 | 14.152 | pandas |
+paid = orders[orders["status"] == "Paid"]
+revenue = paid.groupby("customer").agg({"amount": "sum"})
+print(revenue.sort_values("amount_sum", ascending=False).head(3))
 
-OpenKL is ahead on `parse_numeric` at every measured size, and on all four operations at 1,000 rows. pandas is ahead on `checked_merge` once the table reaches 10,000 rows, and on `profile_data` and `compare_rows` at 100,000 rows. The 10,000-row `compare_rows` gap is 0.039 ms.
+joined = orders.merge(customers, on="customer")
+print(okl.sql(
+    "SELECT region, COUNT(*) AS orders, SUM(amount) AS revenue "
+    "FROM joined GROUP BY region ORDER BY region",
+    joined=joined,
+))
+```
 
-Two internal targets were also missed at 10,000 rows. `checked_merge` was 6.104 ms against a 4 ms gate. The five-step pipeline transform was 25.624 ms against a 20 ms gate. There is no pandas time for that pipeline. The stretch goals were not met. Method and the rest of the cases are in [workflow benchmarks](docs/workflow_benchmarks.rst).
+```text
+ Index | customer (string) | amount_sum (float64)
+-------+------------------+-----------------
+     0 |                d |             5060
+     1 |                c |             1009
+     2 |                b |              445
 
-## Terminal
+[3 rows x 2 columns]
+ Index |  region (string) |   orders (int64) | revenue (float64)
+-------+------------------+------------------+-----------------
+     0 |             east |                5 |             5180
+     1 |            north |                7 |           1249.5
+     2 |            south |                4 |              445
+     3 |             west |                2 |               30
 
-This is a real session from this checkout on 2026-11-13. The wordmark and the welcome box are what `openkl` prints before the first command.
+[4 rows x 3 columns]
+```
 
-![OpenKL terminal welcome, with the wordmark, command hints, and prompt](docs/images/terminal.png)
+Missing amounts in the file are skipped by `sum`, as in pandas. More examples:
 
-In an interactive terminal, `openkl` opens the workspace. `openkl ui` does the same. The welcome types the OPENKL wordmark, then the command hints. Input sits in a rounded prompt. Enter runs a line. Alt+Enter inserts a newline. Tab completes commands, variables, and simple paths.
+- [`examples/11_custom_data_workflows.py`](examples/11_custom_data_workflows.py) runs all thirty custom workflows.
+- [`examples/12_reusable_audited_workflows.py`](examples/12_reusable_audited_workflows.py) shows reusable cleaning pipelines, reports, checked joins and monitoring.
+- [`examples/notebooks/`](examples/notebooks) and [`docs/tutorials/`](docs/tutorials) contain step-by-step notebooks.
+
+## Performance
+
+<p align="center">
+  <img src="assets/openkl-benchmark-comparison.png" alt="Benchmark: OpenKL, Polars, DuckDB and pandas on ten million rows" width="90%">
+</p>
+
+Ten million rows (`k` int64 with 100,000 distinct keys, `v` float64), median of three runs after one warmup, every result fully materialized. Measured 2026-11-15 on an Apple M4 Pro (14 cores) with Python 3.12.2, NumPy 2.0.2, pandas 3.0.6, Polars 1.38.1 and DuckDB 1.5.6. Times in seconds; lower is faster.
+
+| Operation | OpenKL | pandas | Polars | DuckDB |
+| --- | ---: | ---: | ---: | ---: |
+| groupby-sum | 0.029 | 0.098 | 0.029 | 0.042 |
+| sort | 0.181 | 1.143 | 0.108 | 0.314 |
+| join (10M × 100k) | 0.057 | 0.156 | 0.023 | 0.257 |
+| filter | 0.008 | 0.036 | 0.007 | 0.051 |
+| read_csv (252 MB) | 0.090 | 0.698 | 0.028 | 0.642 |
+
+OpenKL is faster than pandas on every row. Polars ties OpenKL on groupby and filter and is still ahead on sort (1.7×), join (2.5×) and CSV reading (3.2×); closing that gap is the next performance milestone. Reproduce the table with:
+
+```sh
+python benchmarks/bench_vs_libraries.py --rows 10000000
+```
+
+The custom workflows are also faster than equivalent pandas code, with results checked for equality before timing (`benchmarks/bench_custom_workflows.py`). Each cell shows how many times faster OpenKL was:
+
+| Rows | profile_data | parse_numeric | checked_merge | compare_rows |
+| --- | ---: | ---: | ---: | ---: |
+| 10,000 | 2.4× | 2.1× | 3.3× | 9.2× |
+| 100,000 | 1.4× | 2.2× | 1.4× | 3.2× |
+| 1,000,000 | 1.2× | 1.8× | 1.2× | 1.6× |
+
+`okl.sql` runs single-table `SELECT` / `WHERE` / `GROUP BY` / `ORDER BY` / `LIMIT` queries with `SUM`, `AVG`, `MIN`, `MAX` and `COUNT` natively (0.04 s for a grouped sum on the data above). Joins, `HAVING` and expressions currently run through SQLite and are much slower. All of these measurements are in memory; see [limitations](#limitations) for data larger than RAM.
+
+## Devices
+
+| Device | Hardware | Platform | Status in 0.1.0 |
+| --- | --- | --- | --- |
+| `cpu` | Host processor | macOS, Linux | Baseline. Always available and the fallback for every other device. |
+| `metal` | Apple GPU | macOS | Selected native kernels. Float32 reductions and equal-length arithmetic pass conformance checks on an Apple M4 Pro. |
+| `cuda` | NVIDIA GPU | Linux with the CUDA toolkit | Selected native kernels. Hardware qualification pending. |
+| `hip` | AMD GPU | Linux, experimental | Selected native kernels. Hardware qualification pending. |
+| `auto` | Best available | Current host | A preference: data already placed is not moved. |
+
+A device name is a request, not a guarantee. Use the profiler to see where work actually ran:
+
+```python
+import numpy as np
+import openkl as okl
+
+a = okl.array(np.ones(16, dtype=np.float32), dtype="float32", device="cpu")
+with okl.device("cpu"), okl.profile() as session:
+    result = a + a
+print(result.to_numpy())
+print(session.events())
+```
+
+Swap `"cpu"` for `"metal"`, `"cuda"` or `"hip"` once the matching `is_*_available()` check returns `True`. Operations without a kernel on the requested device, such as Float64 min/max or reductions over columns with nulls, run on the CPU. The custom workflows always run on the CPU. The full matrix is in [support](docs/support.rst).
+
+## Terminal workspace
+
+Run `openkl` in an interactive terminal to open the workspace:
+
+![OpenKL terminal welcome screen with the wordmark, command hints and prompt](docs/images/terminal.png)
 
 | Command | What it does |
 | --- | --- |
-| `/settings` | Device, Python or SQL mode, CPU threads, preview rows, profiling |
-| `/load "file.csv" name` | Load CSV or Parquet |
-| `/save name "out.parquet"` | Write one dataset to CSV or Parquet |
-| `/datasets`, `/inspect name`, `/drop name` | List, preview, or remove a dataset |
-| `/vars` | Names kept between runs |
-| `/sql SELECT …` | One SQL query without changing the prompt mode |
-| `/mode python`, `/mode sql` | Lasting input mode |
-| `/device auto\|cpu\|metal\|cuda\|hip` | Preference for later operations |
-| `/history` | Recent inputs |
-| `/info`, `/help`, `/clear`, `/reset`, `/exit` | Status, help, transcript, workspace restart, quit |
+| `/load "file.csv" name` | Load a CSV or Parquet file |
+| `/save name "out.parquet"` | Write a dataset to CSV or Parquet |
+| `/datasets`, `/inspect name`, `/drop name` | List, preview or remove datasets |
+| `/sql SELECT …` | Run one SQL query |
+| `/mode python`, `/mode sql` | Switch the input mode |
+| `/device auto\|cpu\|metal\|cuda\|hip` | Choose the device for later operations |
+| `/settings` | Device, mode, CPU threads, preview rows and profiling |
+| `/vars`, `/history`, `/info`, `/help`, `/reset`, `/exit` | Variables, history, status, help, restart, quit |
 
-F2 opens settings, F3 switches Python and SQL, F4 lists datasets, and F6 moves between the prompt and the transcript. Ctrl+C stops a run and clears that workspace. Ctrl+Q quits.
+Shortcuts: F2 settings, F3 switch Python/SQL, F4 datasets, F6 move between prompt and transcript, Ctrl+C stop a run, Ctrl+Q quit. Code runs in a local worker process that keeps variables between runs; it is not a sandbox. Full reference: [terminal](docs/terminal.rst).
 
-Code runs in a worker process and keeps variables between runs. `/reset` and cancellation clear variables and datasets. They do not undo files the code already wrote. `input()` and interactive subprocesses are not supported. The full reference is [terminal](docs/terminal.rst).
-
-The same executable also has non-interactive commands for scripts:
+Non-interactive commands for scripts:
 
 ```sh
-openkl --help
-openkl version
-openkl info
-openkl doctor
-openkl paper
-openkl inspect data.csv
-openkl query data.csv "SELECT COUNT(*) FROM data"
-openkl bench --rows 10000
+openkl version                                     # version and build information
+openkl info                                        # hardware and backend information
+openkl doctor                                      # system diagnostics
+openkl inspect data.csv                            # schema, row count and preview
+openkl query data.csv "SELECT COUNT(*) FROM data"  # SQL on a file
+openkl bench --rows 10000                          # quick reduction benchmark
 ```
 
-## What is included
+## Features
 
-- CPU arrays and columnar DataFrames, plus SQL over loaded tables.
-- Selected Metal, CUDA, and experimental HIP implementations. Availability is checked at runtime. Fallback is visible in profiler events.
-- CSV and Parquet readers, and disk-backed CSV analytics. See [big data](docs/big_data.rst).
-- Thirty custom workflows for profiling, validation, cleaning, comparisons, and dataset preparation: [custom workflows](docs/custom_workflows.rst).
-- Reusable cleaning, reports, checked joins, monitoring, and uncertainty: [reusable workflows](docs/reusable_workflows.rst).
-- Optional Arrow, Delta Lake, Iceberg, PyTorch, scikit-learn, and Ray integrations. An extra installs libraries. It does not qualify every operation in that area.
-- LAPACK decompositions through Accelerate on macOS, or an LP64 system LAPACK on Linux. A build without LAPACK still runs the basic CPU array and disk-dataset paths and raises a clear error for decompositions.
+| Area | What is included |
+| --- | --- |
+| Arrays | NumPy-compatible arrays with CPU, Metal, CUDA and HIP paths; LAPACK decompositions through Accelerate (macOS) or system LAPACK (Linux) |
+| DataFrames | Columnar DataFrames with filtering, sorting, groupby, joins, reshaping, nulls, categoricals and decimals |
+| SQL | `okl.sql` over DataFrames, `read_sql` / `to_sql`, native execution for common queries |
+| I/O | Typed parallel CSV reader, Parquet, Arrow C Data Interface; Delta Lake and Iceberg via the `cloud` extra |
+| Workflows | Thirty `df.custom` methods for profiling, validation, cleaning, events, comparisons and dataset splits, plus reusable pipelines, reports and monitoring |
+| Larger-than-RAM CSV | `DiskDataset`: streamed, SQLite-backed queries with a bounded worker |
+| Diagnostics | Outlier scores, event sessions and drift reports |
+| Terminal | Interactive workspace and a scriptable CLI |
 
-The repository also contains research examples under `examples/`. Their presence is not a production-readiness claim.
+The repository also contains research modules (for example machine-learning, serving and vector-search code). They are not part of the qualified scope; see the [feature maturity map](docs/feature_maturity.rst).
+
+## Limitations
+
+- **Data larger than RAM** requires the explicit `DiskDataset` path, which is much slower than in-memory execution. `LazyFrame` plans are optimized but still materialize each step in memory. A streaming engine is planned: [out-of-core design](docs/out_of_core_architecture.rst).
+- **SQL** joins, `HAVING` and expressions run through SQLite.
+- **GPU**: CUDA and HIP are not yet qualified on hardware, and unsupported operations fall back to the CPU.
+- **Platforms**: native Windows is not supported; use WSL2.
+- **API**: OpenKL is pre-1.0, so minor versions may change the API. It does not aim to reproduce all of pandas.
 
 ## Documentation
 
-| Document | Contents |
+| Guide | Contents |
 | --- | --- |
-| [Installation](docs/installation.rst) | Source build, wheels, extras, troubleshooting |
-| [Support](docs/support.rst) | Dtypes, backends, and what has been qualified |
-| [Feature maturity](docs/feature_maturity.rst) | Core, experimental, and research areas |
-| [Project roadmap](docs/project_roadmap.rst) | Reliability, performance, usability, and qualification work |
-| [0.1.0 notes](docs/release_0_1_0.rst) | First release and qualification scope |
-| [Terminal](docs/terminal.rst) | Interactive workspace |
+| [Installation](docs/installation.rst) | Source builds, wheels, extras and troubleshooting |
+| [Support matrix](docs/support.rst) | Dtypes, backends and what has been qualified |
+| [Feature maturity](docs/feature_maturity.rst) | Baseline, experimental and research areas |
 | [Custom workflows](docs/custom_workflows.rst) | `df.custom` methods and return conventions |
-| [Reusable workflows](docs/reusable_workflows.rst) | Cleaning, joins, monitoring, uncertainty |
-| [Benchmarks](docs/workflow_benchmarks.rst) | Measurements and methodology |
-| [Big data](docs/big_data.rst) | Disk-backed CSV and memory limits |
-| [Diagnostics](docs/data_diagnostics.rst) | Outlier scores and event sessions |
-| [Contributing](docs/contributing.rst) | Checks and release publishing |
+| [Reusable workflows](docs/reusable_workflows.rst) | Cleaning pipelines, reports, checked joins, monitoring |
+| [Data diagnostics](docs/data_diagnostics.rst) | Outlier scores and event sessions |
+| [Disk-backed data](docs/big_data.rst) | `DiskDataset` and memory limits |
+| [Terminal](docs/terminal.rst) | The interactive workspace |
+| [Workflow benchmarks](docs/workflow_benchmarks.rst) | Methodology and every measurement |
+| [Release notes 0.1.0](docs/release_0_1_0.rst) | What is in this release |
+| [Improvement plan](docs/improvement_plan.rst) | What was fixed and what comes next |
+| [Project roadmap](docs/project_roadmap.rst) | Reliability and qualification work |
+| [Repository files](docs/repository_files.rst) | What the repository contains and what `.gitignore` keeps out |
 | [Licensing](docs/licensing.rst) | License and dependency inventory |
-| [Security](docs/security.rst) | Boundaries and how to report an issue |
+| [Security](docs/security.rst) | Threat model and reporting |
 
-## Develop and report
+## Contributing
 
-From a checkout, with a C++17 compiler installed:
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for build steps, tests and what a good pull request includes, and check the [improvement plan](docs/improvement_plan.rst) for open work. Every change to arithmetic, nulls, sorting or joins needs a regression test against an independent reference such as pandas or NumPy.
 
 ```sh
-python -m pip install .
-python -m pip install pytest
-python -m pytest tests/packaging -q
-python -m pytest tests/python tests/packaging
+python -m pip install -e . pytest hypothesis pandas
+python -m pytest tests/python tests/packaging -q
 ```
 
-The packaging check is the small gate. The broader suite includes optional integrations and tests that skip when a GPU is missing. Record skips and failures as they are. A checkout run does not replace installing a built wheel and testing that. Native build, `ctest`, and the clean-install harness are in [contributing](docs/contributing.rst).
+Release history is in [CHANGELOG.md](CHANGELOG.md).
 
-Bugs and questions go to [GitHub issues](https://github.com/Aksel588/openkl/issues). Report a vulnerability to `security@aqwel.ai` with the version or commit, the platform, a minimal reproducer, and the impact. Leave out credentials and private datasets. The terminal worker is a local process with the user's normal permissions. It is not a sandbox. Details are in [security](docs/security.rst).
+## Support and security
 
-## FAQ
-
-**Which device actually ran the operation?**
-
-The device argument and `/device` set a preference. If that device is missing, or the operation has no kernel there, OpenKL continues on the CPU. `session.events()` and the terminal status line name the device that ran. `is_metal_available()`, `is_cuda_available()`, and `is_hip_available()` only say whether the backend can be requested.
-
-**Do the custom workflows use the GPU?**
-
-No. `df.custom` runs on the CPU and materializes its reports in host memory. A Metal, CUDA, or HIP device on an array does not accelerate `profile_data`, `parse_numeric`, `checked_merge`, or the cleaning pipeline.
-
-**Why is pandas faster on `checked_merge` past 10,000 rows?**
-
-On the 2026-11-13 Apple M4 Pro run, OpenKL was faster at 1,000 rows (0.689 ms versus 1.171 ms) and slower at 10,000 rows (6.104 ms versus 2.128 ms) and at 100,000 rows (67.614 ms versus 14.152 ms). The same pattern shows up for `compare_rows` at 100,000 rows and for `profile_data` at that size. The remaining time is Python report materialization, not a GPU kernel. Use the measured table above when speed is the reason to pick a library. The full records are in `benchmarks/results/custom_workflows_320/`.
+- **Questions and bugs:** [GitHub issues](https://github.com/Aksel588/openkl/issues). Include the output of `openkl version`, your platform and a minimal reproducer.
+- **Security vulnerabilities:** report them privately as described in [SECURITY.md](SECURITY.md). Please do not open a public issue.
 
 ## License
 
 OpenKL is released under the [Apache License 2.0](LICENSE). Third-party notices are in [NOTICE](NOTICE).
 
-Author: Aksel Aghajanyan, Aqwel AI. Source and issues: [github.com/Aksel588/openkl](https://github.com/Aksel588/openkl).
+Created by Aksel Aghajanyan at Aqwel AI.

@@ -15,6 +15,8 @@ Start here
 * `Operations, dtypes, backends, and qualification status <https://github.com/Aksel588/openkl/blob/main/docs/support.rst>`_
 * `Feature maturity map <https://github.com/Aksel588/openkl/blob/main/docs/feature_maturity.rst>`_
 * `Project roadmap <https://github.com/Aksel588/openkl/blob/main/docs/project_roadmap.rst>`_
+* `Improvement plan: what was fixed and what is next <https://github.com/Aksel588/openkl/blob/main/docs/improvement_plan.rst>`_
+* `Benchmarks against pandas, Polars and DuckDB <https://github.com/Aksel588/openkl/blob/main/README.md#where-it-is-faster-and-where-it-is-not>`_
 * `Terminal workspace <https://github.com/Aksel588/openkl/blob/main/docs/terminal.rst>`_
 * `Disk-backed CSV analytics and memory limits <https://github.com/Aksel588/openkl/blob/main/docs/big_data.rst>`_
 * `Data diagnostics, outlier scores, and event sessions <https://github.com/Aksel588/openkl/blob/main/docs/data_diagnostics.rst>`_
@@ -82,9 +84,11 @@ Optional integrations
 
 .. code-block:: sh
 
-   python -m pip install ".[cloud]"  # PyArrow, Delta Lake, Iceberg
-   python -m pip install ".[ml]"     # PyTorch/scikit-learn integrations
-   python -m pip install ".[ray]"    # Ray integration
+   python -m pip install "openkl[cloud]"  # PyArrow, Delta Lake, Iceberg
+   python -m pip install "openkl[ml]"     # PyTorch/scikit-learn integrations
+   python -m pip install "openkl[ray]"    # Ray integration
+
+From a checkout, use ``".[cloud]"`` and so on instead.
 
 Basic imports, CPU arrays, the tested SQL example, and the terminal workspace do
 not require those optional packages. Parquet/Arrow and lakehouse paths can
