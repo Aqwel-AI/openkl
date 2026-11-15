@@ -171,18 +171,79 @@ bool finish_number(const std::string& canonical, double& value) {
 #endif
 }
 
+inline uint64_t mix64(uint64_t x) {
+    x ^= x >> 30;
+    x *= 0xbf58476d1ce4e5b9ULL;
+    x ^= x >> 27;
+    x *= 0x94d049bb133111ebULL;
+    x ^= x >> 31;
+    return x;
+}
+
+// Open-addressing set of 64-bit values; counts distinct insertions.
+class FlatU64Set {
+public:
+    explicit FlatU64Set(size_t expected) {
+        size_t cap = 16;
+        while (cap < expected * 2) cap <<= 1;
+        slots_.assign(cap, 0);
+        used_.assign(cap, 0);
+        mask_ = cap - 1;
+    }
+    void insert(uint64_t v) {
+        size_t i = mix64(v) & mask_;
+        while (used_[i]) {
+            if (slots_[i] == v) return;
+            i = (i + 1) & mask_;
+        }
+        used_[i] = 1;
+        slots_[i] = v;
+        if (++size_ * 2 > slots_.size()) grow();
+    }
+    size_t size() const { return size_; }
+
+private:
+    void grow() {
+        std::vector<uint64_t> old_slots;
+        std::vector<uint8_t> old_used;
+        old_slots.swap(slots_);
+        old_used.swap(used_);
+        slots_.assign(old_slots.size() * 2, 0);
+        used_.assign(old_slots.size() * 2, 0);
+        mask_ = slots_.size() - 1;
+        for (size_t j = 0; j < old_slots.size(); ++j) {
+            if (!old_used[j]) continue;
+            size_t i = mix64(old_slots[j]) & mask_;
+            while (used_[i]) i = (i + 1) & mask_;
+            used_[i] = 1;
+            slots_[i] = old_slots[j];
+        }
+    }
+    std::vector<uint64_t> slots_;
+    std::vector<uint8_t> used_;
+    size_t mask_ = 0;
+    size_t size_ = 0;
+};
+
+// Expected distinct values for sizing: bounded so tiny-cardinality columns stay cache resident.
+inline size_t initial_capacity(size_t count) { return std::min<size_t>(count, 1024); }
+
 template <typename T>
 void numeric_summary(const T* data, size_t count, const Column& column, ColumnSummary& summary, bool floating) {
-    std::unordered_set<uint64_t> seen;
+    // Same definition as nulls::is_null: unset validity bit, or NaN for floats.
+    const uint8_t* bm = column.null_bitmap() ? column.null_bitmap()->template as<uint8_t>() : nullptr;
     bool have = false;
-    for (size_t i = 0; i < count; ++i) {
-        if (nulls::is_null(column, i)) {
-            ++summary.missing_count;
-            continue;
-        }
-        if constexpr (std::is_floating_point_v<T>) {
-            double raw = static_cast<double>(data[i]);
-            double hashed = raw == 0 ? 0 : raw;
+    size_t distinct = 0;
+
+    if constexpr (std::is_floating_point_v<T>) {
+        FlatU64Set seen(initial_capacity(count));
+        for (size_t i = 0; i < count; ++i) {
+            const double raw = static_cast<double>(data[i]);
+            if ((bm && !nulls::get_null_bit(bm, i)) || std::isnan(raw)) {
+                ++summary.missing_count;
+                continue;
+            }
+            const double hashed = raw == 0 ? 0 : raw;
             uint64_t bits = 0;
             std::memcpy(&bits, &hashed, sizeof(bits));
             seen.insert(bits);
@@ -193,19 +254,50 @@ void numeric_summary(const T* data, size_t count, const Column& column, ColumnSu
             if (!have || raw < summary.float_min) summary.float_min = raw;
             if (!have || raw > summary.float_max) summary.float_max = raw;
             have = true;
-        } else {
-            seen.insert(static_cast<uint64_t>(static_cast<std::make_unsigned_t<T>>(data[i])));
-            if constexpr (std::is_unsigned_v<T>) {
-                if (!have || data[i] < summary.uint_min) summary.uint_min = data[i];
-                if (!have || data[i] > summary.uint_max) summary.uint_max = data[i];
-            } else {
-                if (!have || data[i] < summary.int_min) summary.int_min = data[i];
-                if (!have || data[i] > summary.int_max) summary.int_max = data[i];
+        }
+        distinct = seen.size();
+    } else {
+        using U = std::make_unsigned_t<T>;
+        // Pass 1: nulls and range.
+        T lo{}, hi{};
+        for (size_t i = 0; i < count; ++i) {
+            if (bm && !nulls::get_null_bit(bm, i)) {
+                ++summary.missing_count;
+                continue;
             }
+            if (!have || data[i] < lo) lo = data[i];
+            if (!have || data[i] > hi) hi = data[i];
             have = true;
         }
+        if (have) {
+            if constexpr (std::is_unsigned_v<T>) {
+                summary.uint_min = lo;
+                summary.uint_max = hi;
+            } else {
+                summary.int_min = lo;
+                summary.int_max = hi;
+            }
+            // Pass 2: distinct values, with a bitmap when the range is small.
+            const uint64_t span = static_cast<uint64_t>(static_cast<U>(hi)) - static_cast<uint64_t>(static_cast<U>(lo));
+            if (span < std::max<uint64_t>(count, 4096) * 8 && span < (1ULL << 30)) {
+                std::vector<uint8_t> present(span / 8 + 1, 0);
+                for (size_t i = 0; i < count; ++i) {
+                    if (bm && !nulls::get_null_bit(bm, i)) continue;
+                    const uint64_t off = static_cast<uint64_t>(static_cast<U>(data[i])) - static_cast<uint64_t>(static_cast<U>(lo));
+                    present[off >> 3] |= static_cast<uint8_t>(1u << (off & 7));
+                }
+                for (uint8_t byte : present) distinct += static_cast<size_t>(__builtin_popcount(byte));
+            } else {
+                FlatU64Set seen(initial_capacity(count));
+                for (size_t i = 0; i < count; ++i) {
+                    if (bm && !nulls::get_null_bit(bm, i)) continue;
+                    seen.insert(static_cast<uint64_t>(static_cast<U>(data[i])));
+                }
+                distinct = seen.size();
+            }
+        }
     }
-    summary.distinct_count = static_cast<int64_t>(seen.size());
+    summary.distinct_count = static_cast<int64_t>(distinct);
     summary.has_range = have;
     summary.numeric = true;
     summary.range_is_float = floating;
@@ -213,15 +305,66 @@ void numeric_summary(const T* data, size_t count, const Column& column, ColumnSu
 }
 
 void text_summary(const Column& column, ColumnSummary& summary) {
-    std::unordered_set<std::string> seen;
-    for (size_t i = 0; i < column.size(); ++i) {
-        if (nulls::is_null(column, i)) {
+    const uint8_t* bm = column.null_bitmap() ? column.null_bitmap()->as<uint8_t>() : nullptr;
+    const size_t count = column.size();
+    if (column.type() == DataType::Categorical) {
+        // Distinct codes, then distinct category texts among them (categories may repeat).
+        std::vector<uint8_t> used(column.categories().size() + 1, 0);
+        const int32_t* codes = column.data<int32_t>();
+        for (size_t i = 0; i < count; ++i) {
+            if (bm && !nulls::get_null_bit(bm, i)) {
+                ++summary.missing_count;
+                continue;
+            }
+            const int32_t code = codes[i];
+            const size_t slot = (code >= 0 && static_cast<size_t>(code) < column.categories().size())
+                                    ? static_cast<size_t>(code) : column.categories().size();
+            used[slot] = 1;
+        }
+        std::unordered_set<std::string_view> texts;
+        for (size_t c = 0; c < column.categories().size(); ++c) {
+            if (used[c]) texts.insert(std::string_view(column.categories()[c]));
+        }
+        if (used.back()) texts.insert(std::string_view());  // out-of-range code reads as ""
+        summary.distinct_count = static_cast<int64_t>(texts.size());
+        return;
+    }
+    // Views point into the column's string buffer, so no per-row copies.
+    struct Slot { uint64_t hash; std::string_view text; bool used; };
+    size_t cap = 64;
+    while (cap < initial_capacity(count) * 2) cap <<= 1;
+    std::vector<Slot> table(cap, Slot{0, {}, false});
+    size_t mask = cap - 1, size = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (bm && !nulls::get_null_bit(bm, i)) {
             ++summary.missing_count;
             continue;
         }
-        seen.emplace(column.get_string(i));
+        const std::string_view text = column.get_string(i);
+        const uint64_t h = std::hash<std::string_view>{}(text);
+        size_t j = mix64(h) & mask;
+        bool found = false;
+        while (table[j].used) {
+            if (table[j].hash == h && table[j].text == text) { found = true; break; }
+            j = (j + 1) & mask;
+        }
+        if (found) continue;
+        table[j] = Slot{h, text, true};
+        if (++size * 2 > cap) {
+            std::vector<Slot> bigger(cap * 2, Slot{0, {}, false});
+            const size_t bigger_mask = cap * 2 - 1;
+            for (const Slot& s : table) {
+                if (!s.used) continue;
+                size_t k = mix64(s.hash) & bigger_mask;
+                while (bigger[k].used) k = (k + 1) & bigger_mask;
+                bigger[k] = s;
+            }
+            table.swap(bigger);
+            cap *= 2;
+            mask = bigger_mask;
+        }
     }
-    summary.distinct_count = static_cast<int64_t>(seen.size());
+    summary.distinct_count = static_cast<int64_t>(size);
 }
 
 } // namespace
@@ -251,15 +394,17 @@ ColumnSummary summarize_column(const Column& column) {
             summary.supported = true;
             break;
         case DataType::Bool: {
-            std::unordered_set<uint8_t> seen;
+            const uint8_t* bm = column.null_bitmap() ? column.null_bitmap()->as<uint8_t>() : nullptr;
+            const uint8_t* values = column.data<uint8_t>();
+            bool seen_false = false, seen_true = false;
             for (size_t i = 0; i < column.size(); ++i) {
-                if (nulls::is_null(column, i)) {
+                if (bm && !nulls::get_null_bit(bm, i)) {
                     ++summary.missing_count;
                     continue;
                 }
-                seen.insert(column.data<uint8_t>()[i] != 0);
+                if (values[i] != 0) seen_true = true; else seen_false = true;
             }
-            summary.distinct_count = static_cast<int64_t>(seen.size());
+            summary.distinct_count = static_cast<int64_t>(seen_false) + static_cast<int64_t>(seen_true);
             summary.supported = true;
             break;
         }

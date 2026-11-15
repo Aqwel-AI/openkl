@@ -1,7 +1,11 @@
 """
 OpenKL Embedded SQL Engine & Database Interoperability Module.
-Provides zero-copy, in-memory ANSI SQL querying over OpenKL DataFrames
-as well as streaming DBAPI / SQLite read_sql and to_sql functionality.
+SQL over OpenKL DataFrames, plus DBAPI / SQLite read_sql and to_sql.
+
+Single-table analytic queries (SELECT / WHERE / GROUP BY / ORDER BY / LIMIT
+with SUM, AVG, MIN, MAX, COUNT) run natively on the columns; see
+``sql_native.py``. Other queries copy the referenced tables into an in-memory
+SQLite database, which costs time and memory proportional to the data.
 """
 
 import re
@@ -165,6 +169,13 @@ def sql(query: str, **tables) -> DataFrame:
             if isinstance(obj_a, NDArray) and isinstance(obj_b, NDArray):
                 dot_val = _openkl.TensorVirtualTable.compute_vectorized_dot(obj_a._handle, obj_b._handle)
                 return DataFrame({"dot_product": [dot_val]})
+
+    # Native path for single-table analytic queries; None means "use SQLite".
+    if not slices and rewritten_query == query:
+        from .sql_native import try_native_sql
+        native = try_native_sql(query, resolve_obj, _create_engine_connection)
+        if native is not None:
+            return native
 
     conn = _create_engine_connection()
     registered_tables = {}

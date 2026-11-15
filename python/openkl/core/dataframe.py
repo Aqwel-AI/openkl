@@ -1153,7 +1153,7 @@ class DataFrame:
     def lazy(self):
         """
         Convert this eager DataFrame into an OpenKL LazyFrame.
-        Enables symbolic query building, projection pushdown, and fused kernel optimization.
+        Enables symbolic query building with projection and predicate pushdown.
         """
         from ..analytics.lazy import LazyFrame, DataFrameScan
         return LazyFrame(DataFrameScan(self))
@@ -1492,9 +1492,9 @@ class DataFrame:
     ):
         """Hardware-accelerated Top-K vector retrieval over embeddings.
 
-        Evaluates Cosine Similarity, Dot Product, or L2 Distance at >20 Billion
-        dimensions/second on GPU/SIMD and returns a sub-DataFrame of the Top-K
-        rows with a similarity score column attached.
+        Evaluates cosine similarity, dot product, or L2 distance and returns a
+        sub-DataFrame of the Top-K rows with a similarity score column attached.
+        Check profiler events for the device that actually ran.
         """
         from ..ai.vector import _ensure_float_list
         from .series import Series, _parse_device

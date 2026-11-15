@@ -92,7 +92,12 @@ def test_phase_197_zero_copy_unified_pipeline():
     assert pix.shape == (200, 300, 4)
 
 def test_phase_200_v2_unified_release_milestone():
-    assert okl.__version__ >= "2.0.0"
+    # The project was renumbered to 0.1.0; check the version agrees with the manifest.
+    import re
+    from pathlib import Path
+    pyproject = (Path(__file__).resolve().parents[2] / "pyproject.toml").read_text(encoding="utf-8")
+    declared = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.MULTILINE).group(1)
+    assert okl.__version__ == declared
     assert hasattr(okl, "numpy")
     assert hasattr(okl, "plot")
     assert hasattr(okl, "pyplot")

@@ -1,8 +1,8 @@
 """
 OpenKL High-Performance Data Reshaping, Pivoting & Unpivoting Engine (openkl.reshape).
 
-Provides zero-copy hardware-accelerated DataFrame reshaping:
-pivot, pivot_table, melt, unpivot, crosstab, and explode.
+DataFrame reshaping: pivot, pivot_table, melt, unpivot, crosstab, and explode.
+Results are new columns; inputs are not modified.
 """
 
 from typing import List, Optional, Union, Sequence, Any

@@ -1,9 +1,14 @@
 """
-OpenKL Out-of-Core Spillable GroupBy & Hybrid Radix/Hash Aggregator
-Provides bounded-memory aggregation for massive datasets:
-- Automatically partitions billions of keys into L3-cache-resident 256-way radix partitions.
-- Spills overflow partitions to NVMe storage when memory budget or key limit is reached.
-- Streams spilled partition slices back for second-pass isolated aggregation.
+OpenKL spillable GroupBy (radix/hash aggregator).
+
+Bounds the memory used by the aggregation state, not by the input:
+- Radix-partitions keys (default 256 partitions).
+- Spills partition state to temporary files once ``max_in_memory_keys`` is exceeded.
+- Re-aggregates spilled partitions in a second pass.
+
+The input DataFrame must already be in memory. This is not an end-to-end
+larger-than-RAM path; see ``docs/big_data.rst`` and
+``docs/out_of_core_architecture.rst``.
 """
 
 from typing import Union, List, Dict, Tuple, Optional, Any
@@ -31,7 +36,7 @@ def groupby_spill(
     agg : Dict[str, Union[str, List[str]]]
         Dictionary mapping column names to aggregation operators ('sum', 'mean', 'min', 'max', 'count').
     max_in_memory_keys : int, default 10000
-        Maximum unique keys to retain in RAM before triggering NVMe disk spill.
+        Maximum unique keys to retain in RAM before spilling partition state to disk.
     num_radix_bits : int, default 8
         Number of radix bits (8 bits = 256 buckets) for L3-cache-resident partitioning.
     spill_dir : str, default ""

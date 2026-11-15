@@ -18,7 +18,6 @@ Commands:
   openkl query <file> "<sql>"
   openkl bench [--rows N]
   openkl doctor          System diagnostics
-  openkl paper           Download papers as a zip
   openkl ui              Open the interactive terminal workspace
 """
 import sys
@@ -27,7 +26,6 @@ import os
 from pathlib import Path
 import platform
 import time
-import zipfile
 
 # Version & Team Metadata
 from . import __version__ as VERSION
@@ -63,7 +61,7 @@ BANNER_OPENKL = r""" ____                   __ __ __
 \____/ .___/\___/_/ /_/_/ |_/_____/
     /_/"""
 
-BANNER_TAGLINE = r"««« Hardware-Accelerated Big Data Engine »»»"
+BANNER_TAGLINE = r"««« Hardware-Accelerated Columnar Data Engine »»»"
 
 
 # ---------------------------------------------------------------------------
@@ -93,10 +91,10 @@ def print_banner_and_info():
     print(f"{W_NORM}• Author:       {W_BOLD}{AUTHOR}{RESET}")
     print(f"{W_NORM}• Version:      {W_NORM}{VERSION}{RESET}")
     print(f"{W_NORM}• License:      {W_NORM}{LICENSE} (100% Free & Open Source){RESET}")
-    print(f"{W_NORM}• Mission:      High-throughput analytics & zero-copy compute on Big Data{RESET}")
-    print(f"{W_NORM}• Architecture: Native C++20 core with 64-byte aligned SIMD columnar memory{RESET}")
-    print(f"{W_NORM}• Acceleration: Apple Metal (UMA zero-copy) | NVIDIA CUDA | AVX-512 / ARM NEON{RESET}")
-    print(f"{W_NORM}• Interop:      Zero-copy Apache Arrow C Data Interface, Parquet, Delta & Iceberg{RESET}")
+    print(f"{W_NORM}• Mission:      One dataframe and SQL API across CPU and GPUs{RESET}")
+    print(f"{W_NORM}• Architecture: Native C++17 core with 64-byte aligned columnar memory{RESET}")
+    print(f"{W_NORM}• Devices:      CPU (baseline) | Apple Metal | NVIDIA CUDA | AMD HIP (experimental){RESET}")
+    print(f"{W_NORM}• Interop:      Apache Arrow C Data Interface, CSV, Parquet; Delta & Iceberg via extras{RESET}")
     print(f"{W_DIM}──────────────────────────────────────────────────────────────────────────{RESET}")
 
     try:
@@ -199,53 +197,6 @@ def cmd_bench(args):
     print(f"{W_NORM}Latency:{RESET} {elapsed:.3f} ms | {W_BOLD}Throughput:{RESET} {m_rows_sec:.2f} M rows/sec")
 
 
-def _paper_directory():
-    candidates = []
-    override = os.environ.get("OPENKL_PAPER_DIR")
-    if override:
-        candidates.append(Path(override).expanduser())
-    candidates.append(Path(__file__).resolve().parents[2] / "paper")
-    candidates.append(Path.cwd() / "paper")
-    for path in candidates:
-        if (path / "manuscripts").is_dir():
-            return path
-    return None
-
-
-def _paper_files(root):
-    included = []
-    for path in sorted((root / "manuscripts").rglob("*")):
-        if path.is_file() and path.suffix.lower() in {".tex", ".pdf"}:
-            included.append(path)
-    return included
-
-
-def cmd_paper(args):
-    root = _paper_directory()
-    if root is None:
-        raise CommandUnavailable("the paper folder is not in this installation")
-    papers = _paper_files(root)
-    if not papers:
-        raise CommandUnavailable("no paper files were found")
-    print(f"{W_BOLD}Papers{RESET}")
-    for path in papers:
-        print(f" {W_NORM}{path.relative_to(root / 'manuscripts')}{RESET}")
-    if not args.yes:
-        print(f"\n{W_BOLD}Do you want to download all papers? yes or no:{RESET} ", end="", flush=True)
-        try:
-            answer = input().strip().lower()
-        except EOFError:
-            answer = ""
-        if answer not in {"yes", "y"}:
-            print(f"{W_NORM}Papers were not downloaded.{RESET}")
-            return
-    destination = Path.cwd() / "openkl-papers.zip"
-    with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for path in papers:
-            archive.write(path, Path("openkl-papers") / path.relative_to(root / "manuscripts"))
-    print(f"{G_OPENKL}Downloaded{RESET} {len(papers)} papers to {destination}")
-
-
 def cmd_doctor(args):
     print(f"{W_BOLD}OpenKL System Health & Hardware Diagnostics{RESET}")
     print(f"{W_DIM}──────────────────────────────────────────────────────────{RESET}")
@@ -332,12 +283,6 @@ COMMANDS = {
         "handler": cmd_doctor, "status": "ready",
         "help": "Run system health & hardware diagnostics",
         "usage": "openkl doctor",
-    },
-    "paper": {
-        "handler": cmd_paper, "status": "ready",
-        "help": "Ask to download every paper as a zip",
-        "usage": "openkl paper [--yes]",
-        "args": [("--yes", {"action": "store_true", "help": "Download the zip without asking"})],
     },
 }
 

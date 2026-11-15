@@ -1,7 +1,10 @@
 """
-OpenKL Lazy Evaluation & Query Optimizer Engine (LazyFrame)
-Provides a Directed Acyclic Graph (DAG) query planner, projection pushdown,
-predicate pushdown, and single-pass kernel execution.
+OpenKL lazy query plans (LazyFrame).
+
+Records a logical plan and applies projection and predicate pushdown before
+running it. Execution is still eager per plan node: each node produces a full
+in-memory DataFrame, and scans read whole files. It is not a streaming or
+larger-than-RAM engine yet; see ``docs/out_of_core_architecture.rst``.
 """
 
 import os
@@ -480,7 +483,8 @@ class LazyFrame:
 
     def collect(self, device="auto") -> DataFrame:
         """
-        Optimize the DAG, compile fused kernels, execute on hardware, and return an eager DataFrame.
+        Optimize the plan (pushdown rules), run each node, and return an eager DataFrame.
+        The full result and intermediate results are materialized in memory.
         """
         # Run optimization passes (Projection Pushdown & Predicate Pushdown)
         optimized_plan = QueryOptimizer.optimize(self._plan)

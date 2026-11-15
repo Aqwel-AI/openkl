@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <vector>
 #include <cstring>
+#include <future>
+#include <thread>
 
 namespace openkl {
 namespace cpu {
@@ -1135,52 +1137,60 @@ std::shared_ptr<Column> bitwise_not(const Column& a) {
 // Filtering
 // ==============================================================================
 
+namespace {
+
+// Branchless extraction of nonzero mask positions in [begin, end) into out.
+// Writes stop once `expected` matches are stored, so the unconditional store
+// never touches a slot that belongs to another chunk.
+inline void extract_range(const uint8_t* pmask, size_t begin, size_t end, size_t expected, uint32_t* out) {
+    size_t k = 0;
+    for (size_t i = begin; i < end && k < expected; ++i) {
+        out[k] = static_cast<uint32_t>(i);
+        k += (pmask[i] != 0);
+    }
+}
+
+inline size_t count_range(const uint8_t* pmask, size_t begin, size_t end) {
+    size_t count = 0;
+    for (size_t i = begin; i < end; ++i) count += (pmask[i] != 0);
+    return count;
+}
+
+}  // namespace
+
 std::vector<uint32_t> extract_matching_indices(const Column& mask) {
-    size_t n = mask.size();
+    const size_t n = mask.size();
     if (n == 0) return {};
     const uint8_t* pmask = mask.data<uint8_t>();
 
-    // Pass 1: Quick 64-bit word count skipping all-zero chunks
-    size_t n64 = n / 8;
-    const uint64_t* p64 = reinterpret_cast<const uint64_t*>(pmask);
-    size_t match_count = 0;
-
-    for (size_t i = 0; i < n64; ++i) {
-        uint64_t w = p64[i];
-        if (w != 0) {
-            const uint8_t* b = reinterpret_cast<const uint8_t*>(&w);
-            match_count += (b[0] != 0) + (b[1] != 0) + (b[2] != 0) + (b[3] != 0) +
-                           (b[4] != 0) + (b[5] != 0) + (b[6] != 0) + (b[7] != 0);
-        }
+    // Chunks are processed in parallel for large masks; output order is row order.
+    size_t chunks = 1;
+    if (n >= (1u << 20)) {
+        const size_t hw = std::max<size_t>(1, std::thread::hardware_concurrency());
+        chunks = std::min<size_t>(hw, 16);
     }
-    for (size_t i = n64 * 8; i < n; ++i) {
-        if (pmask[i]) match_count++;
-    }
+    const size_t step = (n + chunks - 1) / chunks;
+    std::vector<size_t> counts(chunks, 0);
+    auto for_each_chunk = [&](auto&& body) {
+        if (chunks == 1) { body(0); return; }
+        std::vector<std::future<void>> tasks;
+        tasks.reserve(chunks);
+        for (size_t c = 0; c < chunks; ++c) tasks.push_back(std::async(std::launch::async, body, c));
+        for (auto& t : tasks) t.get();
+    };
 
-    // Pass 2: Extract matching row indices
-    std::vector<uint32_t> indices(match_count);
-    uint32_t* out = indices.data();
-    size_t k = 0;
+    for_each_chunk([&](size_t c) {
+        const size_t b = std::min(n, c * step), e = std::min(n, b + step);
+        counts[c] = count_range(pmask, b, e);
+    });
+    std::vector<size_t> offsets(chunks + 1, 0);
+    for (size_t c = 0; c < chunks; ++c) offsets[c + 1] = offsets[c] + counts[c];
 
-    for (size_t i = 0; i < n64; ++i) {
-        uint64_t w = p64[i];
-        if (w != 0) {
-            uint32_t base = static_cast<uint32_t>(i * 8);
-            const uint8_t* b = reinterpret_cast<const uint8_t*>(&w);
-            if (b[0]) out[k++] = base;
-            if (b[1]) out[k++] = base + 1;
-            if (b[2]) out[k++] = base + 2;
-            if (b[3]) out[k++] = base + 3;
-            if (b[4]) out[k++] = base + 4;
-            if (b[5]) out[k++] = base + 5;
-            if (b[6]) out[k++] = base + 6;
-            if (b[7]) out[k++] = base + 7;
-        }
-    }
-    for (size_t i = n64 * 8; i < n; ++i) {
-        if (pmask[i]) out[k++] = static_cast<uint32_t>(i);
-    }
-
+    std::vector<uint32_t> indices(offsets[chunks]);
+    for_each_chunk([&](size_t c) {
+        const size_t b = std::min(n, c * step), e = std::min(n, b + step);
+        if (counts[c]) extract_range(pmask, b, e, counts[c], indices.data() + offsets[c]);
+    });
     return indices;
 }
 

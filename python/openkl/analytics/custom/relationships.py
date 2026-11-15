@@ -133,19 +133,31 @@ class RelationshipFunctions:
         for frame in (self._frame, right):
             for column in frame.columns:
                 require_scalar(frame, column)
-        left_index = np.asarray([r if r >= 0 else 2**64 - 1 for r in left_positions], dtype=np.uint64)
-        right_index = np.asarray([r if r >= 0 else 2**64 - 1 for r in right_positions], dtype=np.uint64)
+        # Missing rows (-1) become the native gather's null sentinel, 2**64 - 1.
+        left_positions = np.asarray(left_positions, dtype=np.int64)
+        right_positions = np.asarray(right_positions, dtype=np.int64)
+        left_index = np.where(left_positions >= 0, left_positions, -1).astype(np.uint64)
+        right_index = np.where(right_positions >= 0, right_positions, -1).astype(np.uint64)
         data = {}
         for name, output in left_names.items():
             if name in keys:
-                # Keys are non-null and dtypes agree; concatenate raw typed
-                # values only for coalescing unmatched right keys.
-                values = np.concatenate([self._frame[name].to_numpy(), right[name].to_numpy()])
-                indices = [l if l >= 0 else len(self._frame) + r for l, r in zip(left_positions, right_positions)]
-                selected = np.ascontiguousarray(values[np.asarray(indices, dtype=np.int64)])
+                # Keys are non-null and dtypes agree. Rows without a left match
+                # (right/outer joins) take the key from the right side.
                 dtype = self._frame[name].dtype
-                data[output] = Series(selected, dtype=dtype if str(dtype).startswith("CategoricalDtype") else None,
-                                      name=output, device="cpu")
+                left_col, right_col = self._frame[name]._col, right[name]._col
+                if str(dtype).startswith("CategoricalDtype"):
+                    # Category lists may differ per side; decode through NumPy.
+                    values = np.concatenate([self._frame[name].to_numpy(), right[name].to_numpy()])
+                    indices = np.where(left_positions >= 0, left_positions, len(self._frame) + right_positions)
+                    selected = np.ascontiguousarray(values[indices])
+                    data[output] = Series(selected, dtype=dtype, name=output, device="cpu")
+                elif len(left_positions) == 0 or left_positions.min() >= 0:
+                    data[output] = Series(_openkl.take(left_col, left_index), name=output)
+                else:
+                    both = _openkl.concat_tables([_openkl.Table([left_col]), _openkl.Table([right_col])])
+                    combined = np.where(left_positions >= 0, left_positions,
+                                        len(self._frame) + right_positions).astype(np.uint64)
+                    data[output] = Series(_openkl.take(both, combined).get_column(0), name=output)
             else:
                 data[output] = Series(_openkl.take(self._frame[name]._col, left_index), name=output)
         for name, output in right_names.items():

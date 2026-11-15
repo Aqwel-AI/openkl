@@ -100,7 +100,8 @@ class ComparisonFunctions:
         ensure_valid_keys(left_views)
         ensure_valid_keys(right_views)
         left_codes, right_codes = factor_keys([left_views, right_views])
-        if len(np.unique(left_codes)) != len(left_codes) or len(np.unique(right_codes)) != len(right_codes):
+        if (len(left_codes) and np.bincount(left_codes).max() > 1) or \
+                (len(right_codes) and np.bincount(right_codes).max() > 1):
             raise ValueError("compare_rows requires unique keys on both sides")
         names = [name for name in self._frame.columns if name in reference.columns and name not in keys] if columns is None else columns
         names = _paired_columns(self._frame, reference, names, nonempty=False)
@@ -126,13 +127,16 @@ class ComparisonFunctions:
                     for row in inserted_rows]
         deleted = [{"key": tuple(value_at(view, int(row)) for view in right_views), "row": int(row)}
                    for row in deleted_rows]
-        changed, unchanged = [], 0
-        for offset, row in enumerate(matched_left):
+        changed = []
+        any_unequal = np.zeros(len(matched_left), dtype=bool)
+        for mask in unequal:
+            any_unequal |= mask
+        unchanged = int(len(matched_left) - any_unequal.sum())
+        # Only rows with at least one difference need Python-level records.
+        for offset in np.flatnonzero(any_unequal).tolist():
+            row = int(matched_left[offset])
             baseline_row = int(matched_right[offset])
             diffs = [index for index, mask in enumerate(unequal) if mask[offset]]
-            if not diffs:
-                unchanged += 1
-                continue
             key = tuple(value_at(view, int(row)) for view in left_views)
             changed.extend({"key": key, "current_row": int(row), "reference_row": baseline_row,
                             "column": names[index], "before": value_at(right_values[index], baseline_row),

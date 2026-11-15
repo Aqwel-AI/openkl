@@ -860,6 +860,19 @@ PYBIND11_MODULE(_openkl, m) {
         .def_property_readonly("by_columns", &relational::GroupBy::by_columns)
         .def_property_readonly("group_ids", &relational::GroupBy::group_ids)
         .def_property_readonly("group_sizes", &relational::GroupBy::group_sizes)
+        // NumPy int64 copies; the list properties above stay for compatibility.
+        .def("group_ids_array", [](const relational::GroupBy& gb) {
+            const auto& ids = gb.group_ids();
+            py::array_t<int64_t> out(static_cast<py::ssize_t>(ids.size()));
+            if (!ids.empty()) std::memcpy(out.mutable_data(), ids.data(), ids.size() * sizeof(int64_t));
+            return out;
+        })
+        .def("group_sizes_array", [](const relational::GroupBy& gb) {
+            const auto& sizes = gb.group_sizes();
+            py::array_t<int64_t> out(static_cast<py::ssize_t>(sizes.size()));
+            if (!sizes.empty()) std::memcpy(out.mutable_data(), sizes.data(), sizes.size() * sizeof(int64_t));
+            return out;
+        })
         .def("agg", &relational::GroupBy::agg, py::arg("aggs"))
         .def("sum", &relational::GroupBy::sum)
         .def("mean", &relational::GroupBy::mean)

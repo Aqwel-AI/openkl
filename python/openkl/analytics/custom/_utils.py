@@ -27,13 +27,25 @@ def check_frame(frame):
 class ColumnView:
     """One-shot typed view. It is local to the caller and must not be cached."""
 
-    __slots__ = ("series", "kind", "values", "nulls")
+    __slots__ = ("series", "kind", "_values", "nulls")
 
     def __init__(self, series, kind, values, nulls):
         self.series = series
         self.kind = kind
-        self.values = values
+        self._values = values
         self.nulls = nulls
+
+    @property
+    def values(self):
+        # Materialized on first use: text columns become NumPy object arrays,
+        # which native key paths never need.
+        if self._values is None:
+            self._values = np.asarray(self.series.to_numpy())
+        return self._values
+
+    @values.setter
+    def values(self, value):
+        self._values = value
 
 
 def require_scalar(frame, name):
@@ -50,9 +62,8 @@ def require_scalar(frame, name):
 
 def column_view(frame, name):
     series, kind = require_scalar(frame, name)
-    values = np.asarray(series.to_numpy())
     nulls = np.asarray(series.is_null().to_numpy(), dtype=bool)
-    return ColumnView(series, kind, values, nulls)
+    return ColumnView(series, kind, None, nulls)
 
 
 def python_scalar(value):
@@ -92,6 +103,8 @@ def numeric(frame, name, *, finite=False):
 
 def _invalid_key_mask(view):
     invalid = view.nulls
+    if view.kind in {"String", "Categorical", "Bool", "Timestamp"}:
+        return invalid  # no nonfinite values possible; skip materializing text
     if view.values.dtype.kind == "f":
         invalid = invalid | ~np.isfinite(view.values)
     elif view.kind not in {"String", "Categorical", "Bool", "Timestamp"} and view.values.dtype.kind == "O":
@@ -126,6 +139,9 @@ def factor_keys(frames):
         raise ValueError("Key columns must have the same arity")
     if not frames or not frames[0]:
         raise ValueError("Select at least one column")
+    native = _factor_keys_native(frames)
+    if native is not None:
+        return native
     parts = []
     for column in range(widths[0]):
         stacked = np.concatenate([frame[column].values for frame in frames])
@@ -137,6 +153,72 @@ def factor_keys(frames):
     combined = np.asarray(combined, dtype=np.int64)
     offsets = np.cumsum([0] + [len(frame[0].values) for frame in frames])
     return [combined[offsets[i]:offsets[i + 1]] for i in range(len(frames))]
+
+
+# Key types whose native hash grouping has the same equality as np.unique.
+# Floats are excluded: native grouping hashes bits, so -0.0 and 0.0 would differ.
+_NATIVE_FACTOR_KINDS = {"String", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16",
+                        "UInt32", "UInt64", "Bool", "Timestamp"}
+_INTEGER_KINDS = {"Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64"}
+
+
+def _factor_keys_native(frames):
+    """Hash-based codes for string or compound keys, or None to use np.unique.
+
+    Codes only need to be equal exactly when keys are equal; callers never rely
+    on code order. A single integer column stays on np.unique, which is faster.
+    """
+    from ... import _openkl
+    width = len(frames[0])
+    first = frames[0]
+    kinds = [view.kind for view in first]
+    if width == 1 and kinds[0] in _INTEGER_KINDS:
+        dense = _factor_dense_integers([frame[0].values for frame in frames])
+        if dense is not None:
+            return dense
+    names = []
+    for column, view in enumerate(first):
+        name = view.series._col.name
+        if callable(name):
+            name = name()
+        names.append(name)
+    if len(set(names)) != width:
+        return None
+    tables = []
+    for frame in frames:
+        cols = []
+        for column, view in enumerate(frame):
+            col = view.series._col
+            name = col.name() if callable(col.name) else col.name
+            if view.kind != kinds[column] or view.kind not in _NATIVE_FACTOR_KINDS or name != names[column]:
+                return None
+            cols.append(col)
+        tables.append(_openkl.Table(cols))
+    lengths = [len(frame[0].nulls) for frame in frames]
+    if sum(lengths) == 0:
+        return None
+    table = tables[0] if len(tables) == 1 else _openkl.concat_tables(tables)
+    codes = _openkl.GroupBy(table, names).group_ids_array()
+    if len(codes) != sum(lengths):
+        return None
+    offsets = np.cumsum([0] + lengths)
+    return [codes[offsets[i]:offsets[i + 1]] for i in range(len(frames))]
+
+
+def _factor_dense_integers(arrays):
+    """Codes value - min for one integer key column with a compact range, else None."""
+    if not arrays or any(a.ndim != 1 or a.dtype.kind not in "iu" for a in arrays):
+        return None
+    if len({a.dtype for a in arrays}) != 1:
+        return None
+    total = sum(len(a) for a in arrays)
+    if total == 0:
+        return None
+    lo = min(int(a.min()) for a in arrays if len(a))
+    hi = max(int(a.max()) for a in arrays if len(a))
+    if hi - lo > 4 * total + 1024 or lo < -2 ** 62 or hi > 2 ** 62:
+        return None
+    return [a.astype(np.int64) - lo for a in arrays]
 
 
 def value_at(view, row):
@@ -266,15 +348,22 @@ def series(values, name, *, kind=None):
     return result
 
 
-def transformed(frame, replacements, parameters=None, *, owned=False):
+def transformed(frame, replacements, parameters=None, *, owned=False, precomputed_changes=None):
     """Copy rows while preserving untouched dtypes and null bitmaps.
 
     ``owned=True`` replaces columns on the caller's private frame instead of
     gathering a second copy. The caller must already own that frame.
+    ``precomputed_changes`` maps a column name to its change records, in row
+    order, when the caller can derive them more cheaply than a full comparison.
     """
     result = frame if owned else gather(frame, np.arange(len(frame), dtype=np.uint64))
     changes = []
+    precomputed_changes = precomputed_changes or {}
     for name, replacement in replacements.items():
+        if name in precomputed_changes:
+            changes.extend(precomputed_changes[name])
+            result[name] = replacement
+            continue
         before = scalar_values(frame, name)
         after = scalar_values_from_series(replacement)
         for row, (old, new) in enumerate(zip(before, after)):

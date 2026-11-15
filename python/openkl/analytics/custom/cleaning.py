@@ -7,6 +7,7 @@ import unicodedata
 
 import numpy as np
 
+from ...core.series import Series
 from ._utils import (check_frame, columns as select_columns, gather, groups, key_rows,
                      numeric, positive_int, real, require_scalar, scalar_values, series, transformed)
 
@@ -16,6 +17,11 @@ def _text(frame, name):
     if str(frame[name]._col.type()).split(".")[-1] not in {"String", "Categorical"}:
         raise TypeError(f"Column {name!r} must be text")
     return values
+
+
+def _openkl_mod():
+    from ... import _openkl
+    return _openkl
 
 
 def _python_number(value, pattern, decimal, thousands):
@@ -83,7 +89,7 @@ class CleaningFunctions:
             integer = rf"(?:[0-9]+|[0-9]{{1,3}}(?:{re.escape(thousands)}[0-9]{{3}})+)"
         pattern = re.compile(rf"[+-]?(?:{integer}(?:{dec}[0-9]*)?|{dec}[0-9]+)(?:[eE][+-]?[0-9]+)?\Z")
         native_ok = all(isinstance(char, str) and len(char) == 1 and ord(char) < 128 for char in (decimal, thousands or "."))
-        replacements, failures = {}, []
+        replacements, failures, changes = {}, [], {}
         for name in select_columns(self._frame, columns):
             series_col, kind = require_scalar(self._frame, name)
             if kind not in {"String", "Categorical"}:
@@ -125,10 +131,26 @@ class CleaningFunctions:
                 raise ValueError(f"Invalid numeric text at {name!r}, row {row}: {originals[row]!r}")
             failures.extend({"row": row, "column": name, "value": originals[row], "reason": "invalid_numeric"}
                             for row in sorted(invalid))
-            output = [None if parsed_null[row] else float(values[row]) for row in range(len(originals))]
-            replacements[name] = series(output, name)
+            # Same column series() builds from a list with None for nulls.
+            data = values.copy()
+            data[parsed_null] = np.nan
+            replacement = Series(data, name=name, device="cpu")
+            if parsed_null.any():
+                replacement = Series(_openkl_mod().set_null_mask(
+                    replacement._col, Series(parsed_null.copy())._col), name=name, device="cpu")
+            replacements[name] = replacement
+            # Text never equals a float, so every row changes except null -> null.
+            after = data.tolist()
+            for row in np.flatnonzero(parsed_null).tolist():
+                after[row] = None
+            before = list(originals)  # source nulls read as None, as scalar_values reports them
+            for row in np.flatnonzero(nulls).tolist():
+                before[row] = None
+            changes[name] = [{"row": row, "column": name, "before": old, "after": new}
+                             for row, (old, new) in enumerate(zip(before, after))
+                             if old is not None or new is not None]
         result = transformed(self._frame, replacements, {"decimal": decimal, "thousands": thousands, "errors": errors},
-                             owned=_owned)
+                             owned=_owned, precomputed_changes=changes)
         result["failures"] = failures
         return result
 

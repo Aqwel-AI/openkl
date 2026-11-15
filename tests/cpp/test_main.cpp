@@ -480,8 +480,11 @@ int main() {
         ASSERT_TRUE(tbl_read->num_columns() == 2, "CSV read column count mismatch");
         ASSERT_TRUE(tbl_read->has_column("age"), "CSV read missing age column");
         ASSERT_TRUE(tbl_read->has_column("score"), "CSV read missing score column");
-        ASSERT_FLOAT_NEAR(tbl_read->get_column("age")->data<float>()[0], 21.0f, 1e-5, "CSV read age error");
-        ASSERT_FLOAT_NEAR(tbl_read->get_column("score")->data<float>()[3], 99.0f, 1e-5, "CSV read score error");
+        // Types are inferred: "21" -> Int64, "92.5" -> Float64 (no float32 narrowing).
+        ASSERT_TRUE(tbl_read->get_column("age")->type() == openkl::DataType::Int64, "CSV age should infer Int64");
+        ASSERT_TRUE(tbl_read->get_column("score")->type() == openkl::DataType::Float64, "CSV score should infer Float64");
+        ASSERT_TRUE(tbl_read->get_column("age")->data<int64_t>()[0] == 21, "CSV read age error");
+        ASSERT_FLOAT_NEAR(tbl_read->get_column("score")->data<double>()[3], 99.0, 1e-12, "CSV read score error");
 
         // 3. Projection pushdown at read time
         openkl::io::CSVReadOptions opts;
@@ -489,7 +492,7 @@ int main() {
         auto tbl_proj = openkl::io::read_csv(test_csv, opts);
         ASSERT_TRUE(tbl_proj->num_columns() == 1, "CSV projection column count mismatch");
         ASSERT_TRUE(tbl_proj->column_names()[0] == "score", "CSV projection column mismatch");
-        ASSERT_FLOAT_NEAR(tbl_proj->get_column("score")->data<float>()[1], 92.5f, 1e-5, "CSV projection score error");
+        ASSERT_FLOAT_NEAR(tbl_proj->get_column("score")->data<double>()[1], 92.5, 1e-12, "CSV projection score error");
 
         std::remove(test_csv.c_str());
         std::cout << "[PASS] 12. Fast Streaming Memory-Mapped CSV I/O & Projection Pushdown" << std::endl;

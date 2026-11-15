@@ -5,6 +5,7 @@
 #include <iomanip>
 #include <algorithm>
 #include <future>
+#include <thread>
 
 namespace openkl {
 
@@ -134,6 +135,68 @@ std::shared_ptr<Table> Table::filter(const Column& mask) const {
     }
 
     std::vector<std::shared_ptr<Column>> filtered_cols(columns_.size());
+
+    // Large inputs: gather fixed-width, null-free columns by row ranges on all
+    // cores (per-column parallelism alone leaves cores idle for narrow tables).
+    if (num_rows_ >= (1u << 20)) {
+        struct Plan { const uint8_t* src; uint8_t* dst; size_t width; };
+        std::vector<Plan> plans;
+        std::vector<size_t> others;
+        for (size_t c = 0; c < columns_.size(); ++c) {
+            const auto& col = columns_[c];
+            size_t width = 0;
+            switch (col->type()) {
+                case DataType::Float64: case DataType::Int64: case DataType::Timestamp: width = 8; break;
+                case DataType::Float32: case DataType::Int32: width = 4; break;
+                case DataType::UInt8: case DataType::Bool: width = 1; break;
+                default: break;
+            }
+            if (width == 0 || col->has_nulls() || col->device() != DeviceType::CPU) {
+                others.push_back(c);
+                continue;
+            }
+            auto out = Column::create(col->type(), match_count, DeviceType::CPU, col->name());
+            plans.push_back({col->data<uint8_t>(), out->data<uint8_t>(), width});
+            filtered_cols[c] = out;
+        }
+        const uint32_t* idx = indices.data();
+        auto gather = [&](size_t begin, size_t end) {
+            for (const Plan& p : plans) {
+                switch (p.width) {
+                    case 8: {
+                        auto* s = reinterpret_cast<const uint64_t*>(p.src);
+                        auto* d = reinterpret_cast<uint64_t*>(p.dst);
+                        for (size_t i = begin; i < end; ++i) d[i] = s[idx[i]];
+                        break;
+                    }
+                    case 4: {
+                        auto* s = reinterpret_cast<const uint32_t*>(p.src);
+                        auto* d = reinterpret_cast<uint32_t*>(p.dst);
+                        for (size_t i = begin; i < end; ++i) d[i] = s[idx[i]];
+                        break;
+                    }
+                    default:
+                        for (size_t i = begin; i < end; ++i) p.dst[i] = p.src[idx[i]];
+                        break;
+                }
+            }
+        };
+        const size_t hw = std::max<size_t>(1, std::thread::hardware_concurrency());
+        const size_t chunks = std::min<size_t>(hw, 16);
+        const size_t step = (match_count + chunks - 1) / chunks;
+        std::vector<std::future<void>> tasks;
+        for (size_t c = 0; c < chunks; ++c) {
+            const size_t b = std::min(match_count, c * step), e = std::min(match_count, b + step);
+            if (b < e) tasks.push_back(std::async(std::launch::async, gather, b, e));
+        }
+        for (size_t c : others) {
+            tasks.push_back(std::async(std::launch::async, [&, c]() {
+                filtered_cols[c] = Engine::filter_indices(*columns_[c], indices.data(), match_count);
+            }));
+        }
+        for (auto& t : tasks) t.get();
+        return std::make_shared<Table>(filtered_cols);
+    }
 
     if (columns_.size() > 1 && num_rows_ >= 50000) {
         std::vector<std::future<void>> futures;

@@ -81,15 +81,55 @@ std::shared_ptr<Column> is_not_null(const Column& col) {
     return res;
 }
 
-size_t null_count(const Column& col) {
-    size_t len = col.size();
+namespace {
+
+template <typename T>
+size_t count_float_nulls(const T* d, const uint8_t* bm, size_t len) {
     size_t count = 0;
-    for (size_t i = 0; i < len; ++i) {
-        if (is_null(col, i)) {
-            count++;
+    if (!d) return 0;
+    if (bm) {
+        for (size_t i = 0; i < len; ++i) {
+            count += (!get_null_bit(bm, i) || std::isnan(d[i])) ? 1 : 0;
+        }
+    } else {
+        for (size_t i = 0; i < len; ++i) {
+            count += std::isnan(d[i]) ? 1 : 0;
         }
     }
     return count;
+}
+
+}  // namespace
+
+size_t null_count(const Column& col) {
+    // Same definition as is_null(): an unset validity bit, or a NaN float.
+    const size_t len = col.size();
+    const uint8_t* bm = col.null_bitmap() ? col.null_bitmap()->as<uint8_t>() : nullptr;
+    switch (col.type()) {
+        case DataType::Float32:
+            return count_float_nulls(col.data<float>(), bm, len);
+        case DataType::Float64:
+            return count_float_nulls(col.data<double>(), bm, len);
+        case DataType::Float16: {
+            size_t count = 0;
+            for (size_t i = 0; i < len; ++i) {
+                if (is_null(col, i)) count++;
+            }
+            return count;
+        }
+        default:
+            break;
+    }
+    if (!bm) return 0;
+    size_t valid = 0;
+    const size_t full_bytes = len / 8;
+    for (size_t b = 0; b < full_bytes; ++b) {
+        valid += static_cast<size_t>(__builtin_popcount(bm[b]));
+    }
+    for (size_t i = full_bytes * 8; i < len; ++i) {
+        valid += get_null_bit(bm, i) ? 1 : 0;
+    }
+    return len - valid;
 }
 
 std::shared_ptr<Column> fill_null_scalar(const Column& col, double value) {

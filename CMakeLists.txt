@@ -9,6 +9,19 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+# Exact floating-point std::from_chars is missing from older Apple libc++ and
+# unavailable below some macOS deployment targets. Use it only when it builds.
+include(CheckCXXSourceCompiles)
+set(CMAKE_REQUIRED_FLAGS "-std=c++17")
+check_cxx_source_compiles("
+#include <charconv>
+int main() { double v = 0; const char* s = \"1.5\"; auto r = std::from_chars(s, s + 3, v); return r.ec == std::errc{} ? 0 : 1; }
+" OPENKL_HAS_FLOAT_FROM_CHARS)
+unset(CMAKE_REQUIRED_FLAGS)
+if(OPENKL_HAS_FLOAT_FROM_CHARS)
+    add_compile_definitions(OPENKL_HAS_FLOAT_FROM_CHARS=1)
+endif()
+
 # Optimization and compiler options
 option(OPENKL_ENABLE_ASAN "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 if(OPENKL_ENABLE_ASAN)
