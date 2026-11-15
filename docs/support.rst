@@ -12,7 +12,9 @@ On 2026-11-15, the checkout's CPython 3.12/macOS ARM64 Python and packaging
 suite recorded 880 passed, 28 skipped and 3 expected failures, with 46
 warnings. A source archive was validated, built into a macOS 27.0 ARM64 wheel,
 and installed in a fresh environment with its declared dependencies; the
-installed-wheel smoke checks passed. The final native CTest run passed the
+installed-wheel smoke checks passed. That wheel used the earlier 3.2.0
+development version label; the first release is version 0.1.0 and requires
+its own artifact validation. The final native CTest run passed the
 device runtime, CPU parity, Metal parity and comprehensive C++ tests; CUDA and
 HIP parity were skipped because those devices were unavailable.
 These local results do not qualify other Python versions, older macOS releases,

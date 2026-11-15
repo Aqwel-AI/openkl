@@ -1,7 +1,7 @@
 Feature maturity map
 ====================
 
-OpenKL 3.2.0 is experimental. This map is an orientation guide, not a promise
+OpenKL 0.1.0 is experimental. This map is an orientation guide, not a promise
 that every operation in a category works on every platform. For exact dtype,
 device and qualification details, see ``support.rst`` and ``installation.rst``.
 

@@ -1,5 +1,8 @@
-OpenKL 3.2.0 release notes
-==========================
+Historical 3.2.0 development notes
+==================================
+
+This document records earlier development version labels. The first release is
+0.1.0; these labels do not identify published releases.
 
 This release keeps the 3.1.0 workflow results and speeds up the CPU paths that
 were spending their time rebuilding Python lists. It does not claim complete
@@ -46,7 +49,4 @@ earlier Python 3.12 baseline. Details and the 1000/100000-row runs are in
 Packaging
 ---------
 
-The Python package version is 3.2.0. Wheels are published by
-``.github/workflows/release.yml`` when the ``v3.2.0`` tag is pushed and the
-PyPI trusted publisher is configured for owner ``Aksel588``, repository
-``OpenKL``, workflow ``release.yml``, and environment ``pypi``.
+For the current version and release process see ``release_0_1_0.rst``.

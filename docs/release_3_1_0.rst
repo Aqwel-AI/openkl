@@ -1,5 +1,8 @@
-OpenKL 3.1.0 release notes
-==========================
+Historical 3.1.0 development notes
+==================================
+
+This document preserves an earlier development version label. The first
+release is 0.1.0; this label does not identify a published release.
 
 This release packages the current experimental library and its new audited
 data workflows. It does not claim complete pandas/NumPy parity, universal

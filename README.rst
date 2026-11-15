@@ -10,8 +10,7 @@ every operation executes on that backend.
 Start here
 ----------
 
-* `3.2.0 release notes <https://github.com/Aksel588/openkl/blob/main/docs/release_3_2_0.rst>`_
-* `3.1.0 release notes <https://github.com/Aksel588/openkl/blob/main/docs/release_3_1_0.rst>`_
+* `0.1.0 release notes <https://github.com/Aksel588/openkl/blob/main/docs/release_0_1_0.rst>`_
 * `Installation and first steps <https://github.com/Aksel588/openkl/blob/main/docs/installation.rst>`_
 * `Operations, dtypes, backends, and qualification status <https://github.com/Aksel588/openkl/blob/main/docs/support.rst>`_
 * `Feature maturity map <https://github.com/Aksel588/openkl/blob/main/docs/feature_maturity.rst>`_
@@ -46,7 +45,7 @@ Ninja, and pybind11.
    # Activate .venv using your platform's normal activation command.
    python -m pip install .
 
-After the ``v3.2.0`` tag is published, install the package from PyPI:
+After the ``v0.1.0`` tag is published, install the package from PyPI:
 
 .. code-block:: sh
 
@@ -95,7 +94,7 @@ produce installation guidance.
 Versions and license
 --------------------
 
-Python package version: ``3.2.0``. The independently versioned terminal UI
+Python package version: ``0.1.0``. The independently versioned terminal UI
 currently displays ``0.1.0v``. Release tags are checked against the Python
 package version, not the terminal's display version.
 

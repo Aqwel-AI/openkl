@@ -10,7 +10,7 @@ OpenKL is an experimental numerical and columnar analytics library. A C++17 core
 
 ## Status
 
-OpenKL **3.2.0** is an experimental library. The terminal UI is versioned separately and displays `0.1.0v`.
+OpenKL **0.1.0** is the first release of this experimental library. The terminal UI is versioned separately and displays `0.1.0v`.
 
 | | |
 | --- | --- |
@@ -37,7 +37,7 @@ The library is still experimental. Native Windows is not a supported host. CUDA 
 
 OpenKL supports one host CPU and three GPU families. `auto` asks the runtime for an available device. It is a preference, not a promise that the next operation leaves the CPU.
 
-| Device | Hardware | Where it runs | Standing in 3.2.0 |
+| Device | Hardware | Where it runs | Standing in 0.1.0 |
 | --- | --- | --- | --- |
 | `cpu` | The host processor | macOS and Linux | Baseline. Always present, and the fallback for every other device. |
 | `metal` | Apple GPU | macOS | Selected native kernels. Float32 reductions and equal-length arithmetic have passed conformance checks on an Apple M4 Pro. |
@@ -94,7 +94,7 @@ source .venv/bin/activate
 python -m pip install .
 ```
 
-After the `v3.2.0` tag is published:
+After the `v0.1.0` tag is published:
 
 ```sh
 python -m pip install openkl
@@ -157,7 +157,7 @@ array([0., 2., 4., 6.], dtype=float32)
 
 The numbers below are medians from `benchmarks/results/custom_workflows_320/`. The run was 2026-11-13 on an Apple M4 Pro, Python 3.10.11, NumPy 2.1.2, pandas 2.2.3, Release build, seed 2026, one warmup, five repetitions. Each cell is the full operation, including the report. The pandas side is an equivalent wrapper; converting the input is not included in its time. Lower is faster.
 
-The result file still says OpenKL 3.1.0 because the version string was bumped after the timing run. The timed workflow code is the 3.2.0 code. This host is not the earlier Python 3.12 / pandas 3.0.6 machine, so those older milliseconds are not a paired before and after.
+The result file records the development version OpenKL 3.1.0; these measurements predate the 0.1.0 release version. This host is not the earlier Python 3.12 / pandas 3.0.6 machine, so those older milliseconds are not a paired before and after.
 
 | Rows | Operation | OpenKL ms | pandas ms | Faster |
 | --- | --- | ---: | ---: | --- |
@@ -236,8 +236,7 @@ The repository also contains research examples under `examples/`. Their presence
 | [Support](docs/support.rst) | Dtypes, backends, and what has been qualified |
 | [Feature maturity](docs/feature_maturity.rst) | Core, experimental, and research areas |
 | [Project roadmap](docs/project_roadmap.rst) | Reliability, performance, usability, and qualification work |
-| [3.2.0 notes](docs/release_3_2_0.rst) | Workflow performance work in this version |
-| [3.1.0 notes](docs/release_3_1_0.rst) | Previous public notes |
+| [0.1.0 notes](docs/release_0_1_0.rst) | First release and qualification scope |
 | [Terminal](docs/terminal.rst) | Interactive workspace |
 | [Custom workflows](docs/custom_workflows.rst) | `df.custom` methods and return conventions |
 | [Reusable workflows](docs/reusable_workflows.rst) | Cleaning, joins, monitoring, uncertainty |
