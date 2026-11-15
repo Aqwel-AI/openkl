@@ -40,6 +40,16 @@ def test_parse_numeric_strict_separators_and_failures():
     assert spaced.custom.parse_numeric("s")["data"]["s"].to_list()[0] == 1.5
 
 
+def test_parse_numeric_float_range_boundaries():
+    df = okl.DataFrame({"s": ["1.7976931348623157e308", "5e-324", "-0.0", "1e309", "1e-999"]})
+    result = df.custom.parse_numeric("s")
+    values = result["data"]["s"].to_numpy()
+    assert values[0] == np.finfo(np.float64).max
+    assert values[1] == np.nextafter(0.0, 1.0)
+    assert values[2] == 0.0 and np.signbit(values[2])
+    assert [failure["row"] for failure in result["failures"]] == [3, 4]
+
+
 def test_resolve_duplicates_priority_and_ties():
     df = okl.DataFrame({"key": [1, 1, 2, 2], "score": [3.0, 4.0, np.nan, 1.0], "row": [0, 1, 2, 3]})
     result = df.custom.resolve_duplicates("key", priority="score")

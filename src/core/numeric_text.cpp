@@ -2,8 +2,12 @@
 #include "openkl/core/nulls.hpp"
 
 #include <charconv>
+#include <cerrno>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <locale.h>
+#include <stdexcept>
 #include <type_traits>
 #include <unordered_set>
 
@@ -147,8 +151,24 @@ bool canonicalize(std::string_view text, char decimal, char thousands, std::stri
 bool finish_number(const std::string& canonical, double& value) {
     const char* begin = canonical.data();
     const char* end = begin + canonical.size();
+#ifdef __APPLE__
+    // Older Apple libc++ releases do not provide floating-point from_chars.
+    // A dedicated C locale keeps parsing independent of the process locale.
+    static locale_t c_locale = [] {
+        locale_t result = newlocale(LC_NUMERIC_MASK, "C", nullptr);
+        if (!result) throw std::runtime_error("Unable to create C numeric locale");
+        return result;
+    }();
+    char* parsed_end = nullptr;
+    errno = 0;
+    value = strtod_l(begin, &parsed_end, c_locale);
+    // strtod_l may report ERANGE for representable subnormals; from_chars
+    // accepts them. Reject underflow to zero and non-finite overflow.
+    return parsed_end == end && std::isfinite(value) && !(errno == ERANGE && value == 0.0);
+#else
     auto parsed = std::from_chars(begin, end, value);
     return parsed.ec == std::errc{} && parsed.ptr == end && std::isfinite(value);
+#endif
 }
 
 template <typename T>
