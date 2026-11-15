@@ -46,7 +46,7 @@ def fixtures(n, seed, folder):
     event = np.asarray([("view", "cart", "buy")[(i // group_count) % 3] for i in range(n)])
     base = rng.normal(10, 2, n)
     base[::37] = np.nan
-    current = base.copy
+    current = base.copy()
     current[1::101] += 5
     y = base * 2 + rng.normal(0,.05, n)
     raw = {"id": ids, "group": group, "time": ids * 2, "x": current, "y": y,
@@ -72,9 +72,9 @@ def fixtures(n, seed, folder):
              {"operation": "winsorize", "columns": "x", "quantiles": [.01,.99]}]
     pipeline = training.custom.pipeline(steps)
     monitor = ref.custom.fit_monitor(["x", "event"], bins=10)
-    contract = df.custom.infer_contract
+    contract = df.custom.infer_contract()
     report = df.custom.report({"data": df, "profile": df.custom.profile_data(), "changes": []}, name="benchmark")
-    history = df.custom.history
+    history = df.custom.history()
     history.run("winsorize", columns="x", bounds={"x": [5, 15]})
     history.run("profile_data", columns="x")
     pipeline_path, monitor_path = folder / "pipeline.json", folder / "monitor.json"
@@ -95,7 +95,7 @@ def fixtures(n, seed, folder):
             writer.writerow([None if isinstance(v, float) and math.isnan(v) else v for v in row])
     dataset = okl.DiskDataset(folder / "data.sqlite")
     dataset.import_csv(csv_path, "data", schema)
-    return locals
+    return locals()
 
 
 def original_cases(f):
@@ -105,7 +105,7 @@ def original_cases(f):
         cases.append(Case(name, call, rows, scope or "Full operation, including result/report materialization", verify))
     add("profile_data", lambda: d.custom.profile_data())
     add("validate_rules", lambda: d.custom.validate_rules({"positive": d["x"] > 0}))
-    add("infer_contract", lambda: d.custom.infer_contract)
+    add("infer_contract", lambda: d.custom.infer_contract())
     add("validate_contract", lambda: d.custom.validate_contract(f["contract"]))
     add("missing_patterns", lambda: d.custom.missing_patterns(["x", "y"]))
     add("duplicate_groups", lambda: d.custom.duplicate_groups("group"))
@@ -158,14 +158,14 @@ def reference_cases(f):
         result = {}
         for name in a.columns:
             s = a[name]
-            present = s.dropna
-            distinct = int(present.nunique)
-            info = {"dtype": dtypes[name], "count": len(s), "missing_count": int(s.isna.sum()),
-                    "missing_rate": float(s.isna.sum() / len(s)), "distinct_count": distinct,
+            present = s.dropna()
+            distinct = int(present.nunique())
+            info = {"dtype": dtypes[name], "count": len(s), "missing_count": int(s.isna().sum()),
+                    "missing_rate": float(s.isna().sum() / len(s)), "distinct_count": distinct,
                     "constant": bool(len(present)) and distinct == 1}
             if s.dtype.kind in "iuf":
                 finite = present[np.isfinite(present)]
-                info.update(min=finite.min if len(finite) else None, max=finite.max if len(finite) else None,
+                info.update(min=finite.min() if len(finite) else None, max=finite.max() if len(finite) else None,
                             nonfinite_count=int((~np.isfinite(present)).sum()))
             result[name] = info
         return result
@@ -189,7 +189,7 @@ def reference_cases(f):
         return {"data": output, "changes": changes, "failures": failures,
                 "parameters": {"decimal": ".", "thousands": ",", "errors": "coerce"}}
     def checked_join():
-        left_counts, right_counts = a["group"].value_counts, lookup["group"].value_counts
+        left_counts, right_counts = a["group"].value_counts(), lookup["group"].value_counts()
         unmatched_left = np.flatnonzero(~a["group"].isin(right_counts.index)).tolist()
         unmatched_right = np.flatnonzero(~lookup["group"].isin(left_counts.index)).tolist()
         if (right_counts > 1).any():
@@ -210,7 +210,7 @@ def reference_cases(f):
             validate="one_to_one", indicator=True, suffixes=("_current", "_reference"), sort=False)
         current_only, reference_only = merged["_merge"] == "left_only", merged["_merge"] == "right_only"
         matched = merged["_merge"] == "both"
-        equal = (merged["x_current"] == merged["x_reference"]) | (merged["x_current"].isna & merged["x_reference"].isna)
+        equal = (merged["x_current"] == merged["x_reference"]) | (merged["x_current"].isna() & merged["x_reference"].isna())
         changed = []
         for key, cr, rr, before, after in merged.loc[matched & ~equal, ["id", "current_row", "reference_row", "x_reference", "x_current"]].itertuples(index=False, name=None):
             changed.append({"key": (int(key),), "current_row": int(cr), "reference_row": int(rr), "column": "x",
@@ -238,7 +238,7 @@ def reference_cases(f):
         assert encode(left) == encode(right)
     cases = []
     for name, call, native in pairs:
-        equivalent(native, call)
+        equivalent(native(), call())
         cases.append(Case("pandas." + name, call, f["n"],
                           "Equivalent full result/report wrapper; equality checked before timing; input conversion excluded"))
     return cases, None
@@ -261,7 +261,7 @@ def verify_result(case, value, f):
         assert value["rows"] == f["n"]
         assert not value["unmatched_left"] and not value["unmatched_right"]
     if case.name == "pipeline.transform":
-        assert value["data"]["x"].null_count == 0
+        assert value["data"]["x"].null_count() == 0
     if case.name == "disk.profile":
         assert value["rows"] == f["n"]
     if case.name == "interval_join":
@@ -274,34 +274,34 @@ def verify_result(case, value, f):
 
 def measure(case, f, repeats, warmups):
     samples = []
-    start = time.perf_counter
+    start = time.perf_counter()
     try:
         for _ in range(warmups):
-            result = case.call
+            result = case.call()
             verify_result(case, result, f)
             del result
-        gc.collect
+        gc.collect()
         for _ in range(repeats):
-            before = time.perf_counter_ns
-            result = case.call
-            samples.append((time.perf_counter_ns - before) / 1000000)
+            before = time.perf_counter_ns()
+            result = case.call()
+            samples.append((time.perf_counter_ns() - before) / 1000000)
             del result
         # A final structural check is outside the timed region.
-        verify_result(case, case.call, f)
+        verify_result(case, case.call(), f)
         return {"name": case.name, "workload_rows": f["n"], "effective_rows": case.rows,
                 "median_ms": float(np.median(samples)), "p95_ms": float(np.percentile(samples, 95)),
                 "min_ms": min(samples), "samples_ms": samples, "status": "ok", "scope": case.scope}
     except Exception as error:
         return {"name": case.name, "workload_rows": f["n"], "effective_rows": case.rows,
                 "status": "error", "error_type": type(error).__name__, "error": str(error), "scope": case.scope,
-                "elapsed_ms": (time.perf_counter - start) * 1000}
+                "elapsed_ms": (time.perf_counter() - start) * 1000}
 
 
 def environment():
     try:
         cpu = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True, stderr=subprocess.DEVNULL).strip()
     except (OSError, subprocess.CalledProcessError):
-        cpu = platform.processor or platform.machine()
+        cpu = platform.processor() or platform.machine()
     versions = {}
     for package in ("numpy", "pandas", "scipy", "polars"):
         try:
@@ -315,7 +315,8 @@ def environment():
                 versions[package] = getattr(importlib.import_module(package), "__version__", "unknown")
             except ImportError:
                 versions[package] = None
-    cache = Path(__file__).resolve().parents[1] / "build" / "CMakeCache.txt"
+    build_dir = Path(os.environ.get("OPENKL_BUILD_DIR", Path(__file__).resolve().parents[1] / "build"))
+    cache = build_dir / "CMakeCache.txt"
     match = re.search(r"^CMAKE_BUILD_TYPE:STRING=(.*)$", cache.read_text() if cache.exists() else "", re.MULTILINE)
     root = Path(__file__).resolve().parents[1]
     sources = sorted((root / "python/openkl/analytics/custom").glob("*.py"))
@@ -329,10 +330,10 @@ def environment():
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     except (OSError, subprocess.CalledProcessError):
         head = "unknown"
-    return {"timestamp_utc": datetime.now(timezone.utc).isoformat, "python": sys.version,
-            "executable": sys.executable, "platform": platform.platform, "cpu": cpu,
-            "logical_cpu_count": os.cpu_count, "package_versions": versions, "openkl": okl.__version__,
-            "native_extension": okl._openkl.__file__, "native_gather_fix_loaded": bool(getattr(okl._openkl, "_gather_preserves_nulls", False)),
+    return {"timestamp_utc": datetime.now(timezone.utc).isoformat(), "python": sys.version,
+            "executable": os.path.basename(sys.executable), "platform": platform.platform(), "cpu": cpu,
+            "logical_cpu_count": os.cpu_count(), "package_versions": versions, "openkl": okl.__version__,
+            "native_extension": os.path.basename(okl._openkl.__file__), "native_gather_fix_loaded": bool(getattr(okl._openkl, "_gather_preserves_nulls", False)),
             "cmake_build_type": match.group(1) if match else "unknown",
             "git_head": head, "source_tree_fingerprint": fingerprint, "source_files_sha256": fingerprints,
             "thread_environment": {key: os.environ.get(key) for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")}}
@@ -345,7 +346,7 @@ def write_results(payload, output):
     with (output / "results.csv").open("w", newline="", encoding="utf-8") as target:
         fields = ["name", "workload_rows", "effective_rows", "status", "median_ms", "p95_ms", "scope", "error"]
         writer = csv.DictWriter(target, fields, extrasaction="ignore")
-        writer.writeheader
+        writer.writeheader()
         writer.writerows(payload["results"])
 
 
@@ -374,7 +375,7 @@ def write_report(payload, path):
              "* No GPU, process-memory, frequency-locking or cross-platform qualification is claimed.",
              f"* With {payload['configuration']['repeats']} repetitions, p95 is a sample percentile, not a production latency guarantee.", "",
              "Environment", "-----------", "",
-             f"* Python: {env['python'].splitlines[0]}.", f"* Platform: {env['platform']}.",
+             f"* Python: {env['python'].splitlines()[0]}.", f"* Platform: {env['platform']}.",
              f"* CPU identifier: {env['cpu']}; logical CPUs: {env['logical_cpu_count']}. The model name may be unavailable under the sandbox.",
              f"* Native build: {env['cmake_build_type']}; new null-preserving extension loaded: {env['native_gather_fix_loaded']}.",
              f"* OpenKL: {env['openkl']}; NumPy: {env['package_versions'].get('numpy')}; pandas: {env['package_versions'].get('pandas')}.",
@@ -385,11 +386,11 @@ def write_report(payload, path):
              "workloads and baseline implementations, not a search over every possible pandas",
              "formulation or evidence of universal superiority.", ""]
     def table(headers, rows):
-        target = io.StringIO
+        target = io.StringIO()
         writer = csv.writer(target)
         writer.writerow(headers)
         writer.writerows(rows)
-        return [".. csv-table::", " :header-rows: 1", "", *[" " + line for line in target.getvalue.splitlines], ""]
+        return [".. csv-table::", " :header-rows: 1", "", *[" " + line for line in target.getvalue().splitlines()], ""]
     lookup = {(record["name"], record["workload_rows"]): record for record in records}
     comparisons = []
     for size in sizes:
@@ -440,10 +441,10 @@ def main():
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--output", type=Path, default=Path("benchmarks/results/custom_workflows"))
     parser.add_argument("--report", type=Path, help="Optional generated reStructuredText report path")
-    args = parser.parse_args
+    args = parser.parse_args()
     if min(args.sizes) < 100 or len(set(args.sizes)) != len(args.sizes) or args.repeats < 2 or args.warmups < 1 or args.seed < 0:
         parser.error("Use distinct sizes >=100, repeats>=2, warmups>=1, seed>=0")
-    payload = {"environment": environment, "configuration": vars(args) | {"output": str(args.output), "report": str(args.report) if args.report else None},
+    payload = {"environment": environment(), "configuration": vars(args) | {"output": str(args.output), "report": str(args.report) if args.report else None},
                "notes": ["Wall-clock CPU timings; no memory or GPU measurements.",
                          "Data generation and initial ingestion are excluded. Disk cases include query worker startup.",
                          "Interval and uncertainty workloads are capped and report effective_rows.",
@@ -479,7 +480,7 @@ def main():
                     print(f"{n:>6} rows {case.name:<34} {value}", flush=True)
                     write_results(payload, args.output)
             finally:
-                f["dataset"].close
+                f["dataset"].close()
     write_results(payload, args.output)
     if args.report:
         write_report(payload, args.report)
@@ -490,12 +491,12 @@ def main():
 
 def expansion_cases(f, folder):
     d, n, p, monitor, report, h = f["df"], f["n"], f["pipeline"], f["monitor"], f["report"], f["history"]
-    snapshot = p.to_json
-    baseline = monitor.to_json
-    report_json = report.to_json
+    snapshot = p.to_json()
+    baseline = monitor.to_json()
+    report_json = report.to_json()
     sql = 'SELECT id, "group", time, x, y, event, flag FROM data ORDER BY id'
     def history_run():
-        return d.custom.history.run("winsorize", columns="x", bounds={"x": [5, 15]})
+        return d.custom.history().run("winsorize", columns="x", bounds={"x": [5, 15]})
     items = [
         ("report.create", lambda: d.custom.report({"data": d, "profile": f["contract"]})),
         ("report.summary", report.summary), ("report.to_json", report.to_json),
@@ -552,4 +553,4 @@ def expansion_cases(f, folder):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main)
+    raise SystemExit(main())

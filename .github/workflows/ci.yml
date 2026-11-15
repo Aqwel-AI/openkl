@@ -76,6 +76,26 @@ jobs:
         run: |
           PYTHONPATH=python jupyter nbconvert --to notebook --execute --inplace tests/python/main.ipynb
 
+      # Scripts and examples are user-facing; run them so a broken one fails CI
+      # instead of reaching a release.
+      - name: Run Examples
+        run: |
+          for example in examples/*.py; do
+            echo "::group::$example"
+            PYTHONPATH=python python "$example"
+            echo "::endgroup::"
+          done
+
+      - name: Release Candidate Health Check
+        run: PYTHONPATH=python python scripts/rc_health_check.py
+
+      - name: Workflow Benchmark Smoke Run
+        # Tiny sizes: checks every case runs and pandas equivalence holds, not speed.
+        run: |
+          PYTHONPATH=python python benchmarks/bench_custom_workflows.py \
+            --sizes 100 200 --repeats 2 --warmups 1 \
+            --output "$RUNNER_TEMP/workflow-bench-smoke"
+
   asan-build-and-test:
     name: Memory Safety & AddressSanitizer (ASan / UBSan)
     runs-on: ubuntu-latest

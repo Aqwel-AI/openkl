@@ -45,9 +45,9 @@ body:
     id: environment
     attributes:
       label: Environment & System Information
-      description: Output of `python -c "import openkl as okl; print(okl.backend_info())"` and system details.
+      description: Output of `openkl version` and `python -c "import openkl as okl; print(okl.backend_info())"`, plus system details.
       placeholder: |
-        OpenKL Version: 1.0.0
+        OpenKL Version: 0.1.0
         Python Version: 3.12.2
         OS: macOS 14.4 (arm64) / Ubuntu 22.04 LTS (x86_64)
         Hardware: Apple M3 Max / AMD Ryzen 9 / NVIDIA RTX 4090

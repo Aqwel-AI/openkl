@@ -52,6 +52,25 @@ def main():
         result = okl.sql("SELECT SUM(amount) AS total FROM tbl", tbl=tbl)
         assert result["total"].to_numpy()[0] == 7
     with tempfile.TemporaryDirectory() as directory:
+        # read_csv: typed and exact (it once parsed everything as float32).
+        csv_path = Path(directory) / "typed.csv"
+        csv_path.write_text('id,price,name\n9007199254740993,19.99,"a, b"\n2,,c\n')
+        frame = okl.read_csv(str(csv_path))
+        assert frame["id"].to_list() == [9007199254740993, 2], frame["id"].to_list()
+        assert frame["price"].to_list()[0] == 19.99
+        assert frame["name"].to_list() == ["a, b", "c"]
+    # Sorting: stable, NaN last, large enough for the radix path.
+    values = np.where(np.arange(5000) % 7 == 0, np.nan, np.arange(5000)[::-1].astype(np.float64))
+    order = okl.DataFrame({"v": values}).sort_values("v")["v"].to_numpy()
+    np.testing.assert_array_equal(order, np.concatenate([np.sort(values[~np.isnan(values)]), values[np.isnan(values)]]))
+    # Joins keep left order and list duplicate right keys in input order.
+    left = okl.DataFrame({"k": np.array([2, 1, 2], dtype=np.int64)})
+    right = okl.DataFrame({"k": np.array([2, 2, 1], dtype=np.int64), "w": np.array([10.0, 20.0, 30.0])})
+    assert left.merge(right, on="k")["w"].to_list() == [10.0, 20.0, 30.0, 10.0, 20.0]
+    # Native SQL path agrees with the expected grouped result.
+    grouped = okl.sql("SELECT k, SUM(w) AS s FROM right GROUP BY k ORDER BY k", right=right)
+    assert grouped["k"].to_list() == [1, 2] and grouped["s"].to_list() == [30.0, 30.0]
+    with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         (root / "facts.csv").write_text("id,value\n9007199254740993,2\n9007199254740994,\n")
         with okl.DiskDataset(root / "facts.db", cache_mib=1) as dataset:

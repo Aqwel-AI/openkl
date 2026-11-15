@@ -8,7 +8,6 @@ recursive-include tests/cpp *.cpp *.h *.hpp
 recursive-include benchmarks *.cpp
 include benchmarks/bench_custom_workflows.py
 include benchmarks/results/custom_workflows/results.json benchmarks/results/custom_workflows/results.csv
-include benchmarks/results/custom_workflows_320/results.json benchmarks/results/custom_workflows_320/results.csv
 include benchmarks/results/custom_workflows/profile_baseline.txt
 include examples/11_custom_data_workflows.py examples/12_reusable_audited_workflows.py
 include tests/python/test_custom_*.py tests/python/test_workflow_*.py tests/python/test_data_diagnostics.py

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Generate high-fidelity launch assets for OpenKL v1.0.0.
+Generate launch assets for OpenKL. The version comes from pyproject.toml and
+the benchmark chart uses the measurements published in README.md.
 Generates:
 - Logo (SVG & PNG)
 - Banner (SVG & PNG, 1200x630)
@@ -12,6 +13,7 @@ Copies outputs to assets/, docs/assets/, and openkl.aqwelai.xyz/public/assets/.
 """
 
 import os
+import re
 import shutil
 from pathlib import Path
 import matplotlib
@@ -21,12 +23,19 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+def _font(size, bold=False):
+    """TrueType font for raster text; PIL's built-in bitmap font is tiny."""
+    from matplotlib import font_manager
+    weight = "bold" if bold else "normal"
+    path = font_manager.findfont(font_manager.FontProperties(family="DejaVu Sans", weight=weight))
+    return ImageFont.truetype(path, size)
+
+
+VERSION = re.search(r'^version\s*=\s*"([^"]+)"', (ROOT_DIR / "pyproject.toml").read_text(), re.MULTILINE).group(1)
 ASSETS_DIR = ROOT_DIR / "assets"
 DOCS_ASSETS_DIR = ROOT_DIR / "docs" / "assets"
 WEB_ASSETS_DIR = ROOT_DIR / "openkl.aqwelai.xyz" / "public" / "assets"
 
-for d in (ASSETS_DIR, DOCS_ASSETS_DIR, WEB_ASSETS_DIR):
-    d.mkdir(parents=True, exist_ok=True)
 
 
 def create_logo_svg(path: Path):
@@ -146,7 +155,7 @@ def create_banner_png_and_svg(png_path: Path, svg_path: Path):
   <g transform="translate(100, 150)">
     <!-- Version Tag -->
     <rect x="0" y="0" width="130" height="32" rx="16" fill="#1e293b" stroke="#38bdf8" stroke-width="1"/>
-    <text x="65" y="21" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#38bdf8" text-anchor="middle">v1.0.0 RELEASE</text>
+    <text x="65" y="21" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#38bdf8" text-anchor="middle">v{VERSION}</text>
 
     <!-- Main Title -->
     <text x="0" y="100" font-family="system-ui, sans-serif" font-size="76" font-weight="900" fill="#f8fafc" letter-spacing="-1">
@@ -158,22 +167,22 @@ def create_banner_png_and_svg(png_path: Path, svg_path: Path):
       Heterogeneous GPU &amp; Columnar Engine for Python
     </text>
     <text x="0" y="190" font-family="system-ui, sans-serif" font-size="18" font-weight="400" fill="#64748b">
-      Bare-metal C++20 • Arrow Zero-Copy • Apple Silicon Metal &amp; NVIDIA CUDA • Lakehouse
+      C++17 core • CPU, Apple Metal, NVIDIA CUDA, AMD HIP • Experimental
     </text>
 
     <!-- Metrics Badges -->
     <g transform="translate(0, 240)">
       <rect x="0" y="0" width="160" height="70" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1"/>
-      <text x="80" y="32" font-family="system-ui, sans-serif" font-size="22" font-weight="800" fill="#38bdf8" text-anchor="middle">10x - 40x</text>
-      <text x="80" y="54" font-family="system-ui, sans-serif" font-size="12" font-weight="500" fill="#94a3b8" text-anchor="middle">Faster vs Pandas</text>
+      <text x="80" y="32" font-family="system-ui, sans-serif" font-size="22" font-weight="800" fill="#38bdf8" text-anchor="middle">1.2x - 7.5x</text>
+      <text x="80" y="54" font-family="system-ui, sans-serif" font-size="12" font-weight="500" fill="#94a3b8" text-anchor="middle">Faster than pandas</text>
 
       <rect x="180" y="0" width="160" height="70" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1"/>
-      <text x="260" y="32" font-family="system-ui, sans-serif" font-size="22" font-weight="800" fill="#10b981" text-anchor="middle">0 Copy</text>
-      <text x="260" y="54" font-family="system-ui, sans-serif" font-size="12" font-weight="500" fill="#94a3b8" text-anchor="middle">PyArrow C Interface</text>
+      <text x="260" y="32" font-family="system-ui, sans-serif" font-size="22" font-weight="800" fill="#10b981" text-anchor="middle">Exact</text>
+      <text x="260" y="54" font-family="system-ui, sans-serif" font-size="12" font-weight="500" fill="#94a3b8" text-anchor="middle">Typed CSV reader</text>
 
       <rect x="360" y="0" width="160" height="70" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1"/>
-      <text x="440" y="32" font-family="system-ui, sans-serif" font-size="22" font-weight="800" fill="#f43f5e" text-anchor="middle">Metal+CUDA</text>
-      <text x="440" y="54" font-family="system-ui, sans-serif" font-size="12" font-weight="500" fill="#94a3b8" text-anchor="middle">Unified Hardware</text>
+      <text x="440" y="32" font-family="system-ui, sans-serif" font-size="22" font-weight="800" fill="#f43f5e" text-anchor="middle">CPU + GPU</text>
+      <text x="440" y="54" font-family="system-ui, sans-serif" font-size="12" font-weight="500" fill="#94a3b8" text-anchor="middle">Metal, CUDA, HIP</text>
     </g>
   </g>
 
@@ -189,7 +198,7 @@ def create_banner_png_and_svg(png_path: Path, svg_path: Path):
   <!-- Bottom Terminal command -->
   <rect x="100" y="510" width="460" height="48" rx="8" fill="#090d16" stroke="#1e293b" stroke-width="1"/>
   <text x="120" y="540" font-family="monospace" font-size="16" fill="#38bdf8">$ pip install openkl</text>
-  <text x="310" y="540" font-family="system-ui, sans-serif" font-size="14" fill="#64748b">(Zero external C++ deps)</text>
+  <text x="310" y="540" font-family="system-ui, sans-serif" font-size="14" fill="#64748b">(Python 3.10+, macOS and Linux)</text>
 </svg>
 """
     with open(svg_path, "w", encoding="utf-8") as f:
@@ -201,34 +210,34 @@ def create_banner_png_and_svg(png_path: Path, svg_path: Path):
     
     # Grid background lines
     for gy in range(0, h, 120):
-        draw.line([(0, gy), (w, gy)], fill=(30, 41, 59, 100), width=1)
+        draw.line([(0, gy), (w, gy)], fill=(15, 23, 42, 255), width=1)
     for gx in range(0, w, 240):
-        draw.line([(gx, 0), (gx, h)], fill=(30, 41, 59, 100), width=1)
+        draw.line([(gx, 0), (gx, h)], fill=(15, 23, 42, 255), width=1)
 
     # Version pill
     draw.rounded_rectangle([100, 150, 240, 182], radius=16, fill=(30, 41, 59, 255), outline=(56, 189, 248), width=1)
-    draw.text((170, 166), "v1.0.0 RELEASE", fill=(56, 189, 248), anchor="mm")
+    draw.text((170, 166), f"v{VERSION}", fill=(56, 189, 248), anchor="mm", font=_font(18, True))
 
     # Titles
-    draw.text((100, 210), "OpenKL", fill=(248, 250, 252))
-    draw.text((100, 280), "Heterogeneous GPU & Columnar Engine for Python", fill=(148, 163, 184))
-    draw.text((100, 315), "Bare-metal C++20 | Arrow Zero-Copy | Apple Silicon Metal & NVIDIA CUDA", fill=(100, 116, 139))
+    draw.text((100, 200), "OpenKL", fill=(248, 250, 252), font=_font(64, True))
+    draw.text((100, 280), "Heterogeneous GPU & Columnar Engine for Python", fill=(148, 163, 184), font=_font(22))
+    draw.text((100, 315), "C++17 core | CPU, Apple Metal, NVIDIA CUDA, AMD HIP | Experimental", fill=(100, 116, 139), font=_font(15))
 
     # Metric Badges
     badges = [
-        (100, "10x - 40x", "Faster vs Pandas", (56, 189, 248)),
-        (280, "0-Copy", "PyArrow C Interface", (16, 185, 129)),
-        (460, "Metal+CUDA", "Unified Hardware", (244, 63, 94)),
+        (100, "1.2x - 7.5x", "Faster than pandas", (56, 189, 248)),
+        (280, "Exact", "Typed CSV reader", (16, 185, 129)),
+        (460, "CPU + GPU", "Metal, CUDA, HIP", (244, 63, 94)),
     ]
     for bx, top, bot, col in badges:
         draw.rounded_rectangle([bx, 360, bx + 160, 430], radius=12, fill=(15, 23, 42, 255), outline=(51, 65, 85, 255), width=1)
-        draw.text((bx + 80, 385), top, fill=col, anchor="mm")
-        draw.text((bx + 80, 410), bot, fill=(148, 163, 184), anchor="mm")
+        draw.text((bx + 80, 385), top, fill=col, anchor="mm", font=_font(20, True))
+        draw.text((bx + 80, 410), bot, fill=(148, 163, 184), anchor="mm", font=_font(13))
 
     # Command
-    draw.rounded_rectangle([100, 470, 560, 518], radius=8, fill=(9, 13, 22, 255), outline=(30, 41, 59, 255), width=1)
-    draw.text((120, 494), "$ pip install openkl", fill=(56, 189, 248), anchor="lm")
-    draw.text((320, 494), "(Zero external C++ deps)", fill=(100, 116, 139), anchor="lm")
+    draw.rounded_rectangle([100, 470, 620, 518], radius=8, fill=(9, 13, 22, 255), outline=(30, 41, 59, 255), width=1)
+    draw.text((120, 494), "$ pip install openkl", fill=(56, 189, 248), anchor="lm", font=_font(17, True))
+    draw.text((320, 494), "(Python 3.10+, macOS and Linux)", fill=(100, 116, 139), anchor="lm", font=_font(14))
 
     # Right columnar graphic
     bars = [
@@ -264,7 +273,7 @@ def create_architecture_diagram(png_path: Path, svg_path: Path):
     OpenKL Multi-Tier Heterogeneous Architecture
   </text>
   <text x="80" y="105" font-family="system-ui, sans-serif" font-size="18" font-weight="400" fill="#94a3b8">
-    End-to-End System Design: Python API, PyBind11, Native C++20 Core, SIMD &amp; GPU Execution Engines
+    End-to-End System Design: Python API, PyBind11, Native C++17 Core, SIMD &amp; GPU Execution Engines
   </text>
 
   <!-- LAYER 1: Python API Surface -->
@@ -304,11 +313,11 @@ def create_architecture_diagram(png_path: Path, svg_path: Path):
     </text>
   </g>
 
-  <!-- LAYER 2: Native C++20 Core Execution Engine -->
+  <!-- LAYER 2: Native C++17 Core Execution Engine -->
   <g transform="translate(80, 375)" filter="url(#shadow)">
     <rect width="1440" height="230" rx="16" fill="#0f172a" stroke="#818cf8" stroke-width="2"/>
     <text x="30" y="40" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#818cf8">
-      2. NATIVE C++20 EXECUTION &amp; STORAGE ENGINE (libopenkl_core.so / dylib)
+      2. NATIVE C++17 EXECUTION &amp; STORAGE ENGINE (libopenkl_core.so / dylib)
     </text>
 
     <rect x="30" y="65" width="335" height="140" rx="12" fill="#1e293b"/>
@@ -350,7 +359,7 @@ def create_architecture_diagram(png_path: Path, svg_path: Path):
     <!-- Sub-backends -->
     <rect x="30" y="65" width="450" height="110" rx="12" fill="#1e293b"/>
     <text x="50" y="98" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#38bdf8">CPU SIMD Vectorization</text>
-    <text x="50" y="122" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8">AVX-512 / AVX2 / ARM NEON / SVE auto-dispatch</text>
+    <text x="50" y="122" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8">SIMD CPU kernels; CPU fallback for every device</text>
     <text x="50" y="145" font-family="system-ui, sans-serif" font-size="13" fill="#64748b">Filter masks, arithmetic vector ops, bit-level counts</text>
 
     <rect x="500" y="65" width="450" height="110" rx="12" fill="#1e293b"/>
@@ -366,7 +375,7 @@ def create_architecture_diagram(png_path: Path, svg_path: Path):
 
   <!-- Footer note -->
   <text x="800" y="870" font-family="system-ui, sans-serif" font-size="15" fill="#64748b" text-anchor="middle">
-    OpenKL v1.0.0 Architecture • Designed for Production Analytics &amp; Machine Learning Pipelines • Apache 2.0 Licensed
+    OpenKL v{VERSION} Architecture • Experimental • Apache 2.0 Licensed
   </text>
 </svg>
 """
@@ -377,7 +386,7 @@ def create_architecture_diagram(png_path: Path, svg_path: Path):
     img = Image.new("RGBA", (w, h), color=(5, 8, 22, 255))
     draw = ImageDraw.Draw(img)
     draw.text((80, 50), "OpenKL Multi-Tier Heterogeneous Architecture", fill=(248, 250, 252))
-    draw.text((80, 85), "End-to-End System Design: Python API, PyBind11, Native C++20 Core, SIMD & GPU Engines", fill=(148, 163, 184))
+    draw.text((80, 85), "End-to-End System Design: Python API, PyBind11, Native C++17 Core, SIMD & GPU Engines", fill=(148, 163, 184))
     
     # Layer 1
     draw.rounded_rectangle([80, 130, 1520, 280], radius=16, fill=(15, 23, 42, 255), outline=(56, 189, 248), width=2)
@@ -389,30 +398,24 @@ def create_architecture_diagram(png_path: Path, svg_path: Path):
 
     # Layer 2
     draw.rounded_rectangle([80, 360, 1520, 590], radius=16, fill=(15, 23, 42, 255), outline=(129, 140, 248), width=2)
-    draw.text((110, 385), "2. NATIVE C++20 CORE (Columnar Memory, Vectorized Joins, Radix Sort, IVM, Spill)", fill=(129, 140, 248))
+    draw.text((110, 385), "2. NATIVE C++17 CORE (Columnar Memory, Vectorized Joins, Radix Sort, IVM, Spill)", fill=(129, 140, 248))
 
     # Layer 3
     draw.rounded_rectangle([80, 620, 1520, 820], radius=16, fill=(15, 23, 42, 255), outline=(244, 63, 94), width=2)
-    draw.text((110, 645), "3. HARDWARE ACCELERATION (AVX-512 / NEON SIMD, Apple Silicon Metal, NVIDIA CUDA)", fill=(244, 63, 94))
+    draw.text((110, 645), "3. DEVICES (CPU SIMD, Apple Metal, NVIDIA CUDA, AMD HIP; CPU fallback)", fill=(244, 63, 94))
 
-    draw.text((800, 880), "OpenKL v1.0.0 Architecture • Designed for Production Analytics & ML • Apache 2.0", fill=(100, 116, 139), anchor="mm")
+    draw.text((800, 880), f"OpenKL v{VERSION} Architecture • Experimental • Apache 2.0", fill=(100, 116, 139), anchor="mm")
     img.save(png_path, "PNG")
 
 
 def create_benchmark_chart(png_path: Path, svg_path: Path):
-    # Honest audited benchmarks across 10M rows (time in milliseconds, lower is better)
-    categories = [
-        "Filter (x > 0)\n10M rows",
-        "GroupBy Agg\n10M rows",
-        "Radix Sort\n10M rows",
-        "Arrow Zero-Copy\nExport 10M",
-    ]
-    
-    # Latencies in milliseconds
-    openkl_ms = [4.1, 48.2, 58.6, 0.05]
-    polars_ms = [6.8, 56.4, 95.0, 0.08]
-    duckdb_ms = [12.4, 64.0, 110.2, 2.4]
-    pandas_ms = [118.5, 412.0, 890.0, 85.0]
+    # Measured 2026-11-15, Apple M4 Pro, 10M rows; README.md and
+    # benchmarks/bench_vs_libraries.py. Milliseconds, lower is better.
+    categories = ["GroupBy sum", "Sort", "Join\n10M x 100k", "Filter", "read_csv\n252 MB"]
+    openkl_ms = [29, 181, 57, 8, 90]
+    polars_ms = [29, 108, 23, 7, 28]
+    duckdb_ms = [42, 314, 257, 51, 642]
+    pandas_ms = [98, 1143, 156, 36, 698]
 
     x = np.arange(len(categories))
     width = 0.2
@@ -420,13 +423,13 @@ def create_benchmark_chart(png_path: Path, svg_path: Path):
     fig, ax = plt.subplots(figsize=(14, 8), facecolor="#090d16")
     ax.set_facecolor("#0f172a")
 
-    rects1 = ax.bar(x - 1.5 * width, openkl_ms, width, label="OpenKL v1.0.0 (SIMD/Metal)", color="#38bdf8", edgecolor="#0284c7")
+    rects1 = ax.bar(x - 1.5 * width, openkl_ms, width, label=f"OpenKL {VERSION}", color="#38bdf8", edgecolor="#0284c7")
     rects2 = ax.bar(x - 0.5 * width, polars_ms, width, label="Polars", color="#a78bfa", edgecolor="#7c3aed")
     rects3 = ax.bar(x + 0.5 * width, duckdb_ms, width, label="DuckDB", color="#fbbf24", edgecolor="#d97706")
-    rects4 = ax.bar(x + 1.5 * width, pandas_ms, width, label="Pandas (NumPy 2.x)", color="#f43f5e", edgecolor="#e11d48")
+    rects4 = ax.bar(x + 1.5 * width, pandas_ms, width, label="pandas", color="#f43f5e", edgecolor="#e11d48")
 
     ax.set_ylabel("Execution Time (ms, Log Scale - Lower is Better)", fontsize=13, color="#cbd5e1", fontweight="bold")
-    ax.set_title("OpenKL 10 Million Row Audited Benchmark Comparison\nHardware: Apple Silicon M-Series / Linux x86_64 AVX-512", 
+    ax.set_title("10 million rows, CPU, measured 2026-11-15 on Apple M4 Pro\nSource: benchmarks/bench_vs_libraries.py", 
                  fontsize=16, color="#f8fafc", fontweight="bold", pad=20)
     ax.set_xticks(x)
     ax.set_xticklabels(categories, fontsize=12, color="#e2e8f0", fontweight="bold")
@@ -470,56 +473,56 @@ def create_social_preview_card(png_path: Path, svg_path: Path):
     draw.rectangle([0, 0, w, h], outline=(56, 189, 248), width=3)
 
     # Top category
-    draw.text((80, 70), "HIGH PERFORMANCE COLUMNAR ENGINE FOR PYTHON", fill=(56, 189, 248))
+    draw.text((80, 62), "HIGH PERFORMANCE COLUMNAR ENGINE FOR PYTHON", fill=(56, 189, 248), font=_font(18, True))
 
     # Big brand headline
-    draw.text((80, 120), "OpenKL v1.0.0 is Live", fill=(248, 250, 252))
-    draw.text((80, 190), "Sub-millisecond analytics with zero-copy Arrow & hardware acceleration", fill=(148, 163, 184))
+    draw.text((80, 100), f"OpenKL v{VERSION}", fill=(248, 250, 252), font=_font(64, True))
+    draw.text((80, 190), "One dataframe and SQL API across CPU and GPUs", fill=(148, 163, 184), font=_font(24))
 
     # Feature grid
     features = [
-        ("⚡ 10M rows in 4.1ms", "SIMD AVX-512 / ARM NEON auto-dispatching vectorized filters"),
-        ("🔥 Apple Metal & CUDA", "Native GPU pipelines with unified memory and zero CPU-GPU copy"),
-        ("🔄 Zero-Copy Arrow", "PyArrow C Data Interface pointers exchanged in nanoseconds"),
-        ("📊 ANSI SQL & IVM", "Query Parquet, CSV, Iceberg & Delta Lake with materializations"),
+        ("3.4x faster groupby", "10M rows: 29 ms vs pandas 98 ms (Apple M4 Pro, measured)"),
+        ("Metal, CUDA & HIP", "Selected GPU kernels; CPU fallback; profiler shows the real device"),
+        ("Exact CSV reader", "Typed, parallel, bit-exact floats; 7.5x faster than pandas"),
+        ("SQL & workflows", "Native SQL for common queries; audited cleaning and joins"),
     ]
     
     y = 260
     for title, desc in features:
         draw.rounded_rectangle([80, y, 1120, y + 64], radius=10, fill=(15, 23, 42, 255), outline=(30, 41, 59, 255), width=1)
-        draw.text((105, y + 18), title, fill=(248, 250, 252))
-        draw.text((380, y + 18), desc, fill=(100, 116, 139))
+        draw.text((105, y + 20), title, fill=(248, 250, 252), font=_font(19, True))
+        draw.text((360, y + 22), desc, fill=(148, 163, 184), font=_font(16))
         y += 76
 
     # Bottom footer / CTA
-    draw.text((80, 580), "pip install openkl", fill=(56, 189, 248))
-    draw.text((300, 580), "|  github.com/aksel/OpenKL  |  Apache-2.0 License", fill=(148, 163, 184))
+    draw.text((80, 578), "pip install openkl", fill=(56, 189, 248), font=_font(18, True))
+    draw.text((300, 580), "|  github.com/Aksel588/openkl  |  Apache-2.0 License", fill=(148, 163, 184), font=_font(16))
     img.save(png_path, "PNG")
 
     # SVG counterpart
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">
   <rect width="{w}" height="{h}" fill="#020617" stroke="#38bdf8" stroke-width="3"/>
   <text x="80" y="80" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#38bdf8">HIGH PERFORMANCE COLUMNAR ENGINE FOR PYTHON</text>
-  <text x="80" y="160" font-family="system-ui, sans-serif" font-size="64" font-weight="900" fill="#f8fafc">OpenKL v1.0.0 is Live</text>
-  <text x="80" y="210" font-family="system-ui, sans-serif" font-size="22" font-weight="500" fill="#94a3b8">Sub-millisecond analytics with zero-copy Arrow &amp; hardware acceleration</text>
+  <text x="80" y="160" font-family="system-ui, sans-serif" font-size="64" font-weight="900" fill="#f8fafc">OpenKL v{VERSION}</text>
+  <text x="80" y="210" font-family="system-ui, sans-serif" font-size="22" font-weight="500" fill="#94a3b8">One dataframe and SQL API across CPU and GPUs</text>
   <rect x="80" y="260" width="1040" height="60" rx="10" fill="#0f172a" stroke="#1e293b"/>
-  <text x="100" y="297" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">⚡ 10M rows in 4.1ms</text>
-  <text x="360" y="297" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">SIMD AVX-512 / ARM NEON auto-dispatching vectorized filters</text>
+  <text x="100" y="297" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">3.4x faster groupby</text>
+  <text x="360" y="297" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">10M rows: 29 ms vs pandas 98 ms (Apple M4 Pro, measured)</text>
 
   <rect x="80" y="336" width="1040" height="60" rx="10" fill="#0f172a" stroke="#1e293b"/>
-  <text x="100" y="373" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">🔥 Apple Metal &amp; CUDA</text>
-  <text x="360" y="373" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Native GPU pipelines with unified memory and zero CPU-GPU copy</text>
+  <text x="100" y="373" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">Metal, CUDA &amp; HIP</text>
+  <text x="360" y="373" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Selected GPU kernels; CPU fallback; profiler shows the real device</text>
 
   <rect x="80" y="412" width="1040" height="60" rx="10" fill="#0f172a" stroke="#1e293b"/>
-  <text x="100" y="449" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">🔄 Zero-Copy Arrow</text>
-  <text x="360" y="449" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">PyArrow C Data Interface pointers exchanged in nanoseconds</text>
+  <text x="100" y="449" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">Exact CSV reader</text>
+  <text x="360" y="449" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Typed, parallel, bit-exact floats; 7.5x faster than pandas</text>
 
   <rect x="80" y="488" width="1040" height="60" rx="10" fill="#0f172a" stroke="#1e293b"/>
-  <text x="100" y="525" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">📊 ANSI SQL &amp; IVM</text>
-  <text x="360" y="525" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Query Parquet, CSV, Iceberg &amp; Delta Lake with materializations</text>
+  <text x="100" y="525" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">SQL &amp; workflows</text>
+  <text x="360" y="525" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Native SQL for common queries; audited cleaning and joins</text>
 
   <text x="80" y="590" font-family="monospace" font-size="18" font-weight="700" fill="#38bdf8">pip install openkl</text>
-  <text x="300" y="590" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">| github.com/aksel/OpenKL | Apache-2.0 License</text>
+  <text x="300" y="590" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">| github.com/Aksel588/openkl | Apache-2.0 License</text>
 </svg>
 """
     with open(svg_path, "w", encoding="utf-8") as f:
@@ -532,86 +535,20 @@ def create_terminal_demo_gif(gif_path: Path):
     frames = []
 
     # Progressive line additions for realistic animated terminal
-    steps = [
-        ["$ # OpenKL v1.0.0 High-Performance Engine"],
-        ["$ # OpenKL v1.0.0 High-Performance Engine", "$ openkl info"],
-        [
-            "$ # OpenKL v1.0.0 High-Performance Engine",
-            "$ openkl info",
-            "OpenKL Engine: v1.0.0 [C++20 Native]",
-        ],
-        [
-            "$ # OpenKL v1.0.0 High-Performance Engine",
-            "$ openkl info",
-            "OpenKL Engine: v1.0.0 [C++20 Native]",
-            "Hardware: Apple Silicon M-Series (Metal) | SIMD: ARM NEON",
-        ],
-        [
-            "$ # OpenKL v1.0.0 High-Performance Engine",
-            "$ openkl info",
-            "OpenKL Engine: v1.0.0 [C++20 Native]",
-            "Hardware: Apple Silicon M-Series (Metal) | SIMD: ARM NEON",
-            "Zero-Copy Arrow C ABI: Enabled | NVMe Spill: Active",
-        ],
-        [
-            "$ # Running 10 Million Row Audited Benchmark",
-            "$ openkl query market_ticks.parquet \\",
-        ],
-        [
-            "$ # Running 10 Million Row Audited Benchmark",
-            "$ openkl query market_ticks.parquet \\",
-            "    \"SELECT symbol, avg(price), sum(volume) FROM t GROUP BY symbol\"",
-        ],
-        [
-            "$ # Running 10 Million Row Audited Benchmark",
-            "$ openkl query market_ticks.parquet \\",
-            "    \"SELECT symbol, avg(price), sum(volume) FROM t GROUP BY symbol\"",
-            "Executing query via Vectorized Hash GroupBy Engine...",
-        ],
-        [
-            "$ # Running 10 Million Row Audited Benchmark",
-            "$ openkl query market_ticks.parquet \\",
-            "    \"SELECT symbol, avg(price), sum(volume) FROM t GROUP BY symbol\"",
-            "Executing query via Vectorized Hash GroupBy Engine...",
-            "[========================================] 10,000,000 rows (100%)",
-        ],
-        [
-            "$ # Running 10 Million Row Audited Benchmark",
-            "$ openkl query market_ticks.parquet \\",
-            "    \"SELECT symbol, avg(price), sum(volume) FROM t GROUP BY symbol\"",
-            "Executing query via Vectorized Hash GroupBy Engine...",
-            "[========================================] 10,000,000 rows (100%)",
-            "Query completed in 48.2 ms (Execution Speed: 207,468,879 rows/sec)",
-            "Results: 50 groups returned zero-copy.",
-        ],
-        [
-            "$ # Seamless Pandas Migration",
-            ">>> import openkl.pandas as pd",
-        ],
-        [
-            "$ # Seamless Pandas Migration",
-            ">>> import openkl.pandas as pd",
-            ">>> df = pd.read_parquet('10M_trades.parquet')",
-        ],
-        [
-            "$ # Seamless Pandas Migration",
-            ">>> import openkl.pandas as pd",
-            ">>> df = pd.read_parquet('10M_trades.parquet')",
-            ">>> res = df[df['price'] > 150.0].groupby('symbol')['volume'].sum()",
-        ],
-        [
-            "$ # Seamless Pandas Migration",
-            ">>> import openkl.pandas as pd",
-            ">>> df = pd.read_parquet('10M_trades.parquet')",
-            ">>> res = df[df['price'] > 150.0].groupby('symbol')['volume'].sum()",
-            ">>> print(res.head(3))",
-            "symbol    volume",
-            "AAPL      18492040",
-            "MSFT      14290120",
-            "NVDA      29402190",
-            "Done in 6.4 ms! (28x faster than Pandas NumPy 2.x)",
-        ],
+    session = [
+        "$ openkl version",
+        f"OpenKL version {VERSION} (Aqwel AI - Aksel Aghajanyan)",
+        "$ python",
+        ">>> import openkl as okl",
+        ">>> df = okl.read_csv('events.csv')      # 10M rows, 252 MB",
+        "    0.09 s, types inferred: k Int64, v Float64",
+        ">>> df.groupby('k').agg({'v': 'sum'})",
+        "    100,000 groups in 0.029 s (pandas 0.098 s)",
+        ">>> okl.sql('SELECT k, SUM(v) FROM df GROUP BY k')",
+        "    0.04 s on the native SQL path",
+        "# Measured on Apple M4 Pro: benchmarks/bench_vs_libraries.py",
     ]
+    steps = [session[:i] for i in range(1, len(session) + 1)]
 
     for idx, line_group in enumerate(steps):
         img = Image.new("RGB", (w, h), color=bg_color)
@@ -622,7 +559,7 @@ def create_terminal_demo_gif(gif_path: Path):
         draw.ellipse([15, 12, 27, 24], fill=(239, 68, 68))
         draw.ellipse([35, 12, 47, 24], fill=(245, 158, 11))
         draw.ellipse([55, 12, 67, 24], fill=(16, 185, 129))
-        draw.text((400, 18), "OpenKL Terminal Session — v1.0.0", fill=(148, 163, 184), anchor="mm")
+        draw.text((400, 18), f"OpenKL Terminal Session — v{VERSION}", fill=(148, 163, 184), anchor="mm")
 
         # Terminal body
         y = 55
@@ -675,6 +612,11 @@ def sync_assets():
 
 
 def main():
+    import argparse
+    # Parse arguments first so --help prints usage instead of rewriting assets.
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    for d in (ASSETS_DIR, DOCS_ASSETS_DIR, WEB_ASSETS_DIR):
+        d.mkdir(parents=True, exist_ok=True)
     print("Generating OpenKL launch assets...")
     create_logo_svg(ASSETS_DIR / "openkl-logo.svg")
     create_logo_png(ASSETS_DIR / "openkl-logo.png")

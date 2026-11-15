@@ -15,11 +15,15 @@ import openkl as okl
 
 def check_version_alignment():
     print("1. Checking Version Alignment across Packaging Manifests...")
+    import re
     pyproject_text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "1.0.0"' in pyproject_text or 'version = "1.0.0rc1"' in pyproject_text, "pyproject.toml version mismatch"
+    match = re.search(r'^version\s*=\s*"([^"]+)"', pyproject_text, re.MULTILINE)
+    assert match, "pyproject.toml has no [project] version"
+    manifest_version = match.group(1)
 
     pkg_version = okl.__version__
-    assert pkg_version in ("1.0.0", "1.0.0rc1"), f"openkl.__version__ is {pkg_version}, expected 1.0.0 or 1.0.0rc1"
+    assert pkg_version == manifest_version, (
+        f"openkl.__version__ is {pkg_version}, but pyproject.toml declares {manifest_version}")
     print(f"   [PASS] Version aligned: {pkg_version}")
 
 

@@ -2,21 +2,21 @@
   "spdxVersion": "SPDX-2.3",
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
-  "name": "OpenKL-3.1.0-declared-inventory",
-  "documentNamespace": "https://github.com/Aksel588/openkl/spdx/openkl-3.1.0",
+  "name": "OpenKL-0.1.0-declared-inventory",
+  "documentNamespace": "https://github.com/Aksel588/openkl/spdx/openkl-0.1.0",
   "creationInfo": {
     "creators": [
       "Organization: Aqwel AI Research Group",
       "Person: Aksel Aghajanyan",
       "Tool: OpenKL-SupplyChain-Auditor-1.0"
     ],
-    "created": "2026-11-12T21:33:44Z"
+    "created": "2026-11-15T00:00:00Z"
   },
   "packages": [
     {
       "name": "openkl",
       "SPDXID": "SPDXRef-Package-OpenKL",
-      "versionInfo": "3.1.0",
+      "versionInfo": "0.1.0",
       "downloadLocation": "https://github.com/Aksel588/openkl",
       "licenseConcluded": "Apache-2.0",
       "licenseDeclared": "Apache-2.0",

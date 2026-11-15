@@ -12,7 +12,13 @@ license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
 # Public reStructuredText documentation ships independently of private Markdown.
 readme = {file = "README.rst", content-type = "text/x-rst"}
 authors = [{ name = "Aksel Aghajanyan" }]
+keywords = ["dataframe", "columnar", "analytics", "sql", "gpu", "metal", "cuda", "pandas", "csv"]
 classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Database",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -63,6 +69,7 @@ openkl = "openkl.cli:main"
 Source = "https://github.com/Aksel588/openkl"
 Documentation = "https://github.com/Aksel588/openkl/blob/main/README.rst"
 Issues = "https://github.com/Aksel588/openkl/issues"
+Changelog = "https://github.com/Aksel588/openkl/blob/main/CHANGELOG.md"
 
 [tool.pytest.ini_options]
 filterwarnings = [
