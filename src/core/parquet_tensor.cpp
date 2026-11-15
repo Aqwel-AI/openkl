@@ -62,9 +62,9 @@ void ParquetTensorConnector::write_parquet_tensors(const std::string& filepath,
     out.write(reinterpret_cast<const char*>(&num_cols), sizeof(num_cols));
 
     for (const auto& col : written) {
-        uint32_t name_len = static_cast<uint32_t>(col.name().size());
+        uint32_t name_len = static_cast<uint32_t>(col.name.size());
         out.write(reinterpret_cast<const char*>(&name_len), sizeof(name_len));
-        out.write(col.name().data(), name_len);
+        out.write(col.name.data(), name_len);
 
         uint32_t ndim = static_cast<uint32_t>(col.shape.size());
         out.write(reinterpret_cast<const char*>(&ndim), sizeof(ndim));

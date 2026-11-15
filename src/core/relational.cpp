@@ -265,9 +265,9 @@ std::shared_ptr<Column> take(const Column& col, const uint64_t* indices, size_t 
             // Gather codes directly; rebuilding a dictionary from observed
             // values would lose unused categories and their ordering.
             const int32_t* src = col.data<int32_t>();
-            int32_t* dst = out->data<int32_t>;
-            out->set_categories(col.categories);
-            out->set_ordered(col.is_ordered);
+            int32_t* dst = out->data<int32_t>();
+            out->set_categories(col.categories());
+            out->set_ordered(col.is_ordered());
             for (size_t i = 0; i < count; ++i) {
                 uint64_t idx = indices[i];
                 dst[i] = (idx == INVALID_INDEX || idx >= col.size()) ? 0 : src[idx];
@@ -316,7 +316,7 @@ std::shared_ptr<Column> take(const Column& col, const uint64_t* indices, size_t 
         case DataType::Int1_58: {
             const size_t width = data_type_size(col.type());
             const uint8_t* src = col.data<uint8_t>();
-            uint8_t* dst = out->data<uint8_t>;
+            uint8_t* dst = out->data<uint8_t>();
             for (size_t i = 0; i < count; ++i) {
                 const uint64_t idx = indices[i];
                 if (idx == INVALID_INDEX || idx >= col.size())
@@ -328,17 +328,17 @@ std::shared_ptr<Column> take(const Column& col, const uint64_t* indices, size_t 
         }
     }
 
-    bool needs_bitmap = col.has_nulls;
+    bool needs_bitmap = col.has_nulls();
     for (size_t i = 0; i < count && !needs_bitmap; ++i)
         needs_bitmap = indices[i] == INVALID_INDEX || indices[i] >= col.size();
     if (needs_bitmap && count) {
         auto bitmap = nulls::create_null_bitmap(count, true, col.device());
-        const uint8_t* source = col.null_bitmap ? col.null_bitmap->as<uint8_t> : nullptr;
+        const uint8_t* source = col.null_bitmap() ? col.null_bitmap()->as<uint8_t>() : nullptr;
         for (size_t i = 0; i < count; ++i) {
             const uint64_t idx = indices[i];
             const bool valid = idx != INVALID_INDEX && idx < col.size()
                 && (!source || nulls::get_null_bit(source, idx));
-            nulls::set_null_bit(bitmap->as<uint8_t>, i, valid);
+            nulls::set_null_bit(bitmap->as<uint8_t>(), i, valid);
         }
         out->set_null_bitmap(std::move(bitmap));
     }

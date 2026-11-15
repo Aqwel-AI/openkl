@@ -368,7 +368,7 @@ def _cpu_expression(expression, variables, length, name, out_dtype):
     if values.ndim > 1 or values.ndim == 1 and len(values) != length:
         raise ValueError("Expression must produce one value per row")
     output = np.array(np.broadcast_to(values, (length,)), dtype=dtype, copy=True)
-    for mask in missing.values:
+    for mask in missing.values():
         output[mask] = np.nan
     return Series(output, name=name, device="cpu")
 

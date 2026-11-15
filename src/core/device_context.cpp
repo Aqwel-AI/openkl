@@ -58,7 +58,8 @@ DeviceType DeviceContextManager::parse_device(const std::string& dev_str) {
     std::string s = dev_str;
     std::transform(s.begin(), s.end(), s.begin(), ::tolower);
     if (s == "cpu") return DeviceType::CPU;
-    if (s == "gpu" || s == "metal") {
+    if (s == "metal") return DeviceType::Metal;
+    if (s == "gpu") {
 #ifdef OPENKL_ENABLE_METAL
         return DeviceType::Metal;
 #elif defined(OPENKL_ENABLE_CUDA)

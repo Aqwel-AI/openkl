@@ -399,6 +399,15 @@ std::shared_ptr<NDArray> HeterogeneousSplitter::elementwise_binary_split(const N
     const float* b_ptr = b_cast->data<float>();
     float* out_ptr = out->data<float>();
 
+    auto cpu_binary_range = [&](int64_t begin, int64_t end) {
+        for (int64_t i = begin; i < end; ++i) {
+            if (op == "sub" || op == "subtract" || op == "-") out_ptr[i] = a_ptr[i] - b_ptr[i];
+            else if (op == "mul" || op == "multiply" || op == "*") out_ptr[i] = a_ptr[i] * b_ptr[i];
+            else if (op == "div" || op == "divide" || op == "/") out_ptr[i] = a_ptr[i] / b_ptr[i];
+            else out_ptr[i] = a_ptr[i] + b_ptr[i];
+        }
+    };
+
     double cpu_ms = 0.0;
     double gpu_ms = 0.0;
 
@@ -422,10 +431,10 @@ std::shared_ptr<NDArray> HeterogeneousSplitter::elementwise_binary_split(const N
                 for (int64_t i = 0; i < gpu_count; ++i) out_ptr[i] = a_ptr[i] + b_ptr[i];
             }
         } else {
-            for (int64_t i = 0; i < gpu_count; ++i) out_ptr[i] = a_ptr[i] + b_ptr[i];
+            cpu_binary_range(0, gpu_count);
         }
 #else
-        for (int64_t i = 0; i < gpu_count; ++i) out_ptr[i] = a_ptr[i] + b_ptr[i];
+        cpu_binary_range(0, gpu_count);
 #endif
         auto t1 = std::chrono::high_resolution_clock::now();
         gpu_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
@@ -479,6 +488,15 @@ std::shared_ptr<NDArray> HeterogeneousSplitter::elementwise_unary_split(const ND
     const float* a_ptr = a_cast->data<float>();
     float* out_ptr = out->data<float>();
 
+    auto cpu_unary_range = [&](int64_t begin, int64_t end) {
+        for (int64_t i = begin; i < end; ++i) {
+            if (op == "sqrt") out_ptr[i] = std::sqrt(a_ptr[i]);
+            else if (op == "exp") out_ptr[i] = std::exp(a_ptr[i]);
+            else if (op == "log") out_ptr[i] = std::log(a_ptr[i]);
+            else out_ptr[i] = std::abs(a_ptr[i]);
+        }
+    };
+
     double cpu_ms = 0.0;
     double gpu_ms = 0.0;
 
@@ -502,10 +520,10 @@ std::shared_ptr<NDArray> HeterogeneousSplitter::elementwise_unary_split(const ND
                 for (int64_t i = 0; i < gpu_count; ++i) out_ptr[i] = std::abs(a_ptr[i]);
             }
         } else {
-            for (int64_t i = 0; i < gpu_count; ++i) out_ptr[i] = std::abs(a_ptr[i]);
+            cpu_unary_range(0, gpu_count);
         }
 #else
-        for (int64_t i = 0; i < gpu_count; ++i) out_ptr[i] = std::abs(a_ptr[i]);
+        cpu_unary_range(0, gpu_count);
 #endif
         auto t1 = std::chrono::high_resolution_clock::now();
         gpu_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();

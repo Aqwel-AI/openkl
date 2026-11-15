@@ -8,6 +8,16 @@ compiler check, or logical device label is not an all-features support promise.
 Recorded validation baseline
 -----------------------------
 
+On 2026-11-15, the checkout's CPython 3.12/macOS ARM64 Python and packaging
+suite recorded 880 passed, 28 skipped and 3 expected failures, with 46
+warnings. A source archive was validated, built into a macOS 27.0 ARM64 wheel,
+and installed in a fresh environment with its declared dependencies; the
+installed-wheel smoke checks passed. The final native CTest run passed the
+device runtime, CPU parity, Metal parity and comprehensive C++ tests; CUDA and
+HIP parity were skipped because those devices were unavailable.
+These local results do not qualify other Python versions, older macOS releases,
+Linux wheels or NVIDIA/AMD execution. The release CI matrix remains necessary.
+
 As of 2026-11-02, a CPython 3.12/macOS ARM64 wheel has been built from a source
 archive and installed into a fresh environment with only declared dependencies.
 Its smoke checks cover CPU arrays, GEMM, Series sum, a basic DataFrame/SQL

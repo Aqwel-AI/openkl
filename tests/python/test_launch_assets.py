@@ -28,7 +28,11 @@ def test_asset_files_exist():
         "og-social-preview.png",
         "openkl-demo.gif",
     ]
-    for target_dir in (ASSETS_DIR, DOCS_ASSETS, WEB_ASSETS):
+    # The website is maintained separately and need not exist in this checkout.
+    target_dirs = [ASSETS_DIR, DOCS_ASSETS]
+    if WEB_ASSETS.parent.exists():
+        target_dirs.append(WEB_ASSETS)
+    for target_dir in target_dirs:
         assert target_dir.exists(), f"Directory missing: {target_dir}"
         for fname in required_files:
             fpath = target_dir / fname

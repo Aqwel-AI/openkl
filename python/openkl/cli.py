@@ -359,7 +359,7 @@ def dispatch(name: str, args) -> int:
         return 0
     except CommandUnavailable as exc:
         warn_not_working(name, str(exc))
-        return 1
+        return 2 if name == "ui" and not (sys.stdin.isatty() and sys.stdout.isatty()) else 1
     except KeyboardInterrupt:
         print(f"\n{W_DIM}Interrupted.{RESET}", file=sys.stderr)
         return 130
@@ -401,11 +401,11 @@ def main():
     # No subcommand: open UI on an interactive terminal, else show info.
     if not args.subcommand:
         if sys.stdin.isatty() and sys.stdout.isatty():
-            sys.exit(dispatch("ui", args))
-        sys.exit(dispatch("info", args))
+            return dispatch("ui", args)
+        return dispatch("info", args)
 
     sys.exit(dispatch(args.subcommand, args))
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

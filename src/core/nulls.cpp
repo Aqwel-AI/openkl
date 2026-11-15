@@ -489,15 +489,15 @@ std::shared_ptr<Column> set_null_mask(const Column& col, const Column& mask) {
         }
         res = Column::from_strings(str_vals, col.device(), col.name());
     } else {
-        const size_t bytes = col.buffer() ? col.buffer()->size : 0;
+        const size_t bytes = col.buffer() ? col.buffer()->size() : 0;
         res = std::make_shared<Column>(col.type(), len,
             Buffer::create(bytes, col.device()), nullptr, col.name());
-        res->set_categories(col.categories);
-        res->set_ordered(col.is_ordered);
-        res->set_dimension(col.dimension);
-        res->set_decimal_metadata(col.decimal_precision, col.decimal_scale);
+        res->set_categories(col.categories());
+        res->set_ordered(col.is_ordered());
+        res->set_dimension(col.dimension());
+        res->set_decimal_metadata(col.decimal_precision(), col.decimal_scale());
         if (col.buffer() && res->buffer()) {
-            std::memcpy(res->buffer()->data, col.buffer()->data(), bytes);
+            std::memcpy(res->buffer()->data(), col.buffer()->data(), bytes);
         }
     }
 

@@ -21,8 +21,8 @@ def test_all_thirty_examples_without_optional_data_libraries(monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", guarded_import)
     path = Path(__file__).resolve().parents[2] / "examples" / "11_custom_data_workflows.py"
-    results = runpy.run_path(str(path))["run_examples"]
-    accessor = okl.DataFrame.custom
+    results = runpy.run_path(str(path))["run_examples"]()
+    accessor = okl.DataFrame({"x": [1]}).custom
     public_methods = {name for name, value in inspect.getmembers(type(accessor), inspect.isfunction)
                       if not name.startswith("_")}
     assert len(results) == 30

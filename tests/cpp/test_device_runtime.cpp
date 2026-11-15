@@ -2,6 +2,7 @@
 #include "openkl/device/dispatcher.hpp"
 #include "openkl/device/stream.hpp"
 #include "openkl/device/profiler.hpp"
+#include "openkl/device/context.hpp"
 #include "core/cpu_engine.hpp"
 #include "openkl/compute/engine.hpp"
 #ifdef OPENKL_ENABLE_METAL
@@ -61,6 +62,12 @@ static void pool_tests() {
 }
 
 static void dispatch_tests() {
+    require(DeviceContextManager::parse_device("metal") == DeviceType::Metal,
+            "explicit Metal request changed to another device");
+    require(DeviceContextManager::parse_device("cuda") == DeviceType::CUDA,
+            "explicit CUDA request changed to another device");
+    require(DeviceContextManager::parse_device("hip") == DeviceType::HIP,
+            "explicit HIP request changed to another device");
     DispatchRequest request;
     request.gpu = DeviceType::CUDA;
     request.output_bytes = 16 * 1024 * 1024;

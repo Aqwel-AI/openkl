@@ -14,6 +14,8 @@ Start here
 * `3.1.0 release notes <https://github.com/Aksel588/openkl/blob/main/docs/release_3_1_0.rst>`_
 * `Installation and first steps <https://github.com/Aksel588/openkl/blob/main/docs/installation.rst>`_
 * `Operations, dtypes, backends, and qualification status <https://github.com/Aksel588/openkl/blob/main/docs/support.rst>`_
+* `Feature maturity map <https://github.com/Aksel588/openkl/blob/main/docs/feature_maturity.rst>`_
+* `Project roadmap <https://github.com/Aksel588/openkl/blob/main/docs/project_roadmap.rst>`_
 * `Terminal workspace <https://github.com/Aksel588/openkl/blob/main/docs/terminal.rst>`_
 * `Disk-backed CSV analytics and memory limits <https://github.com/Aksel588/openkl/blob/main/docs/big_data.rst>`_
 * `Data diagnostics, outlier scores, and event sessions <https://github.com/Aksel588/openkl/blob/main/docs/data_diagnostics.rst>`_

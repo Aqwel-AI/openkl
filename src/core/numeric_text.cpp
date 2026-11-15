@@ -148,7 +148,7 @@ bool finish_number(const std::string& canonical, double& value) {
     const char* begin = canonical.data();
     const char* end = begin + canonical.size();
     auto parsed = std::from_chars(begin, end, value);
-    return parsed.ec == std::errc && parsed.ptr == end && std::isfinite(value);
+    return parsed.ec == std::errc{} && parsed.ptr == end && std::isfinite(value);
 }
 
 template <typename T>

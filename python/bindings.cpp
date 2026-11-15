@@ -126,19 +126,19 @@ static std::shared_ptr<Column> column_from_numpy(py::buffer b, DeviceType device
         dt = DataType::Float32;
     } else if (info.format == py::format_descriptor<double>::format() || info.format == "d") {
         dt = DataType::Float64;
-    } else if (info.itemsize == 2 && info.format() == "e") {
+    } else if (info.itemsize == 2 && info.format == "e") {
         dt = DataType::Float16;
-    } else if (info.itemsize == 1 && info.format() == "b") {
+    } else if (info.itemsize == 1 && info.format == "b") {
         dt = DataType::Int8;
-    } else if (info.itemsize == 2 && info.format() == "h") {
+    } else if (info.itemsize == 2 && info.format == "h") {
         dt = DataType::Int16;
-    } else if (info.itemsize == 2 && info.format() == "H") {
+    } else if (info.itemsize == 2 && info.format == "H") {
         dt = DataType::UInt16;
-    } else if (info.itemsize == 4 && (info.format() == "I" || info.format == "L")) {
+    } else if (info.itemsize == 4 && (info.format == "I" || info.format == "L")) {
         dt = DataType::UInt32;
-    } else if (info.itemsize == 8 && (info.format() == "Q" || info.format == "L")) {
+    } else if (info.itemsize == 8 && (info.format == "Q" || info.format == "L")) {
         dt = DataType::UInt64;
-    } else if (info.itemsize == 4 && (info.format() == "i" || info.format == "l" || info.format == py::format_descriptor<int32_t>::format)) {
+    } else if (info.itemsize == 4 && (info.format == "i" || info.format == "l" || info.format == py::format_descriptor<int32_t>::format())) {
         dt = DataType::Int32;
     } else if (info.itemsize == 8 && (info.format == "q" || info.format == "l" || info.format == py::format_descriptor<int64_t>::format())) {
         dt = DataType::Int64;
@@ -204,20 +204,20 @@ static py::array column_to_numpy(const Column& col) {
     }
 
     std::string format;
-    size_t itemsize = data_type()_size(col.type());
+    size_t itemsize = data_type_size(col.type());
     switch (col.type()) {
-        case DataType::Float32: format() = py::format()_descriptor<float>::format(); break;
-        case DataType::Float64: format() = py::format()_descriptor<double>::format(); break;
-        case DataType::Float16: format() = "e"; break;
-        case DataType::Int8: format() = py::format()_descriptor<int8_t>::format(); break;
-        case DataType::Int16: format() = py::format()_descriptor<int16_t>::format(); break;
-        case DataType::UInt16: format() = py::format()_descriptor<uint16_t>::format(); break;
-        case DataType::UInt32: format() = py::format()_descriptor<uint32_t>::format(); break;
-        case DataType::UInt64: format() = py::format()_descriptor<uint64_t>::format(); break;
-        case DataType::Int32: format() = py::format()_descriptor<int32_t>::format(); break;
-        case DataType::Int64: format() = py::format()_descriptor<int64_t>::format(); break;
-        case DataType::UInt8: format() = py::format()_descriptor<uint8_t>::format(); break;
-        case DataType::Bool: format() = py::format()_descriptor<bool>::format(); break;
+        case DataType::Float32: format = py::format_descriptor<float>::format(); break;
+        case DataType::Float64: format = py::format_descriptor<double>::format(); break;
+        case DataType::Float16: format = "e"; break;
+        case DataType::Int8: format = py::format_descriptor<int8_t>::format(); break;
+        case DataType::Int16: format = py::format_descriptor<int16_t>::format(); break;
+        case DataType::UInt16: format = py::format_descriptor<uint16_t>::format(); break;
+        case DataType::UInt32: format = py::format_descriptor<uint32_t>::format(); break;
+        case DataType::UInt64: format = py::format_descriptor<uint64_t>::format(); break;
+        case DataType::Int32: format = py::format_descriptor<int32_t>::format(); break;
+        case DataType::Int64: format = py::format_descriptor<int64_t>::format(); break;
+        case DataType::UInt8: format = py::format_descriptor<uint8_t>::format(); break;
+        case DataType::Bool: format = py::format_descriptor<bool>::format(); break;
         default: break;
     }
 
@@ -804,8 +804,8 @@ PYBIND11_MODULE(_openkl, m) {
         result["distinct_count"] = summary.distinct_count;
         result["nonfinite_count"] = summary.nonfinite_count;
         if (!summary.has_range) {
-            result["min"] = py::none;
-            result["max"] = py::none;
+            result["min"] = py::none();
+            result["max"] = py::none();
         } else if (summary.range_is_float) {
             result["min"] = summary.float_min;
             result["max"] = summary.float_max;
@@ -2357,9 +2357,9 @@ PYBIND11_MODULE(_openkl, m) {
         if (s == "cuda")  return DeviceType::CUDA;
         if (s == "hip" || s == "rocm") return DeviceType::HIP;
         if (s == "gpu") {
-            if (Engine::is_metal_available) return DeviceType::Metal;
-            if (Engine::is_cuda_available) return DeviceType::CUDA;
-            if (Engine::is_hip_available) return DeviceType::HIP;
+            if (Engine::is_metal_available()) return DeviceType::Metal;
+            if (Engine::is_cuda_available()) return DeviceType::CUDA;
+            if (Engine::is_hip_available()) return DeviceType::HIP;
             return DeviceType::CPU;
         }
         if (s == "auto") return DeviceType::Auto;

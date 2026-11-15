@@ -234,6 +234,8 @@ The repository also contains research examples under `examples/`. Their presence
 | --- | --- |
 | [Installation](docs/installation.rst) | Source build, wheels, extras, troubleshooting |
 | [Support](docs/support.rst) | Dtypes, backends, and what has been qualified |
+| [Feature maturity](docs/feature_maturity.rst) | Core, experimental, and research areas |
+| [Project roadmap](docs/project_roadmap.rst) | Reliability, performance, usability, and qualification work |
 | [3.2.0 notes](docs/release_3_2_0.rst) | Workflow performance work in this version |
 | [3.1.0 notes](docs/release_3_1_0.rst) | Previous public notes |
 | [Terminal](docs/terminal.rst) | Interactive workspace |
