@@ -1,0 +1,17 @@
+user,time,event,amount
+a,0,view,10
+a,2,cart,11
+a,5,buy,20
+a,20,view,5
+b,0,view,
+b,4,buy,9
+c,10,view,8
+d,1,view,4
+d,3,cart,4
+d,8,buy,6
+e,0,view,3
+e,30,view,3
+f,2,cart,7
+f,6,buy,7
+d,16,view,1
+b,9,view,2

@@ -1,0 +1,72 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "OpenKL-0.1.0-declared-inventory",
+  "documentNamespace": "https://github.com/Aqwel-AI/openkl/spdx/openkl-0.1.0",
+  "creationInfo": {
+    "creators": [
+      "Organization: Aqwel AI Research Group",
+      "Person: Aksel Aghajanyan",
+      "Tool: OpenKL-SupplyChain-Auditor-1.0"
+    ],
+    "created": "2026-11-15T00:00:00Z"
+  },
+  "packages": [
+    {
+      "name": "openkl",
+      "SPDXID": "SPDXRef-Package-OpenKL",
+      "versionInfo": "0.1.0",
+      "downloadLocation": "https://github.com/Aqwel-AI/openkl",
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "Copyright 2026 Aqwel AI Research Group / Aksel Aghajanyan",
+      "supplier": "Organization: Aqwel AI"
+    },
+    {
+      "name": "numpy",
+      "SPDXID": "SPDXRef-Package-NumPy",
+      "versionInfo": ">=1.20",
+      "downloadLocation": "https://pypi.org/project/numpy/",
+      "licenseConcluded": "BSD-3-Clause",
+      "licenseDeclared": "BSD-3-Clause",
+      "supplier": "Organization: NumPy Developers"
+    },
+    {
+      "name": "pybind11",
+      "SPDXID": "SPDXRef-Package-Pybind11",
+      "versionInfo": ">=2.12",
+      "downloadLocation": "https://github.com/pybind/pybind11",
+      "licenseConcluded": "BSD-3-Clause",
+      "licenseDeclared": "BSD-3-Clause",
+      "supplier": "Person: Wenzel Jakob"
+    },
+    {
+      "name": "apache-arrow",
+      "SPDXID": "SPDXRef-Package-ApacheArrow",
+      "versionInfo": "C-Data-ABI-1.0",
+      "downloadLocation": "https://arrow.apache.org/",
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "supplier": "Organization: Apache Software Foundation"
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-Package-OpenKL",
+      "relatedSpdxElement": "SPDXRef-Package-NumPy",
+      "relationshipType": "DEPENDS_ON"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-OpenKL",
+      "relatedSpdxElement": "SPDXRef-Package-Pybind11",
+      "relationshipType": "DEPENDS_ON"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-OpenKL",
+      "relatedSpdxElement": "SPDXRef-Package-ApacheArrow",
+      "relationshipType": "DEPENDS_ON"
+    }
+  ],
+  "documentComment": "Partial project-declared inventory. The release also generates an installed-environment CycloneDX inventory; neither is an exhaustive inventory of OS/GPU/native optional dependencies."
+}

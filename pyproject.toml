@@ -1,0 +1,85 @@
+[build-system]
+requires = ["setuptools>=77.0.3", "wheel", "pybind11>=2.12", "cmake>=3.22", "ninja>=1.11"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openkl"
+version = "0.1.0"
+requires-python = ">=3.10"
+description = "Hardware-accelerated columnar data engine"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
+# Public reStructuredText documentation ships independently of private Markdown.
+readme = {file = "README.rst", content-type = "text/x-rst"}
+authors = [{ name = "Aksel Aghajanyan" },{ name = "Aqwel AI Team" }]
+maintainers = [{ name = "Aqwel AI Team" }]
+keywords = ["dataframe", "columnar", "analytics", "sql", "gpu", "metal", "cuda", "pandas", "csv"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Database",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: C++",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux"
+]
+dependencies = [
+    "numpy>=1.20",
+    "prompt-toolkit>=3.0.43,<4"
+]
+
+[project.optional-dependencies]
+ray = [
+    "ray>=2.0"
+]
+cloud = [
+    "deltalake>=0.15",
+    "pyiceberg>=0.6",
+    "pyarrow>=14.0"
+]
+ml = [
+    "torch>=2.0",
+    "scikit-learn>=1.0"
+]
+dev = [
+    "pytest>=7.0",
+    "hypothesis>=6.80",
+    "pandas>=2.0",
+    "mypy>=1.0"
+]
+cuda = []
+all = [
+    "ray>=2.0",
+    "deltalake>=0.15",
+    "pyiceberg>=0.6",
+    "pyarrow>=14.0",
+    "torch>=2.0",
+    "scikit-learn>=1.0",
+    "numba>=0.58",
+    "pandas>=2.0",
+    "polars>=0.20",
+    "hypothesis>=6.80",
+    "pytest>=7.0",
+    "pytest-cov>=4.0"
+]
+
+[project.scripts]
+openkl = "openkl.cli:main"
+
+[project.urls]
+Source = "https://github.com/Aqwel-AI/openkl"
+Documentation = "https://github.com/Aqwel-AI/openkl/blob/main/README.rst"
+Issues = "https://github.com/Aqwel-AI/openkl/issues"
+Changelog = "https://github.com/Aqwel-AI/openkl/blob/main/CHANGELOG.md"
+
+[tool.pytest.ini_options]
+filterwarnings = [
+    "ignore::DeprecationWarning:google._upb._message",
+    "ignore:.*Type google\\._upb\\._message.*:DeprecationWarning",
+]

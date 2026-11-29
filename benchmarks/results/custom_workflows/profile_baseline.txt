@@ -1,0 +1,96 @@
+Diagnostic cProfile run: 5 calls per operation, 10000 rows. Instrumented times are not benchmark latencies.
+
+profile_data
+         743846 function calls (743725 primitive calls) in 0.041 seconds
+
+   Ordered by: cumulative time
+   List reduced from 28 to 9 due to restriction <9>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+       25    0.008    0.000    0.028    0.001 {built-in method builtins.sum}
+   247315    0.013    0.000    0.020    0.000 quality.py:27(<genexpr>)
+   494580    0.016    0.000    0.016    0.000 {built-in method math.isfinite}
+       25    0.002    0.000    0.002    0.000 {built-in method builtins.max}
+       25    0.002    0.000    0.002    0.000 {built-in method builtins.min}
+       35    0.000    0.000    0.001    0.000 series.py:319(device)
+       35    0.000    0.000    0.001    0.000 series.py:300(name)
+       35    0.001    0.000    0.001    0.000 {built-in method openkl._openkl.is_null}
+      105    0.000    0.000    0.000    0.000 dataframe.py:471(__getitem__)
+
+
+
+parse_numeric
+         350396 function calls (350375 primitive calls) in 0.034 seconds
+
+   Ordered by: cumulative time
+   List reduced from 49 to 9 due to restriction <9>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+    50000    0.013    0.000    0.013    0.000 {method 'fullmatch' of 're.Pattern' objects}
+    99025    0.007    0.000    0.007    0.000 {method 'replace' of 'str' objects}
+   100500    0.005    0.000    0.005    0.000 {method 'append' of 'list' objects}
+    50000    0.003    0.000    0.003    0.000 {method 'strip' of 'str' objects}
+    49500    0.002    0.000    0.002    0.000 {built-in method math.isfinite}
+       35    0.001    0.000    0.001    0.000 {built-in method numpy.asarray}
+       25    0.000    0.000    0.001    0.000 series.py:319(device)
+        5    0.000    0.000    0.001    0.000 dataframe.py:1165(take)
+        5    0.001    0.000    0.001    0.000 {built-in method openkl._openkl.take}
+
+
+
+compare_rows
+         805891 function calls (705849 primitive calls) in 0.076 seconds
+
+   Ordered by: cumulative time
+   List reduced from 36 to 9 due to restriction <9>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+100010/10    0.018    0.000    0.083    0.008 {built-in method builtins.any}
+   100010    0.013    0.000    0.079    0.000 _utils.py:53(<genexpr>)
+   100000    0.012    0.000    0.040    0.000 _utils.py:58(nonfinite)
+   101220    0.011    0.000    0.025    0.000 {built-in method builtins.isinstance}
+   100990    0.007    0.000    0.014    0.000 <frozen abc>:117(__instancecheck__)
+   100990    0.007    0.000    0.007    0.000 {built-in method _abc._abc_instancecheck}
+   100010    0.004    0.000    0.004    0.000 {built-in method math.isfinite}
+    50000    0.003    0.000    0.003    0.000 {method 'extend' of 'list' objects}
+    50000    0.001    0.000    0.002    0.000 comparison.py:17(_equal)
+
+
+
+pipeline.transform
+         1226561 function calls (1209608 primitive calls) in 0.163 seconds
+
+   Ordered by: cumulative time
+   List reduced from 98 to 9 due to restriction <9>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+    50000    0.008    0.000    0.035    0.000 __init__.py:179(sub)
+    50000    0.016    0.000    0.016    0.000 {method 'sub' of 're.Pattern' objects}
+    50000    0.013    0.000    0.013    0.000 {method 'fullmatch' of 're.Pattern' objects}
+       25    0.004    0.000    0.013    0.001 {method 'extend' of 'list' objects}
+   202880    0.011    0.000    0.011    0.000 {method 'append' of 'list' objects}
+    50005    0.007    0.000    0.010    0.000 __init__.py:280(_compile)
+      250    0.010    0.000    0.010    0.000 {built-in method numpy.asarray}
+   102380    0.009    0.000    0.009    0.000 pipeline.py:123(<genexpr>)
+    50000    0.005    0.000    0.009    0.000 pipeline.py:92(rare)
+
+
+
+checked_merge
+         505963 function calls (415383 primitive calls) in 0.058 seconds
+
+   Ordered by: cumulative time
+   List reduced from 55 to 9 due to restriction <9>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+ 50270/20    0.009    0.000    0.038    0.002 {built-in method builtins.any}
+    50260    0.007    0.000    0.036    0.000 _utils.py:53(<genexpr>)
+    50250    0.004    0.000    0.016    0.000 _utils.py:58(nonfinite)
+    51340    0.005    0.000    0.013    0.000 {built-in method builtins.isinstance}
+    50270    0.003    0.000    0.007    0.000 <frozen abc>:117(__instancecheck__)
+   100000    0.006    0.000    0.006    0.000 {method 'extend' of 'list' objects}
+       80    0.004    0.000    0.004    0.000 {built-in method numpy.asarray}
+    50000    0.004    0.000    0.004    0.000 {method 'get' of 'dict' objects}
+    50270    0.004    0.000    0.004    0.000 {built-in method _abc._abc_instancecheck}
+
+

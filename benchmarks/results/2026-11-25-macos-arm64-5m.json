@@ -1,0 +1,213 @@
+{
+  "format_version": 2,
+  "hardware": {
+    "machine": "arm64",
+    "processor": "arm",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "logical_cpu_count": 14
+  },
+  "software": {
+    "python": "3.12.2",
+    "numpy": "2.0.2",
+    "pandas": "3.0.6",
+    "openkl": "0.1.0",
+    "polars": "1.38.1",
+    "duckdb": "1.5.6"
+  },
+  "workload": {
+    "rows": 5000000,
+    "seed": 0,
+    "distinct_group_keys": 100000,
+    "join_right_rows": 100000,
+    "key_dtype": "int64",
+    "value_dtype": "float64",
+    "csv_sha256": "60fd03a0860850de7e1868015807db4582b466b23b8051f2412ed6a0c4820114"
+  },
+  "measurement": {
+    "warmups_per_implementation": 1,
+    "repeats": 3,
+    "order": "interleaved, rotated by repeat",
+    "input_construction_timed": false,
+    "result_materialization_required": true,
+    "openkl_device": "cpu",
+    "thread_policy": "library defaults; logical CPU count recorded"
+  },
+  "correctness_checked_against": "pandas",
+  "results": {
+    "groupby-sum": {
+      "openkl": {
+        "median_seconds": 0.017850458971224725,
+        "samples_seconds": [
+          0.017668417014647275,
+          0.017850458971224725,
+          0.01794037502259016
+        ]
+      },
+      "pandas": {
+        "median_seconds": 0.05877420899923891,
+        "samples_seconds": [
+          0.05877420899923891,
+          0.06007362500531599,
+          0.05863750004209578
+        ]
+      },
+      "polars": {
+        "median_seconds": 0.014766792010050267,
+        "samples_seconds": [
+          0.014766792010050267,
+          0.015147208992857486,
+          0.014421375002712011
+        ]
+      },
+      "duckdb": {
+        "median_seconds": 0.017890249961055815,
+        "samples_seconds": [
+          0.017777625005692244,
+          0.017890249961055815,
+          0.018003457982558757
+        ]
+      },
+      "openkl_speedup_vs_pandas": 3.292588111823009
+    },
+    "sort": {
+      "openkl": {
+        "median_seconds": 0.0939765420043841,
+        "samples_seconds": [
+          0.09387779096141458,
+          0.0939765420043841,
+          0.10393937502522022
+        ]
+      },
+      "pandas": {
+        "median_seconds": 0.5451271659694612,
+        "samples_seconds": [
+          0.5414447920047678,
+          0.5451271659694612,
+          0.5692726250272244
+        ]
+      },
+      "polars": {
+        "median_seconds": 0.057945832959376276,
+        "samples_seconds": [
+          0.057945832959376276,
+          0.05691587500041351,
+          0.06045670801540837
+        ]
+      },
+      "duckdb": {
+        "median_seconds": 0.14251591701759025,
+        "samples_seconds": [
+          0.1366385419969447,
+          0.14251591701759025,
+          0.15385362500092015
+        ]
+      },
+      "openkl_speedup_vs_pandas": 5.800672746013898
+    },
+    "join": {
+      "openkl": {
+        "median_seconds": 0.020042582997120917,
+        "samples_seconds": [
+          0.019844540976919234,
+          0.020761624968145043,
+          0.020042582997120917
+        ]
+      },
+      "pandas": {
+        "median_seconds": 0.05851775000337511,
+        "samples_seconds": [
+          0.06588641699636355,
+          0.05851775000337511,
+          0.05737349996343255
+        ]
+      },
+      "polars": {
+        "median_seconds": 0.012549041013699025,
+        "samples_seconds": [
+          0.013055333984084427,
+          0.012487208005040884,
+          0.012549041013699025
+        ]
+      },
+      "duckdb": {
+        "median_seconds": 0.13889037497574463,
+        "samples_seconds": [
+          0.13889037497574463,
+          0.14065437496174127,
+          0.13278408301994205
+        ]
+      },
+      "openkl_speedup_vs_pandas": 2.919671082902892
+    },
+    "filter": {
+      "openkl": {
+        "median_seconds": 0.003926332981791347,
+        "samples_seconds": [
+          0.004327790986280888,
+          0.0033816249924711883,
+          0.003926332981791347
+        ]
+      },
+      "pandas": {
+        "median_seconds": 0.01817495794966817,
+        "samples_seconds": [
+          0.01801979198353365,
+          0.018751665949821472,
+          0.01817495794966817
+        ]
+      },
+      "polars": {
+        "median_seconds": 0.0030337500502355397,
+        "samples_seconds": [
+          0.0031882920302450657,
+          0.0030040419660508633,
+          0.0030337500502355397
+        ]
+      },
+      "duckdb": {
+        "median_seconds": 0.02695741702336818,
+        "samples_seconds": [
+          0.026212125027086586,
+          0.028368083003442734,
+          0.02695741702336818
+        ]
+      },
+      "openkl_speedup_vs_pandas": 4.628990468703456
+    },
+    "read_csv": {
+      "openkl": {
+        "median_seconds": 0.04684670903952792,
+        "samples_seconds": [
+          0.04413079202640802,
+          0.04684670903952792,
+          0.04734529199777171
+        ]
+      },
+      "pandas": {
+        "median_seconds": 0.35844558296957985,
+        "samples_seconds": [
+          0.35844558296957985,
+          0.3564997910289094,
+          0.37021804199321195
+        ]
+      },
+      "polars": {
+        "median_seconds": 0.015505957999266684,
+        "samples_seconds": [
+          0.015531833982095122,
+          0.015505957999266684,
+          0.014611624996177852
+        ]
+      },
+      "duckdb": {
+        "median_seconds": 0.330075207981281,
+        "samples_seconds": [
+          0.331253457989078,
+          0.32789374998537824,
+          0.330075207981281
+        ]
+      },
+      "openkl_speedup_vs_pandas": 7.6514570674993125
+    }
+  }
+}

@@ -1,0 +1,37 @@
+name: Native GPU Runtime Validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      backend:
+        description: Backend matching a configured self-hosted GPU runner label
+        type: choice
+        required: true
+        options: [metal, cuda, hip]
+
+# Runners need CMake, a C++ compiler, Python, pybind11, pytest, NumPy, and
+# (for cuda) nvcc plus an NVIDIA device. Missing hardware fails --require.
+jobs:
+  native-gpu:
+    runs-on: [self-hosted, "${{ inputs.backend }}"]
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
+      - name: Configure
+        env:
+          GPU_BACKEND: ${{ inputs.backend }}
+        run: |
+          if [ "$GPU_BACKEND" = hip ]; then
+            cmake -S . -B build-gpu -DCMAKE_BUILD_TYPE=Release -DOPENKL_ENABLE_HIP=ON -DPython3_EXECUTABLE="$(command -v python3)"
+          else
+            cmake -S . -B build-gpu -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$(command -v python3)"
+          fi
+      - name: Build native runtime and Python extension
+        run: cmake --build build-gpu --target openkl_backend_parity openkl_device_runtime_tests _openkl -j 4
+      - name: Require native GPU conformance
+        run: ./build-gpu/openkl_backend_parity "${{ inputs.backend }}" --require
+      - name: Check runtime lifetimes and concurrency
+        run: ./build-gpu/openkl_device_runtime_tests
+      - name: Check public API parity
+        env:
+          PYTHONPATH: python
+        run: python3 -m pytest tests/python/test_cpu_gpu_parity.py -v

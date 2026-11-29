@@ -1,0 +1,14 @@
+[package]
+name = "kudane-cli"
+description = "Command-line front end for the kudane CUDA-to-Metal translator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "kudane"
+path = "src/main.rs"
+
+[dependencies]
+kudane = { path = "../kudane" }

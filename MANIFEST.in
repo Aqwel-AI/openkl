@@ -1,0 +1,26 @@
+include CMakeLists.txt LICENSE NOTICE README.rst
+include docs/getting_started.rst docs/API_STABILITY.rst docs/release_0_1_0.rst
+recursive-include licenses *.txt
+include python/bindings.cpp
+recursive-include include *.h *.hpp
+recursive-include src *.h *.hpp *.cpp *.cu *.hip *.mm *.metal
+recursive-include tests/cpp *.cpp *.h *.hpp
+recursive-include benchmarks *.cpp
+include benchmarks/bench_custom_workflows.py
+include benchmarks/results/custom_workflows/results.json benchmarks/results/custom_workflows/results.csv
+include benchmarks/results/custom_workflows/profile_baseline.txt
+include examples/11_custom_data_workflows.py examples/12_reusable_audited_workflows.py
+include tests/python/test_custom_*.py tests/python/test_workflow_*.py tests/python/test_data_diagnostics.py
+include tests/python/test_cpu_expression_fallback.py
+include tests/typing/core_api.py
+include scripts/release_smoke.py
+include scripts/validate_distribution.py
+include scripts/release_metadata.py
+include scripts/qualify_disk_dataset.py
+include scripts/Dockerfile.disk-qualification
+include scripts/verify_clean_install.py scripts/verify_clean_install.sh
+recursive-include python/openkl *.pyi py.typed
+prune markdown
+prune build
+prune dist
+global-exclude *.so *.pyd *.dll *.dylib *.pyc .DS_Store

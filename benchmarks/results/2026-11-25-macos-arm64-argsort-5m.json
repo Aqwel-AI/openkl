@@ -1,0 +1,71 @@
+{
+  "format_version": 1,
+  "hardware": {
+    "machine": "arm64",
+    "processor": "arm",
+    "platform": "macOS-27.2.1-arm64-arm-64bit"
+  },
+  "software": {
+    "python": "3.12.2",
+    "numpy": "2.0.2",
+    "openkl": "0.1.0",
+    "pandas": "3.0.6",
+    "polars": "1.38.1"
+  },
+  "workload": {
+    "rows": 5000000,
+    "seed": 0,
+    "value_dtype": "float64",
+    "values_sha256": "03edb5a8cc79c301a4243fb54eff71411bad67bb25eb9c2aa4a7651983404f18"
+  },
+  "measurement": {
+    "repeats": 5,
+    "warmups_per_library": 1,
+    "order": "interleaved and rotated",
+    "device": "OpenKL CPU",
+    "input_construction_timed": false
+  },
+  "correctness_checked_against": "stable NumPy argsort",
+  "results": {
+    "openkl": {
+      "median_seconds": 0.06401758297579363,
+      "samples_seconds": [
+        0.06666412495542318,
+        0.06459000002359971,
+        0.06304462504340336,
+        0.06401758297579363,
+        0.0637845839955844
+      ]
+    },
+    "pandas": {
+      "median_seconds": 0.55409274995327,
+      "samples_seconds": [
+        0.5437050830223598,
+        0.5370227910461836,
+        0.5547731670085341,
+        0.5543927500257269,
+        0.55409274995327
+      ]
+    },
+    "numpy": {
+      "median_seconds": 0.5070917920093052,
+      "samples_seconds": [
+        0.49557333398843184,
+        0.49771412496920675,
+        0.5070917920093052,
+        0.519016666978132,
+        0.514222375000827
+      ]
+    },
+    "polars": {
+      "median_seconds": 0.05444387503666803,
+      "samples_seconds": [
+        0.05330608400981873,
+        0.05511158402077854,
+        0.05530987505335361,
+        0.052784667001105845,
+        0.05444387503666803
+      ]
+    }
+  }
+}

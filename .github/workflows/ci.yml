@@ -1,0 +1,131 @@
+name: OpenKL CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+concurrency:
+  group: openkl-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build & Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-latest]
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6 (verified upstream)
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+
+      - name: Install System Dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build build-essential liblapacke-dev zlib1g-dev
+
+      - name: Install System Dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          which cmake ninja || brew install cmake ninja
+
+      - name: Install Python Build & Test Dependencies
+        run: |
+          pip install --upgrade pip setuptools wheel pybind11 pytest pytest-cov hypothesis mypy numpy pyarrow pandas polars deltalake pyiceberg numba nbconvert ipykernel
+
+      - name: Configure CMake
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=$(which python3)
+
+      - name: Build C++ Core and Test Executable
+        run: |
+          cmake --build build --config Release --parallel 4
+
+      - name: Run C++ Test Suite
+        env:
+          OPENKL_ENFORCE_PERFORMANCE_GATES: '0'
+        run: |
+          ./build/openkl_cpp_tests
+
+      - name: Run Native Backend Parity Tests
+        run: ctest --test-dir build -L backend-parity --output-on-failure
+
+      - name: Install OpenKL Python Extension
+        run: |
+          pip install -e . --no-build-isolation
+
+      - name: Run Python Pytest Test Suite
+        run: |
+          pytest tests/python/ -v
+
+      - name: Check documented core API typing
+        run: MYPYPATH=python python -m mypy --follow-imports=silent --ignore-missing-imports --disallow-any-expr tests/typing/core_api.py
+
+      - name: Run End-to-End Jupyter Verification Notebook
+        run: |
+          PYTHONPATH=python jupyter nbconvert --to notebook --execute --inplace tests/python/main.ipynb
+
+      # Scripts and examples are user-facing; run them so a broken one fails CI
+      # instead of reaching a release.
+      - name: Run Examples
+        run: |
+          for example in examples/*.py; do
+            echo "::group::$example"
+            PYTHONPATH=python python "$example"
+            echo "::endgroup::"
+          done
+
+      - name: Release Candidate Health Check
+        run: PYTHONPATH=python python scripts/rc_health_check.py
+
+      - name: Workflow Benchmark Smoke Run
+        # Tiny sizes: checks every case runs and pandas equivalence holds, not speed.
+        run: |
+          PYTHONPATH=python python benchmarks/bench_custom_workflows.py \
+            --sizes 100 200 --repeats 2 --warmups 1 \
+            --output "$RUNNER_TEMP/workflow-bench-smoke"
+
+  asan-build-and-test:
+    name: Memory Safety & AddressSanitizer (ASan / UBSan)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build build-essential clang liblapacke-dev zlib1g-dev
+
+      - name: Configure CMake with ASan
+        run: |
+          cmake -B build_asan -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DOPENKL_ENABLE_ASAN=ON
+
+      - name: Build with ASan
+        run: |
+          cmake --build build_asan --parallel 2
+
+      - name: Run ASan C++ Test Suite
+        env:
+          OPENKL_ENFORCE_PERFORMANCE_GATES: '0'
+        run: |
+          ./build_asan/openkl_cpp_tests
+
+      - name: Run Backend Parity Tests with Sanitizers
+        run: ctest --test-dir build_asan -L backend-parity --output-on-failure

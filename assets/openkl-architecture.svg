@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 950" width="1600" height="950">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#050816"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+
+  <rect width="1600" height="950" fill="url(#bg)"/>
+  
+  <!-- Diagram Header -->
+  <text x="80" y="70" font-family="system-ui, sans-serif" font-size="34" font-weight="900" fill="#f8fafc">
+    OpenKL Multi-Tier Heterogeneous Architecture
+  </text>
+  <text x="80" y="105" font-family="system-ui, sans-serif" font-size="18" font-weight="400" fill="#94a3b8">
+    End-to-End System Design: Python API, PyBind11, Native C++17 Core, SIMD &amp; GPU Execution Engines
+  </text>
+
+  <!-- LAYER 1: Python API Surface -->
+  <g transform="translate(80, 140)" filter="url(#shadow)">
+    <rect width="1440" height="150" rx="16" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+    <text x="30" y="40" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#38bdf8">
+      1. PYTHON FRONTEND &amp; DATA SCIENTIST API (Zero Python Overhead)
+    </text>
+    
+    <!-- Modules -->
+    <rect x="30" y="60" width="260" height="70" rx="10" fill="#1e293b"/>
+    <text x="45" y="92" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">openkl.DataFrame</text>
+    <text x="45" y="114" font-family="system-ui, sans-serif" font-size="12" fill="#94a3b8">Pandas-compatible semantics</text>
+
+    <rect x="310" y="60" width="260" height="70" rx="10" fill="#1e293b"/>
+    <text x="325" y="92" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">openkl.LazyFrame</text>
+    <text x="325" y="114" font-family="system-ui, sans-serif" font-size="12" fill="#94a3b8">Logical query plan &amp; fusion</text>
+
+    <rect x="590" y="60" width="260" height="70" rx="10" fill="#1e293b"/>
+    <text x="605" y="92" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">openkl.sql.SQLEngine</text>
+    <text x="605" y="114" font-family="system-ui, sans-serif" font-size="12" fill="#94a3b8">ANSI SQL-92 + flight server</text>
+
+    <rect x="870" y="60" width="260" height="70" rx="10" fill="#1e293b"/>
+    <text x="885" y="92" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">Arrow C Data / IPC</text>
+    <text x="885" y="114" font-family="system-ui, sans-serif" font-size="12" fill="#94a3b8">PyArrow zero-copy pointers</text>
+
+    <rect x="1150" y="60" width="260" height="70" rx="10" fill="#1e293b"/>
+    <text x="1165" y="92" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">Streaming &amp; IVM</text>
+    <text x="1165" y="114" font-family="system-ui, sans-serif" font-size="12" fill="#94a3b8">Incremental materialized views</text>
+  </g>
+
+  <!-- INTEROP BRIDGE -->
+  <g transform="translate(80, 315)">
+    <rect width="1440" height="35" rx="8" fill="#1e1b4b" stroke="#818cf8" stroke-width="1"/>
+    <text x="720" y="23" font-family="monospace" font-size="14" font-weight="600" fill="#c084fc" text-anchor="middle">
+      ◄── pybind11 Zero-Copy Buffer Export &amp; GIL Release on Large Batch Executions ──►
+    </text>
+  </g>
+
+  <!-- LAYER 2: Native C++17 Core Execution Engine -->
+  <g transform="translate(80, 375)" filter="url(#shadow)">
+    <rect width="1440" height="230" rx="16" fill="#0f172a" stroke="#818cf8" stroke-width="2"/>
+    <text x="30" y="40" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#818cf8">
+      2. NATIVE C++17 EXECUTION &amp; STORAGE ENGINE (libopenkl_core.so / dylib)
+    </text>
+
+    <rect x="30" y="65" width="335" height="140" rx="12" fill="#1e293b"/>
+    <text x="50" y="100" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#38bdf8">Columnar Memory Engine</text>
+    <text x="50" y="125" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• openkl::Column &amp; openkl::Table</text>
+    <text x="50" y="145" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• 64-byte Cache-Aligned Buffers</text>
+    <text x="50" y="165" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• Bitmask Validity Null Maps</text>
+    <text x="50" y="185" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• POSIX Shm (0600 Secure Shared Memory)</text>
+
+    <rect x="385" y="65" width="335" height="140" rx="12" fill="#1e293b"/>
+    <text x="405" y="100" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#818cf8">Relational Algorithms</text>
+    <text x="405" y="125" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• Vectorized Hash Join &amp; Merge</text>
+    <text x="405" y="145" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• Radix Sort (O(N) for integer/float)</text>
+    <text x="405" y="165" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• Two-Pass Hash GroupBy Aggregation</text>
+    <text x="405" y="185" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• Window Functions &amp; Rolling Kernels</text>
+
+    <rect x="740" y="65" width="335" height="140" rx="12" fill="#1e293b"/>
+    <text x="760" y="100" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#c084fc">Query Optimizer &amp; Spill</text>
+    <text x="760" y="125" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• Cost-Based Optimizer (CBO)</text>
+    <text x="760" y="145" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• Predicate &amp; Projection Pushdown</text>
+    <text x="760" y="165" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• NVMe Out-of-Core Spill Engine</text>
+    <text x="760" y="185" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• Morphing Hash Tables &amp; Codec</text>
+
+    <rect x="1095" y="65" width="300" height="140" rx="12" fill="#1e293b"/>
+    <text x="1115" y="100" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#34d399">Lakehouse &amp; Storage</text>
+    <text x="1115" y="125" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• Native Snappy/Zstd Parquet</text>
+    <text x="1115" y="145" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• Apache Iceberg Manifest Scan</text>
+    <text x="1115" y="165" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• Delta Lake Transaction Log</text>
+    <text x="1115" y="185" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">• S3 / GCS / Azure Cloud Storage</text>
+  </g>
+
+  <!-- LAYER 3: Hardware Acceleration & Kernels -->
+  <g transform="translate(80, 630)" filter="url(#shadow)">
+    <rect width="1440" height="200" rx="16" fill="#0f172a" stroke="#f43f5e" stroke-width="2"/>
+    <text x="30" y="40" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#f43f5e">
+      3. HARDWARE ACCELERATION &amp; KERNEL DISPATCH (Heterogeneous Backends)
+    </text>
+
+    <!-- Sub-backends -->
+    <rect x="30" y="65" width="450" height="110" rx="12" fill="#1e293b"/>
+    <text x="50" y="98" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#38bdf8">CPU SIMD Vectorization</text>
+    <text x="50" y="122" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8">SIMD CPU kernels; CPU fallback for every device</text>
+    <text x="50" y="145" font-family="system-ui, sans-serif" font-size="13" fill="#64748b">Filter masks, arithmetic vector ops, bit-level counts</text>
+
+    <rect x="500" y="65" width="450" height="110" rx="12" fill="#1e293b"/>
+    <text x="520" y="98" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#a78bfa">Apple Silicon Metal Engine</text>
+    <text x="520" y="122" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8">Native MSL Compute Shaders via Metal framework</text>
+    <text x="520" y="145" font-family="system-ui, sans-serif" font-size="13" fill="#64748b">Unified Memory Architecture (Zero CPU-GPU copy)</text>
+
+    <rect x="970" y="65" width="440" height="110" rx="12" fill="#1e293b"/>
+    <text x="990" y="98" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#fb7185">NVIDIA CUDA Engine</text>
+    <text x="990" y="122" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8">Custom CUDA Kernels + Warp Reductions</text>
+    <text x="990" y="145" font-family="system-ui, sans-serif" font-size="13" fill="#64748b">Async streams, pinned memory, Multi-GPU NCCL</text>
+  </g>
+
+  <!-- Footer note -->
+  <text x="800" y="870" font-family="system-ui, sans-serif" font-size="15" fill="#64748b" text-anchor="middle">
+    OpenKL v0.1.0 Architecture • Experimental • Apache 2.0 Licensed
+  </text>
+</svg>

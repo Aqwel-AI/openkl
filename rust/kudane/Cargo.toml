@@ -1,0 +1,9 @@
+[package]
+name = "kudane"
+description = "Translate a small subset of CUDA-style kernels into Metal Shading Language"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]

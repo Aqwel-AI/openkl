@@ -1,0 +1,63 @@
+name: Build Distribution Wheels
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build_wheels:
+    name: Build and test ${{ matrix.os }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+          - os: macos-15
+            arch: arm64
+          - os: macos-15-intel
+            arch: x86_64
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6 (verified upstream)
+        with:
+          python-version: "3.12"
+
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip build
+
+      - name: Build binary wheels with cibuildwheel
+        uses: pypa/cibuildwheel@79b0dd328794e1180a7268444d46cdf12e1abd01
+        env:
+          CIBW_BUILD: "cp310-* cp311-* cp312-* cp313-*"
+          CIBW_SKIP: "*-musllinux_*"
+          CIBW_ARCHS: ${{ matrix.arch }}
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
+          CIBW_MANYLINUX_AARCH64_IMAGE: manylinux_2_28
+          CIBW_BEFORE_ALL_LINUX: "yum install -y openblas-devel"
+          CIBW_ENVIRONMENT_LINUX: "CMAKE_ARGS='-DOPENKL_REQUIRE_LAPACK=ON'"
+          CIBW_ENVIRONMENT_MACOS: "MACOSX_DEPLOYMENT_TARGET=14.0"
+          CIBW_TEST_COMMAND: "python -I {package}/scripts/release_smoke.py --source-root {package}"
+          CMAKE_BUILD_PARALLEL_LEVEL: "4"
+
+      - name: Validate wheel contents
+        shell: bash
+        run: python scripts/validate_distribution.py wheelhouse/*.whl
+
+      - name: Upload Wheels as Artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: openkl-wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
