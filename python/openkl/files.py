@@ -74,6 +74,14 @@ def convert(source, destination, *, batch_size=65536):
     return _native._file_convert(source, destination, batch_size, None)
 
 
+def merge(paths, destination, *, batch_size=65536):
+    """Stream files with identical schemas into a new CSV or Parquet file.
+
+    Inputs are processed in order. The destination must not already exist.
+    """
+    return _native._file_merge(paths, destination, batch_size)
+
+
 def filter_to_file(source, destination, *, filter, batch_size=65536):
     """Stream rows matching an Arrow dataset expression to a new file."""
     if filter is None:

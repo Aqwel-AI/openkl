@@ -108,13 +108,18 @@ py::list compare_schema(const py::iterable& paths) {
     return result;
 }
 
-py::dict convert(const py::object& source, const py::object& destination, py::ssize_t batch_size, const py::object& filter) {
+py::dict write_datasets(const py::list& datasets, const py::object& destination, py::ssize_t batch_size, const py::object& filter) {
     if (batch_size <= 0) throw py::value_error("batch_size must be positive");
     auto path = path_string(destination);
     auto suffix = std::filesystem::u8path(path).extension().u8string();
     std::transform(suffix.begin(), suffix.end(), suffix.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (suffix != ".csv" && suffix != ".parquet") throw py::value_error("Output must be CSV or Parquet");
-    auto data = dataset(source);
+    if (datasets.empty()) throw py::value_error("Provide at least one input file");
+    auto schema = datasets[0].attr("schema");
+    for (const auto& data : datasets) {
+        if (!data.attr("schema").attr("equals")(schema).cast<bool>())
+            throw py::value_error("Input files must have matching schemas");
+    }
     auto os = py::module_::import("os");
     py::object parent = py::module_::import("os.path").attr("dirname")(py::str(path));
     if (py::len(parent) == 0) parent = py::str(".");
@@ -125,11 +130,13 @@ py::dict convert(const py::object& source, const py::object& destination, py::ss
     int64_t rows = 0;
     try {
         py::object module = py::module_::import(suffix == ".csv" ? "pyarrow.csv" : "pyarrow.parquet");
-        writer = module.attr(suffix == ".csv" ? "CSVWriter" : "ParquetWriter")(name, data.attr("schema"));
-        py::object scanner = data.attr("scanner")(py::arg("batch_size") = batch_size, py::arg("filter") = filter);
-        for (const auto& batch : scanner.attr("to_batches")()) {
-            writer.attr("write_batch")(batch);
-            rows += batch.attr("num_rows").cast<int64_t>();
+        writer = module.attr(suffix == ".csv" ? "CSVWriter" : "ParquetWriter")(name, schema);
+        for (const auto& data : datasets) {
+            py::object scanner = data.attr("scanner")(py::arg("batch_size") = batch_size, py::arg("filter") = filter);
+            for (const auto& batch : scanner.attr("to_batches")()) {
+                writer.attr("write_batch")(batch);
+                rows += batch.attr("num_rows").cast<int64_t>();
+            }
         }
         writer.attr("close")();
         writer = py::none();
@@ -145,6 +152,18 @@ py::dict convert(const py::object& source, const py::object& destination, py::ss
     result["rows"] = rows;
     return result;
 }
+py::dict convert(const py::object& source, const py::object& destination, py::ssize_t batch_size, const py::object& filter) {
+    py::list datasets;
+    datasets.append(dataset(source));
+    return write_datasets(datasets, destination, batch_size, filter);
+}
+
+py::dict merge_files(const py::iterable& paths, const py::object& destination, py::ssize_t batch_size) {
+    py::list datasets;
+    for (const auto& path : paths) datasets.append(dataset(py::reinterpret_borrow<py::object>(path)));
+    return write_datasets(datasets, destination, batch_size, py::none());
+}
+
 py::dict validate_file(const py::object& path, const py::object& expected, py::ssize_t batch_size) {
     if (batch_size <= 0) throw py::value_error("batch_size must be positive");
     auto arrow = py::module_::import("pyarrow");
@@ -172,6 +191,7 @@ py::dict validate_file(const py::object& path, const py::object& expected, py::s
 
 void bind_file_operations(py::module_& m) {
     m.def("_file_convert", &convert, py::arg("source"), py::arg("destination"), py::arg("batch_size"), py::arg("filter"));
+    m.def("_file_merge", &merge_files, py::arg("paths"), py::arg("destination"), py::arg("batch_size"));
     m.def("_file_validate", &validate_file, py::arg("path"), py::arg("schema"), py::arg("batch_size"));
     m.def("_file_read_many", &read_many, py::arg("paths"), py::arg("columns"), py::arg("filter"));
     m.def("_file_compare_schema", &compare_schema, py::arg("paths"));

@@ -150,3 +150,22 @@ def test_discovery_batches_and_changes(data, tmp_path):
 def test_profile_wrapper(data):
     result = files.profile(data)
     assert result is not None
+
+
+def test_merge_streams_in_order_and_preserves_existing_files(data, tmp_path):
+    second = tmp_path / 'second.parquet'
+    pq.write_table(pq.read_table(data).slice(0, 1), second)
+    output = tmp_path / 'merged.parquet'
+    assert files.merge(iter([data, second]), output, batch_size=1) == {'path': str(output), 'rows': 4}
+    assert pq.read_table(output).column('id').to_pylist() == [1, 1, 2, 1]
+    original = output.read_bytes()
+    with pytest.raises(FileExistsError):
+        files.merge([data], output)
+    assert output.read_bytes() == original
+    incompatible = tmp_path / 'other.parquet'
+    pq.write_table(pa.table({'other': [1]}), incompatible)
+    with pytest.raises(ValueError, match='matching schemas'):
+        files.merge([data, incompatible], tmp_path / 'bad.parquet')
+    with pytest.raises(ValueError, match='at least one'):
+        files.merge([], tmp_path / 'empty.parquet')
+    assert not list(tmp_path.glob('.openkl-*'))

@@ -299,12 +299,14 @@ for batch in okl.files.search_rows(
 
 quality = okl.files.check_quality("sales.parquet", keys=["order_id"])
 combined = okl.files.read_many(["january.parquet", "february.parquet"])
+okl.files.merge(["january.parquet", "february.parquet"], "combined.parquet")
 okl.files.convert("sales.csv", "sales.parquet")
 okl.files.filter_to_file("sales.parquet", "large_sales.parquet",
                          filter=ds.field("amount") > 100)
 ```
 
 `read_many` requires identical schemas and loads the combined result into memory.
+`merge` requires identical schemas and streams inputs in order to a new file.
 `convert` streams CSV or Parquet batches to a new CSV or Parquet file and
 refuses to overwrite an existing destination; publishing requires hard-link
 support in the destination directory. `compare_schema` reports added and missing
