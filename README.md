@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="assets/openkl-banner.png" alt="OpenKL: heterogeneous GPU and columnar engine for Python" width="100%">
-</p>
-
 <h1 align="center">OpenKL</h1>
 
 <p align="center">
