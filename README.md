@@ -528,3 +528,33 @@ Release history is in [CHANGELOG.md](CHANGELOG.md).
 OpenKL is released under the [Apache License 2.0](LICENSE). Third-party notices are in [NOTICE](NOTICE).
 
 Created by Aksel Aghajanyan at Aqwel AI.
+
+### Local data-file utilities
+
+`openkl.files` provides inspection and batch scanning for local CSV and Parquet
+files. Install PyArrow to use the data-reading functions. Results from `read`
+and `preview` are PyArrow tables; `read_batches` and `search_rows` yield Arrow
+record batches. For example:
+
+```python
+import openkl as okl
+import pyarrow.dataset as ds
+
+info = okl.files.inspect("sales.parquet")
+for batch in okl.files.search_rows(
+    "sales.parquet", expression=ds.field("amount") > 100,
+    columns=["amount"],
+):
+    print(batch.num_rows)
+
+quality = okl.files.check_quality("sales.parquet", keys=["order_id"])
+```
+
+Use `list_files`, `summarize_folder`, `infer_schema`, `compare_schema`,
+`check_compatibility`, and `find_corrupt` to inspect inputs. `checkpoint` and
+`changed_files` use SHA-256 content hashes; provide the current file list to
+`changed_files` to detect additions. `profile` delegates to OpenKL's existing
+file profiler. `find_duplicates` and the optional duplicate check in
+`check_quality` load selected keys into memory. Format detection recognizes
+Parquet magic bytes and CSV by its extension; it does not validate the entire
+file. No performance advantage over other Arrow-based tools is implied.
