@@ -549,7 +549,20 @@ for batch in okl.files.search_rows(
     print(batch.num_rows)
 
 quality = okl.files.check_quality("sales.parquet", keys=["order_id"])
+combined = okl.files.read_many(["january.parquet", "february.parquet"])
+okl.files.convert("sales.csv", "sales.parquet")
+okl.files.filter_to_file("sales.parquet", "large_sales.parquet",
+                         filter=ds.field("amount") > 100)
 ```
+
+`read_many` requires identical schemas and loads the combined result into memory.
+`convert` streams CSV or Parquet batches to a new CSV or Parquet file and
+refuses to overwrite an existing destination; publishing requires hard-link
+support in the destination directory. `compare_schema` reports added and missing
+columns and type changes relative to the first file. `filter_to_file` streams
+matching rows to a new file. `validate(path, schema=...)` compares the Arrow
+schema and scans matching files for read errors; it does not enforce business
+rules or nullability.
 
 Use `list_files`, `summarize_folder`, `infer_schema`, `compare_schema`,
 `check_compatibility`, and `find_corrupt` to inspect inputs. `checkpoint` and

@@ -61,11 +61,38 @@ def search_rows(path, *, expression, columns=None, batch_size=65536):
     return read_batches(path, columns=columns, filter=expression, batch_size=batch_size)
 
 
+def read_many(paths, *, columns=None, filter=None):
+    """Read files with identical schemas into one Arrow table."""
+    return _native._file_read_many(paths, columns, filter)
+
+
+def convert(source, destination, *, batch_size=65536):
+    """Stream CSV or Parquet to a new CSV or Parquet file.
+
+    The destination must not exist; a temporary file is published after success.
+    """
+    return _native._file_convert(source, destination, batch_size, None)
+
+
+def filter_to_file(source, destination, *, filter, batch_size=65536):
+    """Stream rows matching an Arrow dataset expression to a new file."""
+    if filter is None:
+        raise ValueError("filter must be a PyArrow dataset expression")
+    return _native._file_convert(source, destination, batch_size, filter)
+
+
+def validate(path, *, schema, batch_size=65536):
+    """Compare Arrow schemas and fully scan matching files for read errors.
+
+    Schema matching does not enforce nullability or other business rules.
+    Corrupt or unreadable data raises an exception.
+    """
+    return _native._file_validate(path, schema, batch_size)
+
+
 def compare_schema(paths):
-    """Return each file schema and whether it equals the first schema."""
-    schemas = [(str(path), infer_schema(path)) for path in paths]
-    return [{'path': path, 'schema': schema, 'matches_first': schema.equals(schemas[0][1])}
-            for path, schema in schemas]
+    """Compare each schema with the first, including columns and type changes."""
+    return _native._file_compare_schema(paths)
 
 
 def check_compatibility(paths):
