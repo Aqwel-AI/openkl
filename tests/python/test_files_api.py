@@ -169,3 +169,141 @@ def test_merge_streams_in_order_and_preserves_existing_files(data, tmp_path):
     with pytest.raises(ValueError, match='at least one'):
         files.merge([], tmp_path / 'empty.parquet')
     assert not list(tmp_path.glob('.openkl-*'))
+
+
+def test_file_statistics_and_manifest(data):
+    import hashlib
+    report = files.inspect_nulls(data, batch_size=1)
+    assert report['rows'] == 3
+    assert report['columns']['value']['null_count'] == 1
+    assert report['columns']['value']['null_fraction'] == pytest.approx(1 / 3)
+    assert files.column_stats(data)['id'] == {'min': 1, 'max': 2, 'mean': pytest.approx(4 / 3), 'null_count': 0}
+    with pytest.raises(TypeError):
+        files.column_stats(data, columns=['value'])
+    assert files.check_integrity(data) == {'valid': True, 'rows': 3, 'error': None}
+    entry = files.create_manifest([data])[0]
+    assert entry['size_bytes'] == data.stat().st_size
+    assert entry['schema'].equals(pq.read_schema(data))
+    assert entry['sha256'] == hashlib.sha256(data.read_bytes()).hexdigest()
+
+
+def test_file_integrity_reports_corruption(tmp_path):
+    path = tmp_path / 'broken.parquet'
+    path.write_bytes(b'PAR1broken')
+    result = files.check_integrity(path)
+    assert not result['valid']
+    assert result['rows'] is None
+    assert result['error']
+    with pytest.raises(ValueError):
+        files.inspect_nulls(path, batch_size=0)
+
+
+def test_rename_and_cast_columns(data, tmp_path):
+    renamed = tmp_path / 'renamed.parquet'
+    assert files.rename_columns(data, renamed, mapping={'id': 'identifier'})['rows'] == 3
+    assert pq.read_table(renamed).schema.names == ['identifier', 'value']
+    cast = tmp_path / 'cast.parquet'
+    assert files.cast_columns(data, cast, types={'id': pa.float64()})['rows'] == 3
+    assert pq.read_table(cast).schema.field('id').type == pa.float64()
+    with pytest.raises(KeyError):
+        files.rename_columns(data, tmp_path / 'bad.parquet', mapping={'missing': 'name'})
+    with pytest.raises(ValueError):
+        files.rename_columns(data, tmp_path / 'bad.parquet', mapping={'id': 'value'})
+    with pytest.raises(TypeError):
+        files.cast_columns(data, tmp_path / 'bad.parquet', types={'id': 'int32'})
+    assert not (tmp_path / 'bad.parquet').exists()
+
+
+def test_integrity_unknown_format(tmp_path):
+    path = tmp_path / 'unknown'
+    path.write_bytes(b'not a dataset')
+    assert files.check_integrity(path)['valid'] is False
+
+
+def test_sort_aggregate_and_join_to_file(data, tmp_path):
+    sorted_path = tmp_path / 'sorted.parquet'
+    files.sort_to_file(data, sorted_path, by=[('id', 'descending')])
+    assert pq.read_table(sorted_path).column('id').to_pylist() == [2, 1, 1]
+    aggregated = tmp_path / 'grouped.parquet'
+    files.aggregate_to_file(data, aggregated, by=['id'], metrics=[('id', 'count')])
+    assert sorted(pq.read_table(aggregated).to_pylist(), key=lambda row: row['id']) == [
+        {'id': 1, 'id_count': 2}, {'id': 2, 'id_count': 1}]
+    right = tmp_path / 'right.parquet'
+    pq.write_table(pa.table({'id': [1, 2], 'category': ['A', 'B']}), right)
+    joined = tmp_path / 'joined.parquet'
+    assert files.join_to_file(data, right, joined, on='id')['rows'] == 3
+    assert sorted(pq.read_table(joined).column('category').to_pylist()) == ['A', 'A', 'B']
+
+
+def test_cardinality_and_compression(data, tmp_path):
+    assert files.inspect_cardinality(data) == {'id': 2, 'value': 2}
+    output = tmp_path / 'compressed.parquet'
+    assert files.compress(data, output, codec='zstd')['rows'] == 3
+    assert pq.read_table(output).equals(pq.read_table(data))
+    assert pq.ParquetFile(output).metadata.row_group(0).column(0).compression == 'ZSTD'
+    with pytest.raises(ValueError):
+        files.compress(data, tmp_path / 'bad.csv')
+
+
+def test_sample_reproducible_without_replacement(tmp_path):
+    source = tmp_path / 'source.parquet'
+    pq.write_table(pa.table({'id': list(range(100))}), source)
+    first, second = tmp_path / 'a.parquet', tmp_path / 'b.parquet'
+    assert files.sample(source, first, rows=15, seed=42)['rows'] == 15
+    files.sample(source, second, rows=15, seed=42)
+    a = pq.read_table(first).column('id').to_pylist()
+    assert a == pq.read_table(second).column('id').to_pylist()
+    assert len(set(a)) == 15
+    with pytest.raises(ValueError):
+        files.sample(source, tmp_path / 'bad.parquet', rows=-1)
+
+
+def test_constraints_and_audit(data, tmp_path):
+    rules = {'id': {'unique': True, 'not_null': True}, 'value': {'not_null': True}}
+    checked = files.check_constraints(data, rules=rules)
+    assert not checked['valid']
+    assert checked['columns']['id']['duplicate_values'] == 1
+    assert checked['columns']['value']['null_count'] == 1
+    report = files.audit(data, rules=rules, batch_size=1)
+    assert report['integrity']['valid']
+    assert report['nulls']['rows'] == 3
+    assert not report['constraints']['valid']
+    with pytest.raises(ValueError):
+        files.check_constraints(data, rules={'id': {'unknown': True}})
+    bad = tmp_path / 'broken.parquet'
+    bad.write_bytes(b'PAR1broken')
+    assert not files.audit(bad)['integrity']['valid']
+
+
+def test_compare_and_deduplicate(tmp_path):
+    old = tmp_path / 'old.parquet'
+    new = tmp_path / 'new.parquet'
+    pq.write_table(pa.table({'id': [1, 2], 'value': ['a', 'b']}), old)
+    pq.write_table(pa.table({'id': [2, 3], 'value': ['B', 'c']}), new)
+    diff = files.compare_data(old, new, keys=['id'])
+    assert diff['added'] == [{'id': 3, 'value': 'c'}]
+    assert diff['removed'] == [{'id': 1, 'value': 'a'}]
+    assert diff['changed'][0]['columns'] == ['value']
+    duplicated = tmp_path / 'duplicated.parquet'
+    pq.write_table(pa.table({'id': [1, 1, 2], 'value': ['first', 'second', 'third']}), duplicated)
+    output = tmp_path / 'unique.parquet'
+    assert files.deduplicate(duplicated, output, keys=['id'])['removed_rows'] == 1
+    assert pq.read_table(output).column('value').to_pylist() == ['first', 'third']
+    with pytest.raises(ValueError, match='unique'):
+        files.compare_data(old, duplicated, keys=['id'])
+
+
+def test_comparison_and_constraints_edge_cases(tmp_path):
+    old = tmp_path / 'old.parquet'
+    new = tmp_path / 'new.parquet'
+    pq.write_table(pa.table({'id': [1, 2], 'x': [float('nan'), 2.0]}), old)
+    pq.write_table(pa.table({'id': [1, 2], 'x': [float('nan'), 3.0]}), new)
+    diff = files.compare_data(old, new, keys='id')
+    assert len(diff['changed']) == 1
+    assert diff['changed'][0]['key'] == (2,)
+    nulls = tmp_path / 'nulls.parquet'
+    pq.write_table(pa.table({'id': pa.array([1, None], type=pa.int64())}), nulls)
+    assert files.check_constraints(nulls, rules={'id': {'unique': True}})['valid']
+    assert not files.check_constraints(nulls, rules={'id': {'not_null': True}})['valid']
+    with pytest.raises(ValueError, match='non-null'):
+        files.deduplicate(nulls, tmp_path / 'out.parquet', keys='id')

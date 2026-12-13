@@ -320,7 +320,17 @@ Use `list_files`, `summarize_folder`, `infer_schema`, `compare_schema`,
 `changed_files` use SHA-256 content hashes; provide the current file list to
 `changed_files` to detect additions. `profile` delegates to OpenKL's existing
 file profiler. `find_duplicates` and the optional duplicate check in
-`check_quality` load selected keys into memory. Format detection recognizes
+`check_quality` load selected keys into memory. File utilities also include
+`inspect_nulls`, `inspect_cardinality`, `column_stats`, `check_integrity`,
+`create_manifest`, `check_constraints`, `audit`, `rename_columns`, `cast_columns`, `sort_to_file`,
+`aggregate_to_file`, `join_to_file`, `compress`, and `sample`. Cardinality,
+numeric statistics, sampling, column transforms, sorting, aggregation, and
+joins materialize their selected input in memory. `compress` writes Parquet
+with a selected codec. `check_constraints` supports per-column `not_null` and
+`unique` rules; uniqueness ignores nulls. `compare_data` and `deduplicate`
+require non-null, hashable keys (and finite floating-point keys), and
+materialize their inputs in memory. `audit` combines integrity, schema,
+nulls, numeric statistics, and optional constraints. Format detection recognizes
 Parquet magic bytes and CSV by its extension; it does not validate the entire
 file. No performance advantage over other Arrow-based tools is implied.
 

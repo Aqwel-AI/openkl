@@ -201,3 +201,120 @@ def check_quality(path, *, keys=None, batch_size=65536):
     if keys is not None:
         result['duplicate_groups'] = find_duplicates(path, keys=keys)
     return result
+
+
+def inspect_nulls(path, *, batch_size=65536):
+    """Count nulls and report their fraction in each column, in batches."""
+    return _native._file_inspect_nulls(path, batch_size)
+
+
+def column_stats(path, *, columns=None):
+    """Return min, max, mean and null count for numeric columns.
+
+    The selected columns are materialized in memory.
+    """
+    return _native._file_column_stats(path, columns)
+
+
+def check_integrity(path, *, batch_size=65536):
+    """Scan a file and report read errors; this does not validate business rules."""
+    return _native._file_check_integrity(path, batch_size)
+
+
+def create_manifest(paths):
+    """Return paths, sizes, formats, Arrow schemas and SHA-256 fingerprints.
+
+    Inputs must remain unchanged while their metadata and hashes are read.
+    """
+    return _native._file_create_manifest(paths)
+
+
+def rename_columns(path, output, *, mapping, batch_size=65536):
+    """Rename columns and write a new file; input is materialized in memory."""
+    return _native._file_transform_columns(path, output, mapping, True, batch_size)
+
+
+def cast_columns(path, output, *, types, batch_size=65536):
+    """Safely cast columns to Arrow types and write a new file.
+
+    The input is materialized in memory; unsafe conversions raise an error.
+    """
+    return _native._file_transform_columns(path, output, types, False, batch_size)
+
+
+def sort_to_file(path, output, *, by, batch_size=65536):
+    """Sort by a name or Arrow (column, order) pairs and write a new file.
+
+    Sorting materializes the input in memory.
+    """
+    return _native._file_sort_to_file(path, output, by, batch_size)
+
+
+def aggregate_to_file(path, output, *, by, metrics, batch_size=65536):
+    """Aggregate using Arrow group-by keys and (column, function) pairs.
+
+    The input is materialized in memory.
+    """
+    return _native._file_aggregate_to_file(path, output, by, metrics, batch_size)
+
+
+def join_to_file(left, right, output, *, on, join_type='inner', batch_size=65536):
+    """Join Arrow-compatible datasets on shared keys and write a new file.
+
+    Inputs and output are materialized in memory; row order is not guaranteed.
+    """
+    return _native._file_join_to_file(left, right, output, on, join_type, batch_size)
+
+
+def inspect_cardinality(path, *, columns=None):
+    """Count distinct non-null values exactly; selected columns load into memory."""
+    return _native._file_inspect_cardinality(path, columns)
+
+
+def compress(path, output, *, codec='zstd', batch_size=65536):
+    """Write a new Parquet file with the requested Arrow compression codec."""
+    return _native._file_compress(path, output, codec, batch_size)
+
+
+def sample(path, output, *, rows, seed=0, batch_size=65536):
+    """Sample rows without replacement using a seed and write a new file.
+
+    Returns at most the available row count. The input and row indices are
+    materialized in memory; sample ordering can differ across platforms.
+    """
+    return _native._file_sample(path, output, rows, seed, batch_size)
+
+
+def check_constraints(path, *, rules):
+    """Check per-column not_null and unique rules; nulls are ignored by unique.
+
+    Example: rules={"id": {"not_null": True, "unique": True}}. The selected
+    columns are materialized in memory; unsupported rules raise an error.
+    """
+    return _native._file_check_constraints(path, rules)
+
+
+def audit(path, *, rules=None, batch_size=65536):
+    """Report integrity, schema, nulls, numeric statistics and supplied rules.
+
+    Numeric statistics and constraint columns are materialized in memory.
+    For unreadable input the result contains only the integrity report.
+    """
+    return _native._file_audit(path, {} if rules is None else rules, batch_size)
+
+
+def compare_data(old, new, *, keys):
+    """Compare rows by unique non-null keys, reporting added, removed and changed rows.
+
+    Schemas must match exactly; keys must be hashable and floating keys finite.
+    Both inputs and result records are materialized in memory.
+    """
+    return _native._file_compare_data(old, new, keys)
+
+
+def deduplicate(path, output, *, keys, batch_size=65536):
+    """Keep the first row for each non-null, hashable key; write a new file.
+
+    Floating-point keys must be finite. The input is materialized in memory.
+    """
+    return _native._file_deduplicate(path, output, keys, batch_size)
