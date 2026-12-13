@@ -49,3 +49,21 @@ def test_csv_and_file_listing(tmp_path):
     assert files.summarize_folder(tmp_path)['.csv']['count'] == 1
     with pytest.raises(ValueError):
         list(files.read_batches(path, batch_size=0))
+
+
+def test_native_fingerprint_and_format_errors(tmp_path):
+    import hashlib
+    path = tmp_path / 'դատա.CSV'
+    content = b'abc' * 4097
+    path.write_bytes(content)
+    assert files.detect_format(path) == 'csv'
+    assert files.fingerprint(path, chunk_size=7) == hashlib.sha256(content).hexdigest()
+    assert files.fingerprint(path, chunk_size=65536) == hashlib.sha256(content).hexdigest()
+    with pytest.raises(ValueError):
+        files.fingerprint(path, chunk_size=0)
+    with pytest.raises(FileNotFoundError):
+        files.detect_format(tmp_path / 'missing.csv')
+    unknown = tmp_path / 'unknown'
+    unknown.write_bytes(b'not a known format')
+    with pytest.raises(ValueError):
+        files.detect_format(unknown)

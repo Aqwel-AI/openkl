@@ -350,7 +350,7 @@ endif()
 message(STATUS "[OpenKL] Using pybind11 version: ${pybind11_VERSION}")
 
 # Build Python C++ extension module
-pybind11_add_module(_openkl python/bindings.cpp)
+pybind11_add_module(_openkl python/bindings.cpp python/file_bindings.cpp)
 target_link_libraries(_openkl PRIVATE openkl_core)
 target_include_directories(_openkl PRIVATE ${OPENKL_INCLUDE_DIRS})
 

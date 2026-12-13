@@ -532,7 +532,8 @@ Created by Aksel Aghajanyan at Aqwel AI.
 ### Local data-file utilities
 
 `openkl.files` provides inspection and batch scanning for local CSV and Parquet
-files. Install PyArrow to use the data-reading functions. Results from `read`
+files. Format detection and file fingerprinting use OpenKL’s C++ extension;
+Arrow handles data scanning and processing in native code. Install PyArrow to use the data-reading functions. Results from `read`
 and `preview` are PyArrow tables; `read_batches` and `search_rows` yield Arrow
 record batches. For example:
 

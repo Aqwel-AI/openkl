@@ -4,19 +4,12 @@ CSV and Parquet are supported. Operations that return an Arrow table load their
 result into memory; scan operations use Arrow batches where possible.
 """
 from pathlib import Path
-import hashlib
+from . import _openkl as _native
 
 
 def detect_format(path):
     """Detect Parquet by its magic bytes, or CSV from a recognized extension."""
-    path = Path(path)
-    with path.open('rb') as f:
-        head = f.read(4)
-        if head == b'PAR1':
-            return 'parquet'
-    if path.suffix.lower() == '.csv':
-        return 'csv'
-    raise ValueError(f'Unrecognized file format: {path}')
+    return _native._file_detect_format(path)
 
 
 def _dataset(path):
@@ -101,13 +94,7 @@ def find_corrupt(paths):
 
 def fingerprint(path, *, chunk_size=1024 * 1024):
     """Return a SHA-256 content fingerprint."""
-    if chunk_size <= 0:
-        raise ValueError('chunk_size must be positive')
-    digest = hashlib.sha256()
-    with open(path, 'rb') as f:
-        for chunk in iter(lambda: f.read(chunk_size), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
+    return _native._file_fingerprint(path, chunk_size)
 
 
 def checkpoint(paths):
