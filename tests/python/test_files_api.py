@@ -307,3 +307,312 @@ def test_comparison_and_constraints_edge_cases(tmp_path):
     assert not files.check_constraints(nulls, rules={'id': {'not_null': True}})['valid']
     with pytest.raises(ValueError, match='non-null'):
         files.deduplicate(nulls, tmp_path / 'out.parquet', keys='id')
+
+
+def test_split_streaming_limits_and_no_overwrite(tmp_path):
+    source = tmp_path / 'input.parquet'
+    pq.write_table(pa.table({'id': list(range(11))}), source)
+    output = tmp_path / 'parts'
+    result = files.split(source, output, rows=3, batch_size=5)
+    assert result['rows'] == 11
+    assert [pq.read_table(p).num_rows for p in result['files']] == [3, 3, 3, 2]
+    assert sum((pq.read_table(p).column('id').to_pylist() for p in result['files']), []) == list(range(11))
+    with pytest.raises(FileExistsError):
+        files.split(source, output, rows=2)
+    assert len(list(output.iterdir())) == 4
+    assert not list(tmp_path.glob('.openkl-split-*'))
+
+
+def test_split_csv_empty_and_invalid(tmp_path):
+    empty = tmp_path / 'empty.parquet'
+    pq.write_table(pa.table({'id': pa.array([], type=pa.int64())}), empty)
+    result = files.split(empty, tmp_path / 'empty-parts', rows=2, format='csv')
+    assert result['rows'] == 0
+    assert len(result['files']) == 1
+    assert csv.read_csv(result['files'][0]).num_rows == 0
+    with pytest.raises(ValueError):
+        files.split(empty, tmp_path / 'invalid', rows=0)
+    with pytest.raises(ValueError):
+        files.split(empty, tmp_path / 'invalid', rows=2, format='json')
+    assert not (tmp_path / 'invalid').exists()
+
+
+def test_split_cleans_up_failed_publication(tmp_path, monkeypatch):
+    import os
+    source = tmp_path / 'input.parquet'
+    pq.write_table(pa.table({'id': [1, 2, 3]}), source)
+    output = tmp_path / 'parts'
+    link = os.link
+    calls = []
+
+    def fail_second(source_path, output_path):
+        calls.append(output_path)
+        if len(calls) == 2:
+            raise OSError('injected link failure')
+        return link(source_path, output_path)
+
+    monkeypatch.setattr(os, 'link', fail_second)
+    with pytest.raises(OSError, match='injected link failure'):
+        files.split(source, output, rows=1)
+    assert not output.exists()
+    assert not list(tmp_path.glob('.openkl-split-*'))
+
+
+def test_split_csv_input_to_csv_in_order(tmp_path):
+    source = tmp_path / 'input.csv'
+    csv.write_csv(pa.table({'id': list(range(7))}), source)
+    result = files.split(source, tmp_path / 'parts', rows=3, format='csv', batch_size=2)
+    parts = [csv.read_csv(path) for path in result['files']]
+    assert [part.num_rows for part in parts] == [3, 3, 1]
+    assert sum((part.column('id').to_pylist() for part in parts), []) == list(range(7))
+
+
+def test_range_constraints_ignore_null_and_validate_rules(tmp_path):
+    path = tmp_path / 'numbers.parquet'
+    pq.write_table(pa.table({'x': [None, 0, 5, 20]}), path)
+    report = files.check_constraints(path, rules={'x': {'min': 1, 'max': 10}})
+    assert not report['valid']
+    assert report['columns']['x']['min_violations'] == 1
+    assert report['columns']['x']['max_violations'] == 1
+    with pytest.raises(ValueError):
+        files.check_constraints(path, rules={'x': {'min': 10, 'max': 1}})
+
+
+def test_inspect_outliers_excludes_null_and_nonfinite(tmp_path):
+    path = tmp_path / 'values.parquet'
+    pq.write_table(pa.table({'x': [1., 2., 2., 3., 100., None, float('nan')]}), path)
+    report = files.inspect_outliers(path, column='x')
+    assert report['method'] == 'iqr'
+    assert report['outliers'].column('x').to_pylist() == [100.0]
+    with pytest.raises(ValueError):
+        files.inspect_outliers(path, column='x', multiplier=-1)
+
+
+def test_explain_scan_uses_existing_parquet_planner(data):
+    report = files.explain_scan(data, filters=[('id', '>', 99)])
+    assert report['row_groups_pruned'] == 1
+    assert report['candidate_rows'] == 0
+
+
+def test_partition_streams_to_hive_directories(tmp_path):
+    import pyarrow.dataset as ds
+    source = tmp_path / 'source.parquet'
+    pq.write_table(pa.table({'region': ['east', 'west', 'east'], 'id': [1, 2, 3]}), source)
+    report = files.partition(source, tmp_path / 'out', by=['region'], rows_per_file=1, batch_size=1)
+    output = Path(report['path'])
+    assert report['files'] == 3
+    table = ds.dataset(output, format='parquet', partitioning='hive').to_table()
+    assert sorted(table.column('id').to_pylist()) == [1, 2, 3]
+    assert sorted(table.column('region').to_pylist()) == ['east', 'east', 'west']
+    with pytest.raises(ValueError):
+        files.partition(source, tmp_path / 'bad', by=['region'], batch_size=0)
+
+
+def test_mask_columns_explicit_rules(tmp_path):
+    source = tmp_path / 'people.parquet'
+    pq.write_table(pa.table({'id': [1, 2], 'email': ['a@example.com', 'b@example.com'], 'name': ['A', 'B']}), source)
+    out = tmp_path / 'masked.parquet'
+    result = files.mask_columns(source, out, rules={'email': {'mode': 'null'}, 'name': {'mode': 'constant', 'value': 'redacted'}})
+    assert result['rows'] == 2
+    table = pq.read_table(out)
+    assert table.column('email').to_pylist() == [None, None]
+    assert table.column('name').to_pylist() == ['redacted', 'redacted']
+    assert table.column('id').to_pylist() == [1, 2]
+    with pytest.raises(ValueError):
+        files.mask_columns(source, tmp_path / 'bad.parquet', rules={'email': {'mode': 'unknown'}})
+    assert not (tmp_path / 'bad.parquet').exists()
+
+
+def test_normalize_explicit_text_rules(data, tmp_path):
+    source = tmp_path / 'input.parquet'
+    pq.write_table(pa.table({'text': ['  HELLO ', None, ' École '], 'id': [1, 2, 3]}), source)
+    out = tmp_path / 'clean.parquet'
+    assert files.normalize(source, out, rules={'text': {'trim': True, 'lower': True}})['rows'] == 3
+    result = pq.read_table(out)
+    assert result.column('text').to_pylist() == ['hello', None, 'école']
+    assert result.column('id').to_pylist() == [1, 2, 3]
+    with pytest.raises(ValueError):
+        files.normalize(source, tmp_path / 'bad.parquet', rules={'text': {'unsafe': True}})
+    with pytest.raises(TypeError):
+        files.normalize(source, tmp_path / 'bad.parquet', rules={'id': {'trim': True}})
+
+
+def test_extract_errors_reports_and_preserves_rows(tmp_path):
+    source = tmp_path / 'input.parquet'
+    pq.write_table(pa.table({'id': [1, 2, 3, 4], 'age': [10, None, -1, 200]}), source)
+    result = files.extract_errors(source, tmp_path / 'checked', rules={'age': {'not_null': True, 'min': 0, 'max': 120}})
+    assert result['accepted_rows'] == 1 and result['rejected_rows'] == 3
+    assert pq.read_table(result['accepted_path']).column('id').to_pylist() == [1]
+    assert pq.read_table(result['rejected_path']).column('id').to_pylist() == [2, 3, 4]
+    assert [r['row'] for r in result['errors']] == [1, 2, 3]
+    assert [r['violations'][0]['rule'] for r in result['errors']] == ['not_null', 'min', 'max']
+    with pytest.raises(FileExistsError):
+        files.extract_errors(source, tmp_path / 'checked', rules={})
+    with pytest.raises(ValueError):
+        files.extract_errors(source, tmp_path / 'bad', rules={'age': {'unique': True}})
+    assert not (tmp_path / 'bad').exists()
+
+
+def test_extract_errors_cleans_failed_publication(tmp_path, monkeypatch):
+    import os
+    source = tmp_path / 'input.parquet'
+    pq.write_table(pa.table({'id': [1, 2]}), source)
+    output = tmp_path / 'checked'
+    link = os.link
+    calls = []
+
+    def fail_final_link(src, dst):
+        # The two staging writers each use a hard link before final publication.
+        if str(dst).startswith(str(output)):
+            calls.append(dst)
+            if len(calls) == 2:
+                raise OSError('injected publish failure')
+        return link(src, dst)
+
+    monkeypatch.setattr(os, 'link', fail_final_link)
+    with pytest.raises(OSError, match='injected publish failure'):
+        files.extract_errors(source, output, rules={'id': {'min': 2}})
+    assert not output.exists()
+    assert not list(tmp_path.glob('.openkl-validation-*'))
+
+
+def test_allowed_constraint_and_error_extraction(tmp_path):
+    source = tmp_path / 'input.parquet'
+    pq.write_table(pa.table({'status': ['open', 'closed', 'unknown', None]}), source)
+    rule = {'status': {'allowed': ['open', 'closed'], 'not_null': True}}
+    result = files.check_constraints(source, rules=rule)
+    assert result['columns']['status']['allowed_violations'] == 1
+    assert result['columns']['status']['null_count'] == 1
+    extracted = files.extract_errors(source, tmp_path / 'checked', rules=rule)
+    assert extracted['rejected_rows'] == 2
+    assert [item['violations'][0]['rule'] for item in extracted['errors']] == ['allowed', 'not_null']
+    with pytest.raises(ValueError):
+        files.check_constraints(source, rules={'status': {'allowed': [None]}})
+    with pytest.raises(TypeError):
+        files.check_constraints(source, rules={'status': {'allowed': 'open'}})
+
+
+def test_find_duplicate_rows_including_nulls_and_nans(tmp_path):
+    source = tmp_path / 'dupes.parquet'
+    pq.write_table(pa.table({'key': [1., 1., None, None, float('nan'), float('nan'), 7.],
+                             'row': list(range(7))}), source)
+    result = files.find_duplicates(source, keys='key', return_rows=True)
+    assert result.column('row').to_pylist() == [0, 1, 2, 3, 4, 5]
+    assert files.find_duplicates(source, keys='key').num_rows == 3
+
+
+def test_reconcile_schema_safe_union_and_exact_policies(tmp_path):
+    first, second = tmp_path / 'first.parquet', tmp_path / 'second.parquet'
+    pq.write_table(pa.table({'id': pa.array([1], type=pa.int32()), 'a': ['x']}), first)
+    pq.write_table(pa.table({'id': pa.array([2], type=pa.int64()), 'b': [True]}), second)
+    out = tmp_path / 'union.parquet'
+    result = files.reconcile_schema([first, second], out)
+    table = pq.read_table(out)
+    assert result['rows'] == 2
+    assert table.schema.field('id').type == pa.int64()
+    assert table.to_pylist() == [{'id': 1, 'a': 'x', 'b': None}, {'id': 2, 'a': None, 'b': True}]
+    with pytest.raises(ValueError, match='column'):
+        files.reconcile_schema([first, second], tmp_path / 'bad.parquet', columns_policy='exact')
+    with pytest.raises(TypeError, match='types'):
+        files.reconcile_schema([first, second], tmp_path / 'bad.parquet', type_policy='exact')
+
+
+def test_benchmark_and_estimate_report_limits(data):
+    benchmark = files.benchmark(data, batch_size=1)
+    assert benchmark['rows'] == 3
+    assert benchmark['file_bytes'] == data.stat().st_size
+    assert benchmark['seconds'] > 0
+    assert benchmark['bytes_per_second'] > 0
+    estimate = files.estimate_output_size(data, format='parquet', sample_rows=2)
+    assert estimate['total_rows'] == 3 and estimate['sample_rows'] == 2
+    assert estimate['sample_bytes'] > 0 and estimate['estimated_bytes'] >= estimate['sample_bytes']
+    with pytest.raises(ValueError):
+        files.estimate_output_size(data, format='unknown')
+
+
+def test_encoding_detection_and_conversion(tmp_path):
+    source = tmp_path / 'latin.txt'
+    source.write_bytes('café\r\n'.encode('cp1252'))
+    result = files.check_encoding(source)
+    assert not result['utf8_valid']
+    assert result['invalid_utf8_offsets'] == [3]
+    out = tmp_path / 'utf8.txt'
+    files.convert_encoding(source, out, source_encoding='cp1252', target_encoding='utf-8', chunk_chars=1)
+    assert out.read_bytes() == 'café\r\n'.encode('utf-8')
+    assert files.check_encoding(out)['utf8_valid']
+    bom = tmp_path / 'utf16.txt'
+    bom.write_bytes('hello'.encode('utf-16'))
+    assert files.check_encoding(bom)['suggested_encoding'] in {'utf-16-le', 'utf-16-be'}
+    with pytest.raises(UnicodeDecodeError):
+        files.convert_encoding(source, tmp_path / 'bad.txt', source_encoding='utf-8')
+    assert not (tmp_path / 'bad.txt').exists()
+    assert not list(tmp_path.glob('.openkl-text-*'))
+    with pytest.raises(FileExistsError):
+        files.convert_encoding(source, out, source_encoding='cp1252')
+    assert out.read_bytes() == 'café\r\n'.encode('utf-8')
+
+
+@pytest.mark.parametrize('raw', [b'', b'ascii', '😀 café'.encode(), b'\xc0\x80', b'\xed\xa0\x80', b'\xf4\x90\x80\x80', b'\xe2\x82', b'\x80', b'\xf0\x9f\x98\x80'])
+def test_utf8_validation_matches_python(tmp_path, raw):
+    path = tmp_path / 'bytes'
+    path.write_bytes(raw)
+    try:
+        raw.decode('utf-8')
+        valid = True
+    except UnicodeDecodeError:
+        valid = False
+    assert files.check_encoding(path)['utf8_valid'] is valid
+
+
+def test_repair_csv_skips_wrong_field_counts_and_preserves_values(tmp_path):
+    source = tmp_path / 'bad.csv'
+    source.write_text('id,name\n001,Alice\n002,Bob,extra\n003,"Hello, world"\n', encoding='utf-8')
+    output = tmp_path / 'repaired.csv'
+    report = files.repair_csv(source, output, on_invalid='skip')
+    assert report['kept_rows'] == 2 and report['skipped_rows'] == 1
+    assert report['rejections'][0]['actual_columns'] == 3
+    with output.open(newline='', encoding='utf-8') as stream:
+        import csv as pycsv
+        assert list(pycsv.reader(stream)) == [['id', 'name'], ['001', 'Alice'], ['003', 'Hello, world']]
+    with pytest.raises(FileExistsError):
+        files.repair_csv(source, output, on_invalid='skip')
+    with pytest.raises(ValueError):
+        files.repair_csv(source, tmp_path / 'other.csv', on_invalid='guess')
+    assert not list(tmp_path.glob('.openkl-repair-*'))
+
+
+def test_sensitive_column_suggestions_are_not_guarantees(tmp_path):
+    source = tmp_path / 'people.parquet'
+    pq.write_table(pa.table({'contact': ['one@example.com', 'hello'], 'phone': [123, 456], 'other': ['x', 'y']}), source)
+    result = files.detect_sensitive_columns(source, sample_rows=2)
+    assert result['sample_rows'] == 2
+    found = {entry['column']: entry for entry in result['suggestions']}
+    assert found['contact']['email_like_sample_values'] == 1
+    assert 'phone' in found and 'other' not in found
+    with pytest.raises(ValueError):
+        files.detect_sensitive_columns(source, sample_rows=0)
+
+
+def test_integrity_parquet_checksums_detect_page_damage(tmp_path):
+    path = tmp_path / 'checksummed.parquet'
+    pq.write_table(pa.table({'id': list(range(200))}), path,
+                   write_page_checksum=True, compression='NONE', use_dictionary=False)
+    assert files.check_integrity(path, verify_checksums=True)['valid']
+    page = pq.ParquetFile(path).metadata.row_group(0).column(0).data_page_offset
+    raw = bytearray(path.read_bytes())
+    raw[page + 100] ^= 0x01
+    path.write_bytes(raw)
+    report = files.check_integrity(path, verify_checksums=True)
+    assert not report['valid']
+    assert report['error']
+
+
+def test_repair_csv_preserves_multiline_text(tmp_path):
+    import csv as pycsv
+    source = tmp_path / 'multiline.csv'
+    source.write_text('id,note\n001,"hello\nworld"\n002,ok\n', encoding='utf-8')
+    output = tmp_path / 'result.csv'
+    report = files.repair_csv(source, output, on_invalid='skip')
+    assert report['kept_rows'] == 2 and report['skipped_rows'] == 0
+    with output.open(newline='', encoding='utf-8') as stream:
+        assert list(pycsv.reader(stream)) == [['id', 'note'], ['001', 'hello\nworld'], ['002', 'ok']]

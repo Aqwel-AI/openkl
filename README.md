@@ -300,6 +300,7 @@ for batch in okl.files.search_rows(
 quality = okl.files.check_quality("sales.parquet", keys=["order_id"])
 combined = okl.files.read_many(["january.parquet", "february.parquet"])
 okl.files.merge(["january.parquet", "february.parquet"], "combined.parquet")
+okl.files.split("sales.parquet", "sales_parts", rows=100_000)
 okl.files.convert("sales.csv", "sales.parquet")
 okl.files.filter_to_file("sales.parquet", "large_sales.parquet",
                          filter=ds.field("amount") > 100)
@@ -307,13 +308,35 @@ okl.files.filter_to_file("sales.parquet", "large_sales.parquet",
 
 `read_many` requires identical schemas and loads the combined result into memory.
 `merge` requires identical schemas and streams inputs in order to a new file.
+`split` streams rows in input order into a new directory with a row limit per
+file; its parent must support hard links, and the output may be visible while
+files are being published.
 `convert` streams CSV or Parquet batches to a new CSV or Parquet file and
 refuses to overwrite an existing destination; publishing requires hard-link
 support in the destination directory. `compare_schema` reports added and missing
 columns and type changes relative to the first file. `filter_to_file` streams
 matching rows to a new file. `validate(path, schema=...)` compares the Arrow
 schema and scans matching files for read errors; it does not enforce business
-rules or nullability.
+rules or nullability. `partition` writes Hive-partitioned Parquet, `explain_scan`
+shows Parquet pruning candidates, and `inspect_outliers` reports IQR-based
+outliers for one numeric column; its floating-point fences may lose precision
+for large integers. `normalize` applies explicit text trimming and lowercasing.
+`mask_columns` applies explicit null or constant masks; masking selected
+columns does not guarantee anonymity. `find_duplicates(..., return_rows=True)`
+returns full duplicate rows, and `reconcile_schema` combines files using
+explicit union/exact column and safe/exact type policies. These operations
+materialize data in memory. `extract_errors` writes accepted and
+rejected Parquet files and returns row-level reasons for null, range, and
+allowed-value checks; it materializes the input and errors in memory.
+`check_encoding` validates UTF-8 and detects common BOMs; `convert_encoding`
+converts text using explicitly supplied encodings. `estimate_output_size`
+extrapolates from initial rows and may not represent the entire file;
+`benchmark` reports a single scan and process lifetime peak memory, not a
+cross-library comparison. `repair_csv` explicitly skips rows with incorrect
+field counts and reports them; it does not repair arbitrary quoting errors.
+`detect_sensitive_columns` suggests columns using names and sampled email-like
+values and is not an exhaustive privacy check. Parquet `check_integrity` can
+optionally verify page checksums when present.
 
 Use `list_files`, `summarize_folder`, `infer_schema`, `compare_schema`,
 `check_compatibility`, and `find_corrupt` to inspect inputs. `checkpoint` and
@@ -327,7 +350,9 @@ file profiler. `find_duplicates` and the optional duplicate check in
 numeric statistics, sampling, column transforms, sorting, aggregation, and
 joins materialize their selected input in memory. `compress` writes Parquet
 with a selected codec. `check_constraints` supports per-column `not_null` and
-`unique` rules; uniqueness ignores nulls. `compare_data` and `deduplicate`
+`unique`, `min`, `max`, and `allowed` rules; uniqueness, ranges, and allowed
+checks ignore nulls, and NaN
+does not fail range comparisons. `compare_data` and `deduplicate`
 require non-null, hashable keys (and finite floating-point keys), and
 materialize their inputs in memory. `audit` combines integrity, schema,
 nulls, numeric statistics, and optional constraints. Format detection recognizes
@@ -377,6 +402,14 @@ DataFrames and `make_data_fixture` for seeded snapshots with nulls, duplicate
 IDs, group skew, and schema changes.
 
 ## Performance
+
+For a file-specific comparison against PyArrow and Polars, install both libraries
+and run `PYTHONPATH=python python benchmarks/bench_file_reads.py --rows 100000 --repeats 3 --output /tmp/openkl-file-reads.json`.
+It checks all row values and order after timing. Each read runs in a fresh
+process; import memory is included in peak process RSS, while OS cache and
+library thread defaults are not controlled. Results depend on the workload. A
+[100,000-row example result](benchmarks/results/file-reads-macos-arm64-100k.json)
+includes the individual measurements and recorded environment.
 
 The comparison harness defaults to OpenKL's CPU backend so its results are
 comparable with the CPU dataframe libraries. It constructs inputs once,

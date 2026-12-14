@@ -1,0 +1,77 @@
+{
+  "rows": 100000,
+  "repeats": 3,
+  "versions": {
+    "openkl": "0.1.0",
+    "pyarrow": "24.0.0",
+    "polars": "1.38.1"
+  },
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "python": "3.10.11",
+  "policy": "Two Parquet files; fresh process per run; imports excluded from time but included in process peak RSS; OS cache and library thread defaults uncontrolled; full row values and order checked after timing.",
+  "results": {
+    "openkl": {
+      "median_seconds": 0.00202250003349036,
+      "median_peak_process_bytes": 307625984,
+      "samples": [
+        {
+          "seconds": 0.002062167041003704,
+          "peak_process_bytes": 306495488,
+          "rows": 100000
+        },
+        {
+          "seconds": 0.0019344160100445151,
+          "peak_process_bytes": 307625984,
+          "rows": 100000
+        },
+        {
+          "seconds": 0.00202250003349036,
+          "peak_process_bytes": 310870016,
+          "rows": 100000
+        }
+      ]
+    },
+    "pyarrow": {
+      "median_seconds": 0.0012765410356223583,
+      "median_peak_process_bytes": 103743488,
+      "samples": [
+        {
+          "seconds": 0.001332332962192595,
+          "peak_process_bytes": 103514112,
+          "rows": 100000
+        },
+        {
+          "seconds": 0.0012677500490099192,
+          "peak_process_bytes": 103743488,
+          "rows": 100000
+        },
+        {
+          "seconds": 0.0012765410356223583,
+          "peak_process_bytes": 104022016,
+          "rows": 100000
+        }
+      ]
+    },
+    "polars": {
+      "median_seconds": 0.001661500078625977,
+      "median_peak_process_bytes": 66043904,
+      "samples": [
+        {
+          "seconds": 0.001661500078625977,
+          "peak_process_bytes": 66240512,
+          "rows": 100000
+        },
+        {
+          "seconds": 0.0016198329394683242,
+          "peak_process_bytes": 65650688,
+          "rows": 100000
+        },
+        {
+          "seconds": 0.0016670420300215483,
+          "peak_process_bytes": 66043904,
+          "rows": 100000
+        }
+      ]
+    }
+  }
+}

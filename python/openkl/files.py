@@ -165,11 +165,15 @@ def profile(path, **kwargs):
     return profile_file(path, **kwargs)
 
 
-def find_duplicates(path, *, keys):
+def find_duplicates(path, *, keys, return_rows=False):
     """Return duplicate key combinations and their row counts as an Arrow table.
 
     This operation keeps grouped keys in memory. Null keys are grouped together.
+    If return_rows is True, load the full input and return every duplicate
+    row in input order. Null and NaN keys are grouped together respectively.
     """
+    if return_rows:
+        return _native._file_duplicate_rows(path, keys)
     import pyarrow.compute as pc
     keys = [keys] if isinstance(keys, str) else list(keys)
     if not keys or len(keys) != len(set(keys)):
@@ -216,9 +220,13 @@ def column_stats(path, *, columns=None):
     return _native._file_column_stats(path, columns)
 
 
-def check_integrity(path, *, batch_size=65536):
-    """Scan a file and report read errors; this does not validate business rules."""
-    return _native._file_check_integrity(path, batch_size)
+def check_integrity(path, *, batch_size=65536, verify_checksums=False):
+    """Scan a file and report read errors; this does not validate business rules.
+
+    For Parquet, verify_checksums asks Arrow to verify page checksums when
+    present. A successful scan does not imply the file contains checksums.
+    """
+    return _native._file_check_integrity(path, batch_size, verify_checksums)
 
 
 def create_manifest(paths):
@@ -286,7 +294,9 @@ def sample(path, output, *, rows, seed=0, batch_size=65536):
 
 
 def check_constraints(path, *, rules):
-    """Check per-column not_null and unique rules; nulls are ignored by unique.
+    """Check per-column not_null, unique, min, max and allowed-value rules. Nulls are ignored
+    by unique, min, max and allowed; combine with not_null to reject missing values.
+    NaN values do not fail range comparisons under Arrow semantics.
 
     Example: rules={"id": {"not_null": True, "unique": True}}. The selected
     columns are materialized in memory; unsupported rules raise an error.
@@ -318,3 +328,146 @@ def deduplicate(path, output, *, keys, batch_size=65536):
     Floating-point keys must be finite. The input is materialized in memory.
     """
     return _native._file_deduplicate(path, output, keys, batch_size)
+
+
+def split(path, output_dir, *, rows, format="parquet", batch_size=65536):
+    """Split CSV or Parquet into ordered files with at most ``rows`` rows.
+
+    ``output_dir`` must not exist, and its parent must exist and support hard
+    links. The output directory can be visible while files are being published.
+    Empty inputs produce one empty file with the input schema.
+    """
+    return _native._file_split(path, output_dir, rows, format, batch_size)
+
+
+def inspect_outliers(path, *, column, multiplier=1.5):
+    """Return rows outside the IQR fences of one numeric column.
+
+    Quartiles use Arrow's default linear interpolation. Null and non-finite
+    values are excluded from both the quartiles and outlier rows. Quartiles and
+    fences use floating-point values, which may lose precision for large
+    integers. The input is loaded into memory; no corrections are made.
+    """
+    return _native._file_inspect_outliers(path, column, multiplier)
+
+
+def explain_scan(path, *, filters=()):
+    """Explain Parquet file and row-group pruning for supported filter tuples.
+
+    Counts describe metadata candidates before row-level filtering.
+    """
+    from .analytics.scan import preview_parquet_pruning
+    return preview_parquet_pruning(path, filters=filters)
+
+
+def partition(path, output_dir, *, by, rows_per_file=250_000, batch_size=65536,
+              compression='snappy'):
+    """Write a Hive-partitioned Parquet dataset using the existing batch writer.
+
+    The output is a uniquely named subdirectory under ``output_dir``. The
+    ``by`` columns are stored in directory names; row order is not guaranteed.
+    """
+    if batch_size <= 0:
+        raise ValueError('batch_size must be positive')
+    from .storage.batches import write_partitioned_parquet
+    reader = _dataset(path).scanner(batch_size=batch_size).to_reader()
+    return write_partitioned_parquet(reader, output_dir, by=by,
+                                     rows_per_file=rows_per_file, compression=compression)
+
+
+def mask_columns(path, output, *, rules, batch_size=65536):
+    """Replace entire columns using explicit null or constant rules.
+
+    Example: rules={"email": {"mode": "null"}, "name": {"mode":
+    "constant", "value": "redacted"}}. This loads the input into memory.
+    Masking selected columns does not guarantee anonymity.
+    """
+    return _native._file_mask_columns(path, output, rules, batch_size)
+
+
+def normalize(path, output, *, rules, batch_size=65536):
+    """Apply explicit Unicode whitespace trimming and lowercasing to text columns.
+
+    Example: rules={"name": {"trim": True, "lower": True}}. Nulls are
+    preserved. The input is materialized in memory; output must not exist.
+    """
+    return _native._file_normalize(path, output, rules, batch_size)
+
+
+def extract_errors(path, output_dir, *, rules, batch_size=65536):
+    """Write accepted and rejected Parquet rows and return row-level reasons.
+
+    Rules support per-column not_null, min, max and allowed, e.g.
+    {"age": {"not_null": True, "min": 0}}. Nulls and NaN do not fail range
+    comparisons; add not_null for nulls. The input and errors are materialized
+    in memory. The new output directory may be visible during publication and
+    its parent must support hard links.
+    """
+    return _native._file_extract_errors(path, output_dir, rules, batch_size)
+
+
+def reconcile_schema(paths, output, *, columns_policy='union', type_policy='safe', batch_size=65536):
+    """Combine files using explicit column and type reconciliation policies.
+
+    ``columns_policy`` is union or exact; ``type_policy`` is safe or exact.
+    Safe mode uses Arrow schema promotion and checked casts. Missing columns
+    are null-filled in union mode. Inputs are materialized in memory.
+    """
+    return _native._file_reconcile_schema(paths, output, columns_policy, type_policy, batch_size)
+
+
+def benchmark(path, *, batch_size=65536):
+    """Measure one full Arrow scan and file-byte throughput.
+
+    Peak process memory is a lifetime high-water mark, not memory allocated by
+    this scan. Results depend on caching and are not a comparison to libraries.
+    """
+    return _native._file_benchmark(path, batch_size)
+
+
+def estimate_output_size(path, *, format, sample_rows=10000):
+    """Extrapolate CSV or Parquet output bytes from the first rows.
+
+    Sampling may not represent the full dataset, and sample file overhead is
+    included. Counting CSV rows can scan the entire input. No file is written.
+    """
+    return _native._file_estimate_output_size(path, format, sample_rows)
+
+
+def check_encoding(path, *, max_errors=1000):
+    """Validate UTF-8 bytes, report invalid offsets, and detect common BOMs.
+
+    A BOM suggests an encoding but does not validate UTF-16/UTF-32. Files that
+    are valid UTF-8 may also be binary; other encodings are not inferred.
+    """
+    return _native._file_check_encoding(path, max_errors)
+
+
+def convert_encoding(path, output, *, source_encoding, target_encoding='utf-8', chunk_chars=65536):
+    """Convert text between explicitly named encodings with strict error handling.
+
+    Line endings are preserved. Output must not exist, and its directory must
+    support hard links. A failed conversion removes its temporary file.
+    """
+    return _native._file_convert_encoding(path, output, source_encoding, target_encoding, chunk_chars)
+
+
+def repair_csv(path, output, *, on_invalid):
+    """Rewrite UTF-8 CSV while explicitly skipping rows with wrong field counts.
+
+    Pass on_invalid='skip' to opt in. Returns skipped row text and field counts;
+    text may contain sensitive data. Fields are treated as strings to preserve
+    values such as leading zeros. Serialization and quoting can change. This
+    does not repair arbitrary malformed quoting or recover invalid UTF-8.
+    Output must not exist and its directory must support hard links.
+    """
+    return _native._file_repair_csv(path, output, on_invalid)
+
+
+def detect_sensitive_columns(path, *, sample_rows=1000):
+    """Suggest columns using name and sampled email-pattern heuristics.
+
+    This is a review aid, not a privacy guarantee or exhaustive detection. It
+    reads only the initial sample and does not return sampled values.
+    """
+    return _native._file_detect_sensitive_columns(path, sample_rows)
