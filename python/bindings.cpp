@@ -360,7 +360,10 @@ static py::list column_to_list(const Column& col) {
     return l;
 }
 
+void bind_file_operations(py::module_& m);
+
 PYBIND11_MODULE(_openkl, m) {
+    bind_file_operations(m);
     m.attr("_gather_preserves_nulls") = true;
     m.doc() = "OpenKL hardware-accelerated columnar data engine C++ extension";
 

@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="assets/openkl-banner.png" alt="OpenKL: heterogeneous GPU and columnar engine for Python" width="100%">
-</p>
-
 <h1 align="center">OpenKL</h1>
 
 <p align="center">
@@ -20,6 +16,7 @@
   <a href="#installation">Installation</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#usage">Usage</a> ·
+  <a href="#working-with-data-files">Data files</a> ·
   <a href="#performance">Performance</a> ·
   <a href="#devices">Devices</a> ·
   <a href="#terminal-workspace">Terminal</a> ·
@@ -29,18 +26,20 @@
 
 ---
 
-OpenKL is a columnar analytics library for Python with a C++17 core. It provides arrays, DataFrames, SQL, thirty audited data workflows and an interactive terminal workspace. The CPU is the always-available baseline; selected operations also run natively on Apple Metal, NVIDIA CUDA and, experimentally, AMD HIP. When a device or kernel is missing, work continues on the CPU, and profiler events record which device actually ran.
+OpenKL is a columnar analytics library for Python, built on a C++17 core. It combines arrays, DataFrames and SQL with tools for inspecting data, validating pipelines and explaining results. Use it from Python or its interactive terminal workspace.
+
+The CPU is the baseline backend. Selected operations can also run on Apple Metal, NVIDIA CUDA and experimental AMD HIP backends. When an operation has no supported device kernel, OpenKL falls back to the CPU; profiler events show where it ran.
 
 > **Status: 0.1.0 alpha.** The CPU path on macOS and Linux is the qualified baseline. CUDA and HIP kernels exist but are not yet qualified on hardware, and native Windows is not supported (use WSL2). See [Devices](#devices) and [Limitations](#limitations) for the current scope.
 
-## Highlights
+## Why OpenKL?
 
 - **Benchmarked against pandas, Polars and DuckDB** on seeded groupby, sort, join, filter and CSV workloads, with result checks before timing. Relative speed depends on the operation, device, data shape and machine; see the measured results below.
 - **Exact CSV reading.** Column types are inferred like pandas (int64, float64, text), quoted fields follow RFC 4180, and floats are parsed bit-exactly.
-- **Native SQL** for common single-table queries, with automatic fallback to SQLite for everything else.
+- **SQL over DataFrames** with native execution for supported queries and SQLite fallback for other queries.
 - **Pandas-compatible results** where it matters: groupby skips missing values, joins keep pandas' row order, and NaN sorts last.
 - **Audited workflows** (`df.custom`) for profiling, validation, cleaning, checked joins and dataset comparison, each returning a report of what changed.
-- **One API for every device:** pass `device="cpu"`, `"metal"`, `"cuda"`, `"hip"` or `"auto"`.
+- **Device selection:** request `"cpu"`, `"metal"`, `"cuda"`, `"hip"` or `"auto"`; kernel coverage varies by device.
 
 ## Installation
 
@@ -55,9 +54,10 @@ which backends are qualified. Native Windows is not supported.
 python -m pip install openkl
 ```
 
-Optional integrations:
+Optional integrations include PyArrow for the data-file APIs:
 
 ```sh
+python -m pip install pyarrow            # CSV and Parquet file utilities
 python -m pip install "openkl[cloud]"   # PyArrow, Delta Lake, Iceberg
 python -m pip install "openkl[ml]"      # PyTorch, scikit-learn
 python -m pip install "openkl[ray]"     # Ray
@@ -278,6 +278,87 @@ within a block. Review the proposed pairs before passing them to
 | Align reporting periods | `okl.BusinessCalendar` supports custom weekdays, holidays, and fiscal periods. `calendar.compare_periods` aligns periods by observed business-day counts. |
 | Work with irregular events | `df.custom.fill_time_gaps` marks observed, interpolated, and carried-forward values. `df.custom.rolling_time_summary` computes elapsed-time counts, sums, and means. |
 
+## Working with data files
+
+`openkl.files` provides inspection and batch scanning for local CSV and Parquet
+files. Format detection and file fingerprinting use OpenKL’s C++ extension;
+Arrow handles data scanning and processing in native code. Install PyArrow to
+use the data-reading functions. `read` and `preview` return Arrow tables;
+`read_batches` and `search_rows` yield Arrow record batches. For example:
+
+```python
+import openkl as okl
+import pyarrow.dataset as ds
+
+info = okl.files.inspect("sales.parquet")
+for batch in okl.files.search_rows(
+    "sales.parquet", expression=ds.field("amount") > 100,
+    columns=["amount"],
+):
+    print(batch.num_rows)
+
+quality = okl.files.check_quality("sales.parquet", keys=["order_id"])
+combined = okl.files.read_many(["january.parquet", "february.parquet"])
+okl.files.merge(["january.parquet", "february.parquet"], "combined.parquet")
+okl.files.split("sales.parquet", "sales_parts", rows=100_000)
+okl.files.convert("sales.csv", "sales.parquet")
+okl.files.filter_to_file("sales.parquet", "large_sales.parquet",
+                         filter=ds.field("amount") > 100)
+```
+
+`read_many` requires identical schemas and loads the combined result into memory.
+`merge` requires identical schemas and streams inputs in order to a new file.
+`split` streams rows in input order into a new directory with a row limit per
+file; its parent must support hard links, and the output may be visible while
+files are being published.
+`convert` streams CSV or Parquet batches to a new CSV or Parquet file and
+refuses to overwrite an existing destination; publishing requires hard-link
+support in the destination directory. `compare_schema` reports added and missing
+columns and type changes relative to the first file. `filter_to_file` streams
+matching rows to a new file. `validate(path, schema=...)` compares the Arrow
+schema and scans matching files for read errors; it does not enforce business
+rules or nullability. `partition` writes Hive-partitioned Parquet, `explain_scan`
+shows Parquet pruning candidates, and `inspect_outliers` reports IQR-based
+outliers for one numeric column; its floating-point fences may lose precision
+for large integers. `normalize` applies explicit text trimming and lowercasing.
+`mask_columns` applies explicit null or constant masks; masking selected
+columns does not guarantee anonymity. `find_duplicates(..., return_rows=True)`
+returns full duplicate rows, and `reconcile_schema` combines files using
+explicit union/exact column and safe/exact type policies. These operations
+materialize data in memory. `extract_errors` writes accepted and
+rejected Parquet files and returns row-level reasons for null, range, and
+allowed-value checks; it materializes the input and errors in memory.
+`check_encoding` validates UTF-8 and detects common BOMs; `convert_encoding`
+converts text using explicitly supplied encodings. `estimate_output_size`
+extrapolates from initial rows and may not represent the entire file;
+`benchmark` reports a single scan and process lifetime peak memory, not a
+cross-library comparison. `repair_csv` explicitly skips rows with incorrect
+field counts and reports them; it does not repair arbitrary quoting errors.
+`detect_sensitive_columns` suggests columns using names and sampled email-like
+values and is not an exhaustive privacy check. Parquet `check_integrity` can
+optionally verify page checksums when present.
+
+Use `list_files`, `summarize_folder`, `infer_schema`, `compare_schema`,
+`check_compatibility`, and `find_corrupt` to inspect inputs. `checkpoint` and
+`changed_files` use SHA-256 content hashes; provide the current file list to
+`changed_files` to detect additions. `profile` delegates to OpenKL's existing
+file profiler. `find_duplicates` and the optional duplicate check in
+`check_quality` load selected keys into memory. File utilities also include
+`inspect_nulls`, `inspect_cardinality`, `column_stats`, `check_integrity`,
+`create_manifest`, `check_constraints`, `audit`, `rename_columns`, `cast_columns`, `sort_to_file`,
+`aggregate_to_file`, `join_to_file`, `compress`, and `sample`. Cardinality,
+numeric statistics, sampling, column transforms, sorting, aggregation, and
+joins materialize their selected input in memory. `compress` writes Parquet
+with a selected codec. `check_constraints` supports per-column `not_null` and
+`unique`, `min`, `max`, and `allowed` rules; uniqueness, ranges, and allowed
+checks ignore nulls, and NaN
+does not fail range comparisons. `compare_data` and `deduplicate`
+require non-null, hashable keys (and finite floating-point keys), and
+materialize their inputs in memory. `audit` combines integrity, schema,
+nulls, numeric statistics, and optional constraints. Format detection recognizes
+Parquet magic bytes and CSV by its extension; it does not validate the entire
+file. No performance advantage over other Arrow-based tools is implied.
+
 ## Import files with explicit schemas
 
 Use `read_csv_schema` when column types and error handling matter. The report
@@ -321,6 +402,14 @@ DataFrames and `make_data_fixture` for seeded snapshots with nulls, duplicate
 IDs, group skew, and schema changes.
 
 ## Performance
+
+The file I/O benchmarks compare OpenKL, PyArrow and Polars at
+[100,000 rows](benchmarks/results/file-io-macos-arm64-100k.json) and
+[1 million rows](benchmarks/results/file-io-macos-arm64-1m.json) on Parquet reads,
+filter and projection, CSV ingestion, and filtered Parquet writes. Each sample runs in a fresh
+process and records elapsed time and peak RSS. The harness checks all output
+values and row order after measurement. See the [file workflows guide](docs/file_workflows.rst)
+for the reproduction command and examples of contracts, lineage and version comparison.
 
 The comparison harness defaults to OpenKL's CPU backend so its results are
 comparable with the CPU dataframe libraries. It constructs inputs once,
@@ -423,7 +512,7 @@ Selected custom workflow operations were compared with result-equivalent pandas 
 | 100,000 | 1.4× | 2.2× | 1.4× | 3.2× |
 | 1,000,000 | 1.2× | 1.8× | 1.2× | 1.6× |
 
-`okl.sql` runs single-table `SELECT` / `WHERE` / `GROUP BY` / `ORDER BY` / `LIMIT` queries with `SUM`, `AVG`, `MIN`, `MAX` and `COUNT` natively (0.04 s for a grouped sum on the data above). Joins, `HAVING` and expressions currently run through SQLite and are much slower. All of these measurements are in memory; see [limitations](#limitations) for data larger than RAM.
+`okl.sql` runs supported single-table queries and selected inner joins and `HAVING` clauses natively. Other queries may fall back to SQLite. These measurements are in memory; see [limitations](#limitations) for larger-than-memory workloads.
 
 ## Devices
 
@@ -496,8 +585,8 @@ The repository also contains research modules (for example machine-learning, ser
 
 ## Limitations
 
-- **Data larger than RAM** requires the explicit `DiskDataset` path, which is much slower than in-memory execution. `LazyFrame` plans are optimized but still materialize each step in memory. A streaming engine is planned.
-- **SQL** joins, `HAVING` and expressions run through SQLite.
+- **Data larger than RAM**: `DiskDataset` and selected `LazyFrame.collect_batches` plans support batch processing. Streaming does not cover every operation, and `DiskDataset` can be much slower than in-memory execution.
+- **SQL**: supported queries run natively; unsupported joins, expressions and other queries fall back to SQLite.
 - **GPU**: CUDA and HIP are not yet qualified on hardware, and unsupported operations fall back to the CPU.
 - **Platforms**: native Windows is not supported; use WSL2.
 - **API**: OpenKL is pre-1.0, so minor versions may change the API. It does not aim to reproduce all of pandas.

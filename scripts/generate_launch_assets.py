@@ -9,7 +9,7 @@ Generates:
 - Benchmark Comparison Chart (SVG & PNG, 1400x800)
 - Social Preview Card (OG Image, 1200x630)
 - Animated Terminal Demo (GIF, 800x480)
-Copies outputs to assets/, docs/assets/, and openkl.aqwelai.xyz/public/assets/.
+Writes to assets/ and syncs the website copy. docs/assets links to assets/.
 """
 
 import os
@@ -33,7 +33,6 @@ def _font(size, bold=False):
 
 VERSION = re.search(r'^version\s*=\s*"([^"]+)"', (ROOT_DIR / "pyproject.toml").read_text(), re.MULTILINE).group(1)
 ASSETS_DIR = ROOT_DIR / "assets"
-DOCS_ASSETS_DIR = ROOT_DIR / "docs" / "assets"
 WEB_ASSETS_DIR = ROOT_DIR / "openkl.aqwelai.xyz" / "public" / "assets"
 
 
@@ -606,16 +605,15 @@ def sync_assets():
     for fname in files_to_sync:
         src = ASSETS_DIR / fname
         if src.exists():
-            shutil.copy2(src, DOCS_ASSETS_DIR / fname)
             shutil.copy2(src, WEB_ASSETS_DIR / fname)
-    print("Assets successfully synced to docs/assets and web public/assets.")
+    print("Assets successfully synced to web public/assets.")
 
 
 def main():
     import argparse
     # Parse arguments first so --help prints usage instead of rewriting assets.
     argparse.ArgumentParser(description=__doc__).parse_args()
-    for d in (ASSETS_DIR, DOCS_ASSETS_DIR, WEB_ASSETS_DIR):
+    for d in (ASSETS_DIR, WEB_ASSETS_DIR):
         d.mkdir(parents=True, exist_ok=True)
     print("Generating OpenKL launch assets...")
     create_logo_svg(ASSETS_DIR / "openkl-logo.svg")

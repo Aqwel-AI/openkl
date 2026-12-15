@@ -1,12 +1,13 @@
 include CMakeLists.txt LICENSE NOTICE README.rst
 include docs/getting_started.rst docs/API_STABILITY.rst docs/release_0_1_0.rst
+include docs/licensing.rst docs/security.rst docs/file_workflows.rst SECURITY.md
 recursive-include licenses *.txt
-include python/bindings.cpp
+include python/bindings.cpp python/file_bindings.cpp
 recursive-include include *.h *.hpp
 recursive-include src *.h *.hpp *.cpp *.cu *.hip *.mm *.metal
 recursive-include tests/cpp *.cpp *.h *.hpp
 recursive-include benchmarks *.cpp
-include benchmarks/bench_custom_workflows.py
+include benchmarks/bench_custom_workflows.py benchmarks/bench_file_reads.py
 include benchmarks/results/custom_workflows/results.json benchmarks/results/custom_workflows/results.csv
 include benchmarks/results/custom_workflows/profile_baseline.txt
 include examples/11_custom_data_workflows.py examples/12_reusable_audited_workflows.py

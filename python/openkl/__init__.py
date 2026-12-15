@@ -1700,3 +1700,7 @@ __all__.extend(["profile_file", "write_validated_parquet", "scan_jsonl_batches",
 from .analytics.custom.business_time import BusinessCalendar
 from .analytics.custom.linkage import relationship_graph
 __all__.extend(["BusinessCalendar", "relationship_graph"])
+
+# Local data-file utilities (PyArrow is imported only when needed).
+from . import files as files
+__all__.append('files')

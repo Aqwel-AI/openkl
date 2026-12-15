@@ -1,9 +1,11 @@
 """Versioned, declarative recipes pinned to content-addressed local inputs."""
 
 from hashlib import sha256
+import os
 from operator import eq, ge, gt, le, lt, ne
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -19,6 +21,7 @@ _STEP_FIELDS = {
     "groupby": ({"by", "aggregations"}, set()),
     "sample": ({"keys", "fraction", "seed"}, set()),
     "validate": ({"contract"}, {"allow_extra"}),
+    "clean": ({"steps"}, set()),
 }
 
 
@@ -133,7 +136,7 @@ class DatasetRecipe:
         return cls(DatasetManifest(payload["inputs"]), source=payload["source"], steps=payload["steps"])
 
     def run(self, root):
-        """Load verified inputs and return a frame, output schema and step counts."""
+        """Load verified inputs and return a frame, output schema and lineage."""
         from ... import __version__
         from ...device_context import device
         from ...storage.io import read_csv, read_parquet
@@ -149,6 +152,7 @@ class DatasetRecipe:
             return reader(path, device="cpu")
 
         audit = []
+        used_inputs = {self._source: self._manifest._entries[self._source]}
         with device("cpu"):
             frame = read(self._source)
             for step in self._steps:
@@ -163,7 +167,9 @@ class DatasetRecipe:
                     keep &= ~np.asarray(column.is_null().to_numpy(), dtype=bool)
                     frame = gather(frame, np.flatnonzero(keep))
                 elif op == "join":
-                    right = read(args.pop("right"))
+                    right_name = args.pop("right")
+                    used_inputs[right_name] = self._manifest._entries[right_name]
+                    right = read(right_name)
                     frame = frame.custom.checked_merge(right, **args)["data"]
                 elif op == "groupby":
                     frame = frame.groupby(args["by"]).agg(args["aggregations"])
@@ -173,10 +179,32 @@ class DatasetRecipe:
                     checked = frame.custom.validate_contract(**args)
                     if not checked["passed"]:
                         raise ValueError(f"Recipe contract failed with {len(checked['failures'])} violations")
+                elif op == "clean":
+                    frame = frame.custom.pipeline(args["steps"]).fit_transform(frame)["data"]
                 audit.append({"operation": op, "rows": len(frame)})
 
         if not self._manifest.verify(root)["passed"]:
             raise ValueError("A dataset input changed while replaying the recipe")
         return WorkflowReport({"data": frame, "rows": len(frame),
                                "schema": {name: str(dtype) for name, dtype in frame.dtypes.items()},
-                               "openkl_version": __version__, "steps": audit}, name="dataset_recipe")
+                               "openkl_version": __version__, "steps": audit,
+                               "lineage": loads(dumps({"inputs": used_inputs, "source": self._source,
+                                                       "transformations": self._steps}))},
+                              name="dataset_recipe")
+
+    def run_to_file(self, root, output):
+        """Replay the recipe and publish a new CSV or Parquet file with lineage."""
+        output = Path(output)
+        suffix = output.suffix.lower()
+        if suffix not in {".csv", ".parquet"}:
+            raise ValueError("Output must be CSV or Parquet")
+        result = self.run(root)
+        with TemporaryDirectory(dir=output.parent, prefix=".openkl-") as directory:
+            staged = Path(directory) / output.name
+            frame = result["data"]
+            writer = frame.to_csv if suffix == ".csv" else frame.to_parquet
+            writer(str(staged))
+            fingerprint = _file_snapshot(staged)
+            os.link(staged, output)
+        return WorkflowReport({key: result[key] for key in result if key != "data"} |
+                              {"output": {"path": str(output), **fingerprint}}, name="dataset_recipe_output")
