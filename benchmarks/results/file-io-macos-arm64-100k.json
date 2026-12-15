@@ -1,0 +1,289 @@
+{
+  "rows": 100000,
+  "repeats": 3,
+  "versions": {
+    "openkl": "0.1.0",
+    "pyarrow": "24.0.0",
+    "polars": "1.38.1"
+  },
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "python": "3.10.11",
+  "started_utc": "2026-12-15T04:31:37.437532+00:00",
+  "openkl_native_sha256": "3fa1b659d9ff746695d33713912f76478583669435bc1041dc2d7e0529e7ffc3",
+  "benchmark_sha256": "4420a2daa89f171eea030e1aa015d5a9d8fe7fb884da9a8f97f49be0a881b3d7",
+  "policy": "Fresh process per sample. Imports excluded from runtime and included in peak RSS. OS cache and library thread defaults uncontrolled. Output values, column order and row order verified after measurement. Write time includes closing a Snappy Parquet file.",
+  "results": {
+    "parquet_read": {
+      "input_bytes": 623019,
+      "engines": {
+        "openkl": {
+          "median_seconds": 0.0025172079913318157,
+          "median_peak_process_bytes": 312967168,
+          "samples": [
+            {
+              "seconds": 0.011811000062152743,
+              "peak_process_bytes": 312967168,
+              "rows": 100000
+            },
+            {
+              "seconds": 0.0022684579016640782,
+              "peak_process_bytes": 313147392,
+              "rows": 100000
+            },
+            {
+              "seconds": 0.0025172079913318157,
+              "peak_process_bytes": 310542336,
+              "rows": 100000
+            }
+          ]
+        },
+        "pyarrow": {
+          "median_seconds": 0.0016420420724898577,
+          "median_peak_process_bytes": 109854720,
+          "samples": [
+            {
+              "seconds": 0.0016456670127809048,
+              "peak_process_bytes": 109854720,
+              "rows": 100000
+            },
+            {
+              "seconds": 0.0016420420724898577,
+              "peak_process_bytes": 110592000,
+              "rows": 100000
+            },
+            {
+              "seconds": 0.0016196250217035413,
+              "peak_process_bytes": 109166592,
+              "rows": 100000
+            }
+          ]
+        },
+        "polars": {
+          "median_seconds": 0.0019224169664084911,
+          "median_peak_process_bytes": 142082048,
+          "samples": [
+            {
+              "seconds": 0.015532957972027361,
+              "peak_process_bytes": 143736832,
+              "rows": 100000
+            },
+            {
+              "seconds": 0.0018639579648151994,
+              "peak_process_bytes": 141803520,
+              "rows": 100000
+            },
+            {
+              "seconds": 0.0019224169664084911,
+              "peak_process_bytes": 142082048,
+              "rows": 100000
+            }
+          ]
+        }
+      }
+    },
+    "parquet_filter_project": {
+      "input_bytes": 623019,
+      "engines": {
+        "openkl": {
+          "median_seconds": 0.0017118749674409628,
+          "median_peak_process_bytes": 309084160,
+          "samples": [
+            {
+              "seconds": 0.002010999945923686,
+              "peak_process_bytes": 308314112,
+              "rows": 25000
+            },
+            {
+              "seconds": 0.0016765830805525184,
+              "peak_process_bytes": 309084160,
+              "rows": 25000
+            },
+            {
+              "seconds": 0.0017118749674409628,
+              "peak_process_bytes": 309559296,
+              "rows": 25000
+            }
+          ]
+        },
+        "pyarrow": {
+          "median_seconds": 0.0012698329519480467,
+          "median_peak_process_bytes": 105168896,
+          "samples": [
+            {
+              "seconds": 0.0012984999921172857,
+              "peak_process_bytes": 105054208,
+              "rows": 25000
+            },
+            {
+              "seconds": 0.0012698329519480467,
+              "peak_process_bytes": 105168896,
+              "rows": 25000
+            },
+            {
+              "seconds": 0.0012474999530240893,
+              "peak_process_bytes": 105594880,
+              "rows": 25000
+            }
+          ]
+        },
+        "polars": {
+          "median_seconds": 0.0022186660207808018,
+          "median_peak_process_bytes": 140836864,
+          "samples": [
+            {
+              "seconds": 0.008336083963513374,
+              "peak_process_bytes": 140738560,
+              "rows": 25000
+            },
+            {
+              "seconds": 0.002098625060170889,
+              "peak_process_bytes": 141541376,
+              "rows": 25000
+            },
+            {
+              "seconds": 0.0022186660207808018,
+              "peak_process_bytes": 140836864,
+              "rows": 25000
+            }
+          ]
+        }
+      }
+    },
+    "csv_read": {
+      "input_bytes": 1930106,
+      "engines": {
+        "openkl": {
+          "median_seconds": 0.008769667008891702,
+          "median_peak_process_bytes": 316473344,
+          "samples": [
+            {
+              "seconds": 0.011097124894149601,
+              "peak_process_bytes": 315867136,
+              "rows": 100000
+            },
+            {
+              "seconds": 0.008607625029981136,
+              "peak_process_bytes": 316964864,
+              "rows": 100000
+            },
+            {
+              "seconds": 0.008769667008891702,
+              "peak_process_bytes": 316473344,
+              "rows": 100000
+            }
+          ]
+        },
+        "pyarrow": {
+          "median_seconds": 0.008551624952815473,
+          "median_peak_process_bytes": 112410624,
+          "samples": [
+            {
+              "seconds": 0.008272374980151653,
+              "peak_process_bytes": 112410624,
+              "rows": 100000
+            },
+            {
+              "seconds": 0.008571874932385981,
+              "peak_process_bytes": 112623616,
+              "rows": 100000
+            },
+            {
+              "seconds": 0.008551624952815473,
+              "peak_process_bytes": 112345088,
+              "rows": 100000
+            }
+          ]
+        },
+        "polars": {
+          "median_seconds": 0.015935792005620897,
+          "median_peak_process_bytes": 139509760,
+          "samples": [
+            {
+              "seconds": 0.026308499975129962,
+              "peak_process_bytes": 138477568,
+              "rows": 100000
+            },
+            {
+              "seconds": 0.015935792005620897,
+              "peak_process_bytes": 139509760,
+              "rows": 100000
+            },
+            {
+              "seconds": 0.01511579193174839,
+              "peak_process_bytes": 139608064,
+              "rows": 100000
+            }
+          ]
+        }
+      }
+    },
+    "parquet_filter_write": {
+      "input_bytes": 622571,
+      "engines": {
+        "openkl": {
+          "median_seconds": 0.004625458037480712,
+          "median_peak_process_bytes": 316014592,
+          "samples": [
+            {
+              "seconds": 0.004921999992802739,
+              "peak_process_bytes": 315834368,
+              "rows": 25000
+            },
+            {
+              "seconds": 0.004625458037480712,
+              "peak_process_bytes": 318078976,
+              "rows": 25000
+            },
+            {
+              "seconds": 0.003949833917431533,
+              "peak_process_bytes": 316014592,
+              "rows": 25000
+            }
+          ]
+        },
+        "pyarrow": {
+          "median_seconds": 0.003739709034562111,
+          "median_peak_process_bytes": 111788032,
+          "samples": [
+            {
+              "seconds": 0.0036114579997956753,
+              "peak_process_bytes": 112033792,
+              "rows": 25000
+            },
+            {
+              "seconds": 0.003739709034562111,
+              "peak_process_bytes": 111558656,
+              "rows": 25000
+            },
+            {
+              "seconds": 0.0037810420617461205,
+              "peak_process_bytes": 111788032,
+              "rows": 25000
+            }
+          ]
+        },
+        "polars": {
+          "median_seconds": 0.003118666005320847,
+          "median_peak_process_bytes": 146030592,
+          "samples": [
+            {
+              "seconds": 0.008892958052456379,
+              "peak_process_bytes": 147292160,
+              "rows": 25000
+            },
+            {
+              "seconds": 0.003118666005320847,
+              "peak_process_bytes": 146030592,
+              "rows": 25000
+            },
+            {
+              "seconds": 0.0029232919914647937,
+              "peak_process_bytes": 143998976,
+              "rows": 25000
+            }
+          ]
+        }
+      }
+    }
+  }
+}

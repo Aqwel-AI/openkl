@@ -403,13 +403,13 @@ IDs, group skew, and schema changes.
 
 ## Performance
 
-For a file-specific comparison against PyArrow and Polars, install both libraries
-and run `PYTHONPATH=python python benchmarks/bench_file_reads.py --rows 100000 --repeats 3 --output /tmp/openkl-file-reads.json`.
-It checks all row values and order after timing. Each read runs in a fresh
-process; import memory is included in peak process RSS, while OS cache and
-library thread defaults are not controlled. Results depend on the workload. A
-[100,000-row example result](benchmarks/results/file-reads-macos-arm64-100k.json)
-includes the individual measurements and recorded environment.
+The file I/O benchmarks compare OpenKL, PyArrow and Polars at
+[100,000 rows](benchmarks/results/file-io-macos-arm64-100k.json) and
+[1 million rows](benchmarks/results/file-io-macos-arm64-1m.json) on Parquet reads,
+filter and projection, CSV ingestion, and filtered Parquet writes. Each sample runs in a fresh
+process and records elapsed time and peak RSS. The harness checks all output
+values and row order after measurement. See the [file workflows guide](docs/file_workflows.rst)
+for the reproduction command and examples of contracts, lineage and version comparison.
 
 The comparison harness defaults to OpenKL's CPU backend so its results are
 comparable with the CPU dataframe libraries. It constructs inputs once,

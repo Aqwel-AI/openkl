@@ -198,3 +198,25 @@ def test_weighted_summary_reports_means_and_discrete_quantiles():
     assert summary["mean"] == pytest.approx(23.75)
     assert list(summary["quantiles"].values()) == [10, 20, 30]
     assert summary["excluded"] == 1
+
+
+def test_clean_recipe_publishes_output_with_lineage(tmp_path):
+    source = tmp_path / "orders.csv"
+    source.write_text("id,region\n1,WEST\n2,EAST\n")
+    manifest = okl.DatasetManifest.capture(tmp_path, {"orders": "orders.csv"})
+    recipe = okl.DatasetRecipe(manifest, source="orders", steps=[
+        {"operation": "clean", "steps": [
+            {"operation": "normalize_text", "columns": "region", "case": "lower"},
+        ]},
+        {"operation": "validate", "contract": {"region": {"allowed": ["west", "east"]}}},
+    ])
+    saved = tmp_path / "recipe.json"
+    recipe.save(saved)
+    output = tmp_path / "clean.csv"
+    result = okl.DatasetRecipe.load(saved).run_to_file(tmp_path, output)
+    assert okl.read_csv(output)["region"].to_list() == ["west", "east"]
+    assert result["lineage"]["inputs"]["orders"]["sha256"] == okl.files.fingerprint(source)
+    assert [step["operation"] for step in result["lineage"]["transformations"]] == ["clean", "validate"]
+    assert result["output"]["sha256"] == okl.files.fingerprint(output)
+    with pytest.raises(FileExistsError):
+        recipe.run_to_file(tmp_path, output)

@@ -61,7 +61,7 @@ benchmarks/results/local*/
 
 # --- Maintainer-only material ------------------------------------------------
 # Research manuscripts, marketing images and scratch experiments are kept
-# outside the public repository. The following three reStructuredText guides
+# outside the public repository. The following reStructuredText guides
 # are public package documentation and are included in the source archive.
 /paper/
 /scratch/
@@ -71,6 +71,10 @@ benchmarks/results/local*/
 !/docs/API_STABILITY.rst
 !/docs/getting_started.rst
 !/docs/release_0_1_0.rst
+!/docs/licensing.rst
+!/docs/security.rst
+!/docs/file_workflows.rst
+!/docs/assets
 /ROADMAP.md
 openkl-papers.zip
 # The project website is maintained separately; scripts/generate_launch_assets.py

@@ -12,6 +12,7 @@ Start here
 
 * `Project README and usage guide <https://github.com/Aqwel-AI/openkl/blob/main/README.md>`_
 * `Getting started <https://github.com/Aqwel-AI/openkl/blob/main/docs/getting_started.rst>`_
+* `File workflows <https://github.com/Aqwel-AI/openkl/blob/main/docs/file_workflows.rst>`_
 * `API stability and support policy <https://github.com/Aqwel-AI/openkl/blob/main/docs/API_STABILITY.rst>`_
 * `Release notes <https://github.com/Aqwel-AI/openkl/blob/main/CHANGELOG.md>`_
 * `Security policy <https://github.com/Aqwel-AI/openkl/blob/main/SECURITY.md>`_

@@ -118,19 +118,14 @@ py::list compare_schema(const py::iterable& paths) {
     return result;
 }
 
-py::dict write_datasets(const py::list& datasets, const py::object& destination, py::ssize_t batch_size, const py::object& filter, const py::object& compression = py::none()) {
-    if (batch_size <= 0) throw py::value_error("batch_size must be positive");
+template <typename Produce>
+py::dict write_batches(const py::object& destination, const py::object& schema,
+                       Produce produce, const py::object& compression = py::none()) {
     auto path = path_string(destination);
     auto suffix = std::filesystem::u8path(path).extension().u8string();
     std::transform(suffix.begin(), suffix.end(), suffix.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (suffix != ".csv" && suffix != ".parquet") throw py::value_error("Output must be CSV or Parquet");
     if (!compression.is_none() && suffix != ".parquet") throw py::value_error("Compression requires a Parquet destination");
-    if (datasets.empty()) throw py::value_error("Provide at least one input file");
-    auto schema = datasets[0].attr("schema");
-    for (const auto& data : datasets) {
-        if (!data.attr("schema").attr("equals")(schema).cast<bool>())
-            throw py::value_error("Input files must have matching schemas");
-    }
     auto os = py::module_::import("os");
     py::object parent = py::module_::import("os.path").attr("dirname")(py::str(path));
     if (py::len(parent) == 0) parent = py::str(".");
@@ -143,13 +138,11 @@ py::dict write_datasets(const py::list& datasets, const py::object& destination,
         py::object module = py::module_::import(suffix == ".csv" ? "pyarrow.csv" : "pyarrow.parquet");
         if (compression.is_none()) writer = module.attr(suffix == ".csv" ? "CSVWriter" : "ParquetWriter")(name, schema);
         else writer = module.attr("ParquetWriter")(name, schema, py::arg("compression") = compression);
-        for (const auto& data : datasets) {
-            py::object scanner = data.attr("scanner")(py::arg("batch_size") = batch_size, py::arg("filter") = filter);
-            for (const auto& batch : scanner.attr("to_batches")()) {
-                writer.attr("write_batch")(batch);
-                rows += batch.attr("num_rows").cast<int64_t>();
-            }
-        }
+        produce([&](const py::object& batch) {
+            auto count = batch.attr("num_rows").cast<int64_t>();
+            if (count) writer.attr("write_batch")(batch);
+            rows += count;
+        });
         writer.attr("close")();
         writer = py::none();
         os.attr("link")(name, py::str(path));
@@ -163,6 +156,43 @@ py::dict write_datasets(const py::list& datasets, const py::object& destination,
     result["path"] = path;
     result["rows"] = rows;
     return result;
+}
+
+py::object scan_batches(const py::handle& data, py::ssize_t batch_size, const py::object& filter = py::none()) {
+    return data.attr("scanner")(py::arg("batch_size") = batch_size, py::arg("filter") = filter,
+                                py::arg("batch_readahead") = 1, py::arg("fragment_readahead") = 1)
+               .attr("to_batches")();
+}
+
+py::dict write_datasets(const py::list& datasets, const py::object& destination, py::ssize_t batch_size,
+                        const py::object& filter, const py::object& compression = py::none()) {
+    if (batch_size <= 0) throw py::value_error("batch_size must be positive");
+    if (datasets.empty()) throw py::value_error("Provide at least one input file");
+    py::object schema = datasets[0].attr("schema");
+    for (const auto& data : datasets) {
+        if (!data.attr("schema").attr("equals")(schema).cast<bool>())
+            throw py::value_error("Input files must have matching schemas");
+    }
+    return write_batches(destination, schema, [&](auto write) {
+        for (const auto& data : datasets) {
+            for (const auto& batch : scan_batches(data, batch_size, filter))
+                write(py::reinterpret_borrow<py::object>(batch));
+        }
+    }, compression);
+}
+
+template <typename Transform>
+py::dict write_transformed(const py::object& data, const py::object& output,
+                           py::ssize_t batch_size, Transform transform) {
+    if (batch_size <= 0) throw py::value_error("batch_size must be positive");
+    py::object schema = data.attr("schema");
+    auto empty = py::module_::import("pyarrow").attr("RecordBatch").attr("from_pylist")(
+        py::list(), py::arg("schema") = schema);
+    py::object output_schema = transform(empty).attr("schema");
+    return write_batches(output, output_schema, [&](auto write) {
+        for (const auto& batch : scan_batches(data, batch_size))
+            write(transform(py::reinterpret_borrow<py::object>(batch)));
+    });
 }
 py::dict convert(const py::object& source, const py::object& destination, py::ssize_t batch_size, const py::object& filter) {
     py::list datasets;
@@ -323,8 +353,7 @@ py::dict transform_columns(const py::object& source, const py::object& output,
                            const py::dict& mapping, bool rename, py::ssize_t batch_size) {
     if (batch_size <= 0) throw py::value_error("batch_size must be positive");
     auto data = dataset(source);
-    auto table = data.attr("to_table")();
-    auto schema = table.attr("schema");
+    py::object schema = data.attr("schema");
     auto names = schema.attr("names").cast<py::list>();
     auto types = py::module_::import("pyarrow");
     for (const auto& item : mapping) {
@@ -342,13 +371,11 @@ py::dict transform_columns(const py::object& source, const py::object& output,
     }
     if (rename) {
         if (py::len(py::set(names)) != py::len(names)) throw py::value_error("new column names must be unique");
-        table = table.attr("rename_columns")(names);
-    } else {
-        table = table.attr("cast")(schema, py::arg("safe") = true);
     }
-    py::list datasets;
-    datasets.append(py::module_::import("pyarrow.dataset").attr("dataset")(table));
-    return write_datasets(datasets, output, batch_size, py::none());
+    return write_transformed(data, output, batch_size, [&](const py::object& batch) {
+        return rename ? batch.attr("rename_columns")(names)
+                      : batch.attr("cast")(schema, py::arg("safe") = true);
+    });
 }
 
 py::dict write_table(const py::object& table, const py::object& output, py::ssize_t batch_size) {
@@ -547,9 +574,10 @@ bool values_equal(const py::handle& a, const py::handle& b) {
     return equal != 0;
 }
 
-py::dict compare_data(const py::object& old_path, const py::object& new_path, const py::object& keys) {
-    auto old_table = dataset(old_path).attr("to_table")();
-    auto new_table = dataset(new_path).attr("to_table")();
+py::dict compare_data(const py::object& old_path, const py::object& new_path, const py::object& keys,
+                      const py::object& projection) {
+    auto old_table = dataset(old_path).attr("to_table")(py::arg("columns") = projection);
+    auto new_table = dataset(new_path).attr("to_table")(py::arg("columns") = projection);
     auto schema = old_table.attr("schema");
     if (!schema.attr("equals")(new_table.attr("schema")).cast<bool>()) throw py::value_error("Input files must have matching schemas");
     auto names = schema.attr("names").cast<py::list>();
@@ -596,21 +624,25 @@ py::dict compare_data(const py::object& old_path, const py::object& new_path, co
 
 py::dict deduplicate(const py::object& path, const py::object& output, const py::object& keys, py::ssize_t batch_size) {
     if (batch_size <= 0) throw py::value_error("batch_size must be positive");
-    auto table = dataset(path).attr("to_table")();
-    auto key_names = normalize_keys(keys, table.attr("schema"));
-    auto rows = table.attr("select")(key_names).attr("to_pylist")().cast<py::list>();
+    auto data = dataset(path);
+    auto key_names = normalize_keys(keys, data.attr("schema"));
     py::set seen;
-    py::list selected;
-    int64_t index = 0;
-    for (const auto& item : rows) {
-        auto key = row_key(py::reinterpret_borrow<py::dict>(item), key_names);
-        if (!seen.contains(key)) { seen.add(key); selected.append(index); }
-        ++index;
-    }
+    int64_t removed = 0;
     auto arrow = py::module_::import("pyarrow");
-    auto indices = arrow.attr("array")(selected, py::arg("type") = arrow.attr("int64")());
-    auto result = write_table(table.attr("take")(indices), output, batch_size);
-    result["removed_rows"] = index - static_cast<int64_t>(py::len(selected));
+    auto result = write_transformed(data, output, batch_size, [&](const py::object& batch) {
+        auto rows = batch.attr("select")(key_names).attr("to_pylist")().cast<py::list>();
+        py::list selected;
+        int64_t index = 0;
+        for (const auto& item : rows) {
+            auto key = row_key(py::reinterpret_borrow<py::dict>(item), key_names);
+            if (seen.contains(key)) ++removed;
+            else { seen.add(key); selected.append(index); }
+            ++index;
+        }
+        auto indices = arrow.attr("array")(selected, py::arg("type") = arrow.attr("int64")());
+        return batch.attr("take")(indices);
+    });
+    result["removed_rows"] = removed;
     return result;
 }
 
@@ -719,13 +751,10 @@ py::dict inspect_outliers(const py::object& path, const std::string& column_name
     return result;
 }
 
-py::dict mask_columns(const py::object& source, const py::object& output,
-                      const py::dict& rules, py::ssize_t batch_size) {
-    if (batch_size <= 0) throw py::value_error("batch_size must be positive");
-    auto table = dataset(source).attr("to_table")();
-    auto schema = table.attr("schema");
+py::object mask_batch(py::object batch, const py::dict& rules) {
+    auto schema = batch.attr("schema");
     auto arrow = py::module_::import("pyarrow");
-    auto rows = table.attr("num_rows").cast<int64_t>();
+    auto rows = batch.attr("num_rows").cast<int64_t>();
     for (const auto& entry : rules) {
         if (!py::isinstance<py::str>(entry.first)) throw py::type_error("column names must be strings");
         if (!py::isinstance<py::dict>(entry.second)) throw py::type_error("mask rules must be dictionaries");
@@ -749,16 +778,19 @@ py::dict mask_columns(const py::object& source, const py::object& output,
             auto scalar = arrow.attr("scalar")(rule["value"], py::arg("type") = field.attr("type"));
             array = arrow.attr("repeat")(scalar, rows);
         }
-        table = table.attr("set_column")(index, field, array);
+        batch = batch.attr("set_column")(index, field, array);
     }
-    return write_table(table, output, batch_size);
+    return batch;
 }
 
-py::dict normalize_file(const py::object& source, const py::object& output,
-                        const py::dict& rules, py::ssize_t batch_size) {
-    if (batch_size <= 0) throw py::value_error("batch_size must be positive");
-    auto table = dataset(source).attr("to_table")();
-    auto schema = table.attr("schema");
+py::dict mask_columns(const py::object& source, const py::object& output,
+                      const py::dict& rules, py::ssize_t batch_size) {
+    return write_transformed(dataset(source), output, batch_size,
+                             [&](const py::object& batch) { return mask_batch(batch, rules); });
+}
+
+py::object normalize_batch(py::object batch, const py::dict& rules) {
+    auto schema = batch.attr("schema");
     auto types = py::module_::import("pyarrow.types");
     auto compute = py::module_::import("pyarrow.compute");
     for (const auto& entry : rules) {
@@ -776,12 +808,18 @@ py::dict normalize_file(const py::object& source, const py::object& output,
             if (name != "trim" && name != "lower") throw py::value_error("supported normalization rules are trim and lower");
             if (!py::isinstance<py::bool_>(option.second)) throw py::type_error("normalization options must be booleans");
         }
-        auto column = table.attr("column")(index);
+        auto column = batch.attr("column")(index);
         if (options.contains("trim") && options["trim"].cast<bool>()) column = compute.attr("utf8_trim_whitespace")(column);
         if (options.contains("lower") && options["lower"].cast<bool>()) column = compute.attr("utf8_lower")(column);
-        table = table.attr("set_column")(index, field, column);
+        batch = batch.attr("set_column")(index, field, column);
     }
-    return write_table(table, output, batch_size);
+    return batch;
+}
+
+py::dict normalize_file(const py::object& source, const py::object& output,
+                        const py::dict& rules, py::ssize_t batch_size) {
+    return write_transformed(dataset(source), output, batch_size,
+                             [&](const py::object& batch) { return normalize_batch(batch, rules); });
 }
 
 py::dict extract_errors(const py::object& source, const py::object& output_dir,
@@ -912,11 +950,11 @@ py::dict reconcile_schema(const py::iterable& paths, const py::object& output,
     if (columns_policy != "union" && columns_policy != "exact") throw py::value_error("columns_policy must be union or exact");
     if (type_policy != "safe" && type_policy != "exact") throw py::value_error("type_policy must be safe or exact");
     auto arrow = py::module_::import("pyarrow");
-    py::list tables, schemas;
+    py::list datasets, schemas;
     py::object first = py::none();
     for (const auto& path : paths) {
-        auto table = dataset(py::reinterpret_borrow<py::object>(path)).attr("to_table")();
-        auto schema = table.attr("schema");
+        auto data = dataset(py::reinterpret_borrow<py::object>(path));
+        auto schema = data.attr("schema");
         auto names = schema.attr("names").cast<py::list>();
         if (py::len(py::set(names)) != py::len(names)) throw py::value_error("duplicate column names are unsupported");
         if (first.is_none()) first = schema;
@@ -932,25 +970,42 @@ py::dict reconcile_schema(const py::iterable& paths, const py::object& output,
                 }
             }
         }
-        tables.append(table); schemas.append(schema);
+        datasets.append(data); schemas.append(schema);
     }
-    if (tables.empty()) throw py::value_error("Provide at least one input file");
+    if (datasets.empty()) throw py::value_error("Provide at least one input file");
     auto merged = arrow.attr("unify_schemas")(schemas, py::arg("promote_options") = type_policy == "safe" ? "permissive" : "default");
-    py::list aligned;
-    auto compute = py::module_::import("pyarrow.compute");
-    for (const auto& table : tables) {
-        py::list columns;
-        auto original_schema = table.attr("schema");
-        for (const auto& field : merged) {
-            auto name = field.attr("name");
-            int index = original_schema.attr("get_field_index")(name).cast<int>();
-            if (index < 0) columns.append(arrow.attr("nulls")(table.attr("num_rows"), py::arg("type") = field.attr("type")));
-            else columns.append(compute.attr("cast")(table.attr("column")(index), py::arg("target_type") = field.attr("type"), py::arg("safe") = true));
+    if (columns_policy == "union") {
+        for (py::ssize_t i = 0; i < static_cast<py::ssize_t>(py::len(merged)); ++i) {
+            auto field = merged.attr("field")(i);
+            if (field.attr("nullable").cast<bool>()) continue;
+            for (const auto& schema : schemas) {
+                if (schema.attr("get_field_index")(field.attr("name")).cast<int>() < 0) {
+                    merged = merged.attr("set")(i, field.attr("with_nullable")(true));
+                    break;
+                }
+            }
         }
-        aligned.append(arrow.attr("Table").attr("from_arrays")(columns, py::arg("schema") = merged));
     }
-    auto combined = arrow.attr("concat_tables")(aligned);
-    auto report = write_table(combined, output, batch_size);
+    auto compute = py::module_::import("pyarrow.compute");
+    auto report = write_batches(output, merged, [&](auto write) {
+        for (const auto& data : datasets) {
+            auto original_schema = data.attr("schema");
+            std::vector<int> indices;
+            for (const auto& field : merged)
+                indices.push_back(original_schema.attr("get_field_index")(field.attr("name")).cast<int>());
+            for (const auto& batch : scan_batches(data, batch_size)) {
+                py::list columns;
+                size_t position = 0;
+                for (const auto& field : merged) {
+                    int index = indices[position++];
+                    auto type = field.attr("type");
+                    if (index < 0) columns.append(arrow.attr("nulls")(batch.attr("num_rows"), py::arg("type") = type));
+                    else columns.append(compute.attr("cast")(batch.attr("column")(index), py::arg("target_type") = type, py::arg("safe") = true));
+                }
+                write(arrow.attr("RecordBatch").attr("from_arrays")(columns, py::arg("schema") = merged));
+            }
+        }
+    });
     report["schema"] = merged;
     return report;
 }
@@ -1222,7 +1277,8 @@ void bind_file_operations(py::module_& m) {
     m.def("_file_mask_columns", &mask_columns, py::arg("path"), py::arg("output"), py::arg("rules"), py::arg("batch_size"));
     m.def("_file_inspect_outliers", &inspect_outliers, py::arg("path"), py::arg("column"), py::arg("multiplier"));
     m.def("_file_split", &split_file, py::arg("source"), py::arg("output_dir"), py::arg("rows"), py::arg("format"), py::arg("batch_size"));
-    m.def("_file_compare_data", &compare_data, py::arg("old"), py::arg("new"), py::arg("keys"));
+    m.def("_file_compare_data", &compare_data, py::arg("old"), py::arg("new"), py::arg("keys"),
+          py::arg("projection") = py::none());
     m.def("_file_deduplicate", &deduplicate, py::arg("path"), py::arg("output"), py::arg("keys"), py::arg("batch_size"));
     m.def("_file_check_constraints", &check_constraints, py::arg("path"), py::arg("rules"));
     m.def("_file_audit", &audit_file, py::arg("path"), py::arg("rules"), py::arg("batch_size"));

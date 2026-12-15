@@ -1,6 +1,7 @@
 import sys
 import os
 import numpy as np
+import pytest
 
 # Add python path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../../python")))
@@ -1118,7 +1119,8 @@ def test_jit_compilation_and_udfs():
 
 
 def test_lakehouse_connectors():
-    """Verify Modern Cloud Lakehouse Connectors (Delta Lake & Apache Iceberg)."""
+    """Verify Delta Lake writes, time travel and projection."""
+    pytest.importorskip("deltalake")
     import tempfile
     import shutil
 
@@ -1175,19 +1177,21 @@ def test_lakehouse_connectors():
         assert df_lazy_res.columns == ["user", "amount"]
         print("  [✓] Lazy Delta table scan with DAG pushdown works")
 
-        # 7. Iceberg fallback directory scanning
-        iceberg_dir = os.path.join(tmp_dir, "iceberg_sales")
-        os.makedirs(os.path.join(iceberg_dir, "data"), exist_ok=True)
-        os.makedirs(os.path.join(iceberg_dir, "metadata"), exist_ok=True)
-        df1.to_parquet(os.path.join(iceberg_dir, "data", "part-001.parquet"))
-        df_ice = okl.read_iceberg(iceberg_dir)
-        assert len(df_ice) == 4
-        assert df_ice.columns == ["id", "user", "amount"]
-        print("  [✓] Apache Iceberg manifest scanning works")
-
-        print("[PASS] Modern Cloud Lakehouse Connectors (Delta Lake & Apache Iceberg ACID, Time Travel, Scans)")
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def test_iceberg_directory_fallback(tmp_path):
+    pytest.importorskip("pyarrow")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "metadata").mkdir()
+    okl.DataFrame({"id": [1, 2], "amount": [100.5, 250.0]}).to_parquet(
+        str(tmp_path / "data" / "part-001.parquet")
+    )
+    frame = okl.read_iceberg(str(tmp_path))
+    assert frame.columns == ["id", "amount"]
+    np.testing.assert_array_equal(frame["id"].to_numpy(), [1, 2])
+    np.testing.assert_allclose(frame["amount"].to_numpy(), [100.5, 250.0])
 
 
 def test_multi_gpu_and_device_orchestration():
@@ -2030,7 +2034,8 @@ def test_ml_engine_phase24():
     print(f"  [✓] RidgeRegression achieved R^2 = {r2:.4f}")
 
     # 4. Logistic Regression Classifier
-    X_clf = np.vstack([np.random.randn(50, 2) + 2.0, np.random.randn(50, 2) - 2.0])
+    rng = np.random.default_rng(42)
+    X_clf = np.vstack([rng.standard_normal((50, 2)) + 2.0, rng.standard_normal((50, 2)) - 2.0])
     y_clf = np.array([1] * 50 + [0] * 50)
     clf_df = okl.DataFrame({"x1": X_clf[:, 0], "x2": X_clf[:, 1]})
     y_clf_s = okl.Series(y_clf, name="label")
@@ -2043,9 +2048,9 @@ def test_ml_engine_phase24():
 
     # 5. KMeans Clustering
     km_data = np.vstack([
-        np.random.randn(30, 2) + np.array([0.0, 0.0]),
-        np.random.randn(30, 2) + np.array([10.0, 10.0]),
-        np.random.randn(30, 2) + np.array([20.0, 0.0])
+        rng.standard_normal((30, 2)) + np.array([0.0, 0.0]),
+        rng.standard_normal((30, 2)) + np.array([10.0, 10.0]),
+        rng.standard_normal((30, 2)) + np.array([20.0, 0.0])
     ])
     km_df = okl.DataFrame({"x": km_data[:, 0], "y": km_data[:, 1]})
     kmeans = okl.KMeans(n_clusters=3, max_iter=50)

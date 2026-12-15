@@ -426,6 +426,17 @@ def apply_series_udf(series: Any,
     raise ValueError(f"Unable to execute function with engine={engine}")
 
 
+class _UDFRow(list):
+    """Provide column-name lookup alongside the native positional row API."""
+
+    def __init__(self, values, positions):
+        super().__init__(values)
+        self._positions = positions
+
+    def __getitem__(self, key):
+        return super().__getitem__(self._positions[key] if isinstance(key, str) else key)
+
+
 def apply_dataframe_rows(df: Any,
                          func_or_expr: Union[Callable, str],
                          columns: Optional[Sequence[str]] = None,
@@ -510,7 +521,10 @@ def apply_dataframe_rows(df: Any,
     # 3. Vectorized / C++ Fallback Execution
     if callable(func_or_expr):
         out_dt = _openkl.DataType.Float32 if out_dtype in ("float32", "float") else _openkl.DataType.Float64
-        col_res = _openkl.apply_row_udf(df._tbl, cols, func_or_expr, out_dt)
+        positions = {name: index for index, name in enumerate(cols)}
+        col_res = _openkl.apply_row_udf(
+            df._tbl, cols, lambda values: func_or_expr(_UDFRow(values, positions)), out_dt
+        )
         return Series(col_res)
 
     raise ValueError(f"Unable to execute row transform with engine={engine}")

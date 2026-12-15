@@ -1,5 +1,6 @@
 include CMakeLists.txt LICENSE NOTICE README.rst
 include docs/getting_started.rst docs/API_STABILITY.rst docs/release_0_1_0.rst
+include docs/licensing.rst docs/security.rst docs/file_workflows.rst SECURITY.md
 recursive-include licenses *.txt
 include python/bindings.cpp python/file_bindings.cpp
 recursive-include include *.h *.hpp

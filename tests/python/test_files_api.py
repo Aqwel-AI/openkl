@@ -616,3 +616,77 @@ def test_repair_csv_preserves_multiline_text(tmp_path):
     assert report['kept_rows'] == 2 and report['skipped_rows'] == 0
     with output.open(newline='', encoding='utf-8') as stream:
         assert list(pycsv.reader(stream)) == [['id', 'note'], ['001', 'hello\nworld'], ['002', 'ok']]
+
+
+def test_streaming_cast_failure_keeps_destination_unpublished(tmp_path):
+    source, output = tmp_path / 'source.parquet', tmp_path / 'output.parquet'
+    pq.write_table(pa.table({'id': [1, 2, 1000]}), source)
+    with pytest.raises(pa.ArrowInvalid):
+        files.cast_columns(source, output, types={'id': pa.int8()}, batch_size=1)
+    assert not output.exists()
+    assert not list(tmp_path.glob('.openkl-*'))
+
+    assert files.rename_columns(source, output, mapping={'id': 'key'}, batch_size=1)['rows'] == 3
+    assert pq.read_table(output).to_pydict() == {'key': [1, 2, 1000]}
+
+
+def test_reconcile_union_null_fills_an_absent_required_field(tmp_path):
+    old, new, output = (tmp_path / name for name in ('old.parquet', 'new.parquet', 'union.parquet'))
+    schema = pa.schema([pa.field('id', pa.int64(), nullable=False)])
+    pq.write_table(pa.Table.from_pydict({'id': [1]}, schema=schema), old)
+    pq.write_table(pa.table({'label': ['new']}), new)
+    report = files.reconcile_schema([old, new], output, batch_size=1)
+    assert report['schema'].field('id').nullable
+    assert pq.read_table(output).to_pydict() == {'id': [1, None], 'label': [None, 'new']}
+
+
+def test_version_report_contract_and_html(tmp_path):
+    old, new = tmp_path / 'old.parquet', tmp_path / '<new>.parquet'
+    pq.write_table(pa.table({'id': [1, 2], 'text': ['before', 'gone'], 'legacy': [1, 2]}), old)
+    pq.write_table(pa.table({'text': ['<script>', None], 'id': [1, 3], 'flag': [True, False]}), new)
+    diff = files.compare_versions(old, new, keys='id', batch_size=1)
+    assert diff['schema']['added_columns'] == ['flag']
+    assert diff['schema']['missing_columns'] == ['legacy']
+    assert diff['schema']['column_order_changed']
+    assert diff['rows']['changed'][0]['after']['text'] == '<script>'
+    assert diff['rows']['added'] == [{'id': 3, 'text': None}]
+    assert diff['rows']['removed'] == [{'id': 2, 'text': 'gone'}]
+    assert diff['quality']['null_deltas'] == {'id': 0, 'text': 1}
+
+    report = files.validate_contract(new, contract={
+        'id': {'dtype': 'int64', 'unique': True, 'min': 2},
+        'text': {'not_null': True},
+        'legacy': {'required': False},
+        'expected': {},
+    })
+    assert not report['valid']
+    assert report['schema_failures'] == [{'column': 'expected', 'rule': 'required'}]
+    assert report['constraints']['id']['min_violations'] == 1
+    assert report['constraints']['text']['null_count'] == 1
+
+    page = files.audit_report(new, keys=iter(['id']), previous=old)
+    assert '<script>' not in page and '&lt;script&gt;' in page
+    assert '<summary>Duplicate keys</summary>' in page
+
+
+def test_filesystem_scan_and_incremental_conversion(data, tmp_path):
+    import pyarrow.dataset as ds
+    from pyarrow.fs import LocalFileSystem
+
+    options = {'filesystem': LocalFileSystem(), 'columns': ['value'],
+               'filter': ds.field('id') == 2, 'batch_size': 1}
+    batches = files.read_batches(data, **options)
+    assert pa.Table.from_batches(list(batches)).to_pydict() == {'value': ['c']}
+    scan = files.scan_diagnostics(data, **options)
+    assert scan['rows'] == 1 and scan['columns'] == ['value'] and scan['device'] == 'cpu'
+
+    outputs = tmp_path / 'outputs'
+    first = files.convert_changed([data], outputs, batch_size=1)[str(data.resolve())]
+    assert first['converted']
+    second = files.convert_changed([data], outputs)[str(data.resolve())]
+    assert not second['converted'] and second['path'] == first['path']
+    pq.write_table(pa.table({'id': [8]}), data)
+    latest = files.convert_changed([data], outputs)[str(data.resolve())]
+    assert latest['converted'] and latest['path'] != first['path']
+    assert pq.read_table(latest['path']).to_pydict() == {'id': [8]}
+    assert files.convert_changed([], outputs) == {}
