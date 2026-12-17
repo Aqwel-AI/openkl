@@ -19,6 +19,9 @@ Highlights
   CPU is the qualified baseline; availability does not mean every operation
   executes on an accelerator.
 * Reproducible benchmark scripts for common operations and custom workflows.
+* Per-operator query reports, strict device contexts for qualified NDArray
+  kernels, and CPU disk-backed lazy joins, grouping and sorting. See the
+  `execution guide <execution.rst>`_ and `capability matrix <CAPABILITIES.rst>`_.
 
 Behavior and compatibility
 --------------------------
@@ -35,9 +38,12 @@ Known limits
 ------------
 
 * CUDA and HIP are not yet hardware-qualified; native Windows is unsupported.
-* SQL joins, ``HAVING``, and unsupported expressions use the SQLite fallback.
-* Data larger than RAM requires the explicit disk-backed path and can be much
-  slower than in-memory execution.
+* SQL has a native subset of qualified inner joins and ``HAVING``. Unsupported
+  query shapes and expressions use the in-memory SQLite fallback.
+* Larger-than-RAM queries require a supported batch/disk path. Lazy
+  ``collect_batches(spill=True)`` uses SQLite files for joins, grouping and
+  sorting. Batch budgets do not cap process RSS; eager collection still
+  materializes intermediates.
 * The broader analytics, storage, ML, vector, distributed, and research APIs
   have feature-specific maturity and dependency limits.
 

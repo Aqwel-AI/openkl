@@ -89,13 +89,31 @@ def from_polars(pl_obj: Any, device: str = "auto") -> Any:
 
 def to_pandas(obj: Any) -> Any:
     """
-    Zero-copy convert an OpenKL DataFrame or Series into a Pandas DataFrame or Series.
+    Convert to pandas, sharing non-null numeric buffers where possible.
+    Applying validity masks to nullable columns requires a copy.
     """
     if not _HAS_PANDAS:
         raise ImportError("pandas is required for to_pandas. Please install pandas.")
 
     from .dataframe import DataFrame
     from .series import Series
+
+    def values_with_nulls(series):
+        values = series.to_numpy()
+        mask = np.asarray(series.is_null().to_numpy(), dtype=bool)
+        if not mask.any():
+            return values
+        if values.dtype.kind in "iu":
+            prefix = "UInt" if values.dtype.kind == "u" else "Int"
+            result = pd.array(values, dtype=f"{prefix}{values.dtype.itemsize * 8}")
+            result[mask] = pd.NA
+        elif values.dtype.kind == "b":
+            result = pd.array(values, dtype="boolean")
+            result[mask] = pd.NA
+        else:
+            result = values.copy() if values.dtype.kind in "fMm" else values.astype(object)
+            result[mask] = np.nan if values.dtype.kind == "f" else np.datetime64("NaT") if values.dtype.kind == "M" else None
+        return result
 
     if isinstance(obj, DataFrame):
         cols_dict = {}
@@ -106,7 +124,7 @@ def to_pandas(obj: Any) -> Any:
                 codes = s.cat.codes.to_numpy()
                 cols_dict[c] = pd.Categorical.from_codes(codes, categories=cats, ordered=s.cat.ordered)
             else:
-                cols_dict[c] = s.to_numpy()
+                cols_dict[c] = values_with_nulls(s)
         idx = getattr(obj, "_index", None)
         if callable(idx) or not isinstance(idx, (list, tuple, np.ndarray)):
             idx = None
@@ -124,9 +142,9 @@ def to_pandas(obj: Any) -> Any:
             cat_data = pd.Categorical.from_codes(codes, categories=cats, ordered=obj.cat.ordered)
             return pd.Series(cat_data, index=idx, name=obj.name)
         try:
-            return pd.Series(obj.to_numpy(), index=idx, name=obj.name, copy=False)
+            return pd.Series(values_with_nulls(obj), index=idx, name=obj.name, copy=False)
         except TypeError:
-            return pd.Series(obj.to_numpy(), index=idx, name=obj.name)
+            return pd.Series(values_with_nulls(obj), index=idx, name=obj.name)
     raise TypeError(f"Expected OpenKL DataFrame or Series, got {type(obj)}")
 
 

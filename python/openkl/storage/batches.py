@@ -82,7 +82,8 @@ def write_partitioned_parquet(data, output_dir, *, by, rows_per_file=250_000,
                           name="partitioned_parquet")
 
 
-def write_lazy_parquet(lazy_frame, path, *, batch_size=65536, compression="snappy"):
+def write_lazy_parquet(lazy_frame, path, *, batch_size=65536, compression="snappy",
+                       spill=False, memory_budget_bytes=None, temp_dir=None):
     """Write a supported LazyFrame plan batch by batch and atomically publish it."""
     import pyarrow as pa
     import pyarrow.parquet as pq
@@ -97,12 +98,14 @@ def write_lazy_parquet(lazy_frame, path, *, batch_size=65536, compression="snapp
         raise FileExistsError(path)
     temporary = None
     rows = 0
+    writer = None
+    batches = lazy_frame.collect_batches(batch_size=batch_size, spill=spill,
+                                        memory_budget_bytes=memory_budget_bytes, temp_dir=temp_dir)
     try:
         with NamedTemporaryFile(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent, delete=False) as file:
             temporary = Path(file.name)
-        writer = None
         schema = None
-        for frame in lazy_frame.collect_batches(batch_size=batch_size):
+        for frame in batches:
             table = frame.to_arrow()
             if writer is None:
                 schema = table.schema
@@ -114,9 +117,14 @@ def write_lazy_parquet(lazy_frame, path, *, batch_size=65536, compression="snapp
         if writer is None:
             raise ValueError("Cannot publish an empty lazy result without a known output schema")
         writer.close()
+        writer = None
         os.replace(temporary, path)
     except Exception:
+        if writer is not None:
+            writer.close()
         if temporary is not None:
             temporary.unlink(missing_ok=True)
         raise
+    finally:
+        batches.close()
     return WorkflowReport({"path": str(path), "rows": rows}, name="lazy_parquet_sink")

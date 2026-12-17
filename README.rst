@@ -14,6 +14,8 @@ Start here
 * `Getting started <https://github.com/Aqwel-AI/openkl/blob/main/docs/getting_started.rst>`_
 * `File workflows <https://github.com/Aqwel-AI/openkl/blob/main/docs/file_workflows.rst>`_
 * `API stability and support policy <https://github.com/Aqwel-AI/openkl/blob/main/docs/API_STABILITY.rst>`_
+* `Execution reports, strict devices and disk batches <https://github.com/Aqwel-AI/openkl/blob/main/docs/execution.rst>`_
+* `Operation and backend capabilities <https://github.com/Aqwel-AI/openkl/blob/main/docs/CAPABILITIES.rst>`_
 * `Release notes <https://github.com/Aqwel-AI/openkl/blob/main/CHANGELOG.md>`_
 * `Security policy <https://github.com/Aqwel-AI/openkl/blob/main/SECURITY.md>`_
 * `Contributing <https://github.com/Aqwel-AI/openkl/blob/main/CONTRIBUTING.md>`_

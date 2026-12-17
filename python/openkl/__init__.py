@@ -1167,7 +1167,7 @@ from . import pyplot
 from .pyplot import figure, subplots
 
 from . import profiler
-from .profiler import profile, autotune
+from .profiler import ProfileSession, profile, autotune
 
 from . import stream
 from .stream import Stream, Event, stream as stream_ctx, current_stream, default_stream
@@ -1204,6 +1204,7 @@ __all__.extend([
     "set_device_thresholds",
     "reset_device_thresholds",
     "profile",
+    "ProfileSession",
     "autotune",
     "profiler",
     "Stream",

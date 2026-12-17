@@ -1215,6 +1215,7 @@ static std::shared_ptr<NDArray> apply_binary_op(const NDArray& a_in, const NDArr
         profile.event.estimated_transfer_bytes = decision.transfer_bytes;
     }
 
+    if (DeviceContextManager::strict_device()) dev = DeviceContextManager::get_thread_device();
     auto [a_aligned, b_aligned] = DeviceCoExecutionManager::instance().prepare_operands(*a_bc, *b_bc, dev);
 
     auto a_cast = (a_aligned->dtype() == target_dtype) ? a_aligned : a_aligned->astype(target_dtype, false);
@@ -1347,6 +1348,7 @@ static std::shared_ptr<NDArray> apply_binary_op(const NDArray& a_in, const NDArr
     }
 #endif
 
+    DeviceContextManager::require_execution_device(DeviceType::CPU, operation);
     if (dev != DeviceType::CPU) profile.event.fallback_reason = "no native kernel for operation, dtype, or layout";
     switch (target_dtype) {
 #if OPENKL_HAS_NATIVE_FP16

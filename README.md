@@ -28,7 +28,7 @@
 
 OpenKL is a columnar analytics library for Python, built on a C++17 core. It combines arrays, DataFrames and SQL with tools for inspecting data, validating pipelines and explaining results. Use it from Python or its interactive terminal workspace.
 
-The CPU is the baseline backend. Selected operations can also run on Apple Metal, NVIDIA CUDA and experimental AMD HIP backends. When an operation has no supported device kernel, OpenKL falls back to the CPU; profiler events show where it ran.
+The CPU is the baseline backend. Selected operations can also run on Apple Metal, NVIDIA CUDA and experimental AMD HIP backends. When an operation has no supported device kernel, OpenKL falls back to the CPU; profiler events show where it ran. By default, CPU fallback is allowed. An explicit strict device context rejects unsupported compute instead.
 
 > **Status: 0.1.0 alpha.** The CPU path on macOS and Linux is the qualified baseline. CUDA and HIP kernels exist but are not yet qualified on hardware, and native Windows is not supported (use WSL2). See [Devices](#devices) and [Limitations](#limitations) for the current scope.
 
@@ -177,6 +177,16 @@ lost its match.
 ```sh
 PYTHONPATH=python python examples/13_explain_revenue_change.py
 ```
+
+For a complete CSV-to-audit walkthrough, run:
+
+```sh
+PYTHONPATH=python python examples/15_revenue_audit_showcase.py --output /tmp/revenue-audit
+```
+
+Open `/tmp/revenue-audit/index.html` to inspect validation failures, rejected
+orders, grouped totals, source-row explanations and execution reports. Both
+snapshots are checked independently against pandas. The script requires pandas.
 
 - Use `df.custom.split_contract(contract)` to get accepted rows in `data`,
   rejected rows in `rejected`, and the associated rule failures. A batch-level
@@ -401,6 +411,52 @@ The `openkl.testing` module provides `assert_frame_equal` for scalar
 DataFrames and `make_data_fixture` for seeded snapshots with nulls, duplicate
 IDs, group skew, and schema changes.
 
+## Inspect execution and control fallback
+
+```python
+query = events.lazy().groupby("customer").agg({"amount": "sum"})
+report = query.analyze(device="cpu")  # executes once; result is report["data"]
+report.to_json("query.json")
+report.to_html("query.html")
+print(query.explain(analyze=True, device="cpu"))  # executes another measurement
+
+# Requires the requested backend to be available and a supported native kernel.
+with okl.device("metal", strict=True):
+    a = okl.array([1, 2], dtype="float32", device="metal")
+    print((a + a).to_numpy())
+```
+
+Query reports include per-node input/output rows, host wall time, numeric output
+buffer sizes and recorded device/fallback events. Unknown measurements stay
+unknown; output size is not peak memory. `session.execution_report()` exports
+array/workflow events and named stages, including events outside stages.
+
+Strict GPU mode qualifies NDArray array-array arithmetic and 2-D float32 matrix
+multiplication; other compute methods conservatively raise. Transfers and
+readback remain allowed. See the [execution guide](docs/execution.rst) and
+[capability matrix](docs/CAPABILITIES.rst) for the exact scope.
+
+## Stream blocking operations through disk
+
+```python
+query = (okl.scan_parquet("orders.parquet")
+         .join(okl.scan_parquet("customers.parquet"), on="customer")
+         .groupby("region").agg({"amount": "sum"}))
+batches = query.collect_batches(batch_size=4096, spill=True,
+                                memory_budget_bytes=8 * 1024 * 1024)
+try:
+    for batch in batches:
+        print(batch)
+finally:
+    batches.close()
+```
+
+This explicit CPU path uses temporary SQLite files for joins, grouping and
+sorting; install `openkl[cloud]` for PyArrow. It yields bounded output batches
+and cleans up on completion, errors or iterator close. The budget checks batch
+payloads and configures SQLite's cache; it is not a hard process-memory limit.
+See the [execution guide](docs/execution.rst) for supported types and semantics.
+
 ## Performance
 
 The file I/O benchmarks compare OpenKL, PyArrow and Polars at
@@ -585,15 +641,15 @@ The repository also contains research modules (for example machine-learning, ser
 
 ## Limitations
 
-- **Data larger than RAM**: `DiskDataset` and selected `LazyFrame.collect_batches` plans support batch processing. Streaming does not cover every operation, and `DiskDataset` can be much slower than in-memory execution.
-- **SQL**: supported queries run natively; unsupported joins, expressions and other queries fall back to SQLite.
+- **Data larger than RAM** can use `DiskDataset` or supported `LazyFrame.collect_batches` plans. `spill=True` adds CPU disk-backed joins, grouped aggregates and sorting through SQLite. Eager `collect`/`analyze` still materialize intermediates; batch payload limits do not cap process RSS.
+- **SQL** supports a native subset of qualified inner joins and `HAVING`; unsupported query shapes and expressions use the in-memory SQLite fallback. This differs from the explicit lazy disk spill path.
 - **GPU**: CUDA and HIP are not yet qualified on hardware, and unsupported operations fall back to the CPU.
 - **Platforms**: native Windows is not supported; use WSL2.
 - **API**: OpenKL is pre-1.0, so minor versions may change the API. It does not aim to reproduce all of pandas.
 
 ## Documentation
 
-Start with the [Getting Started guide](docs/getting_started.rst). The [API stability and support policy](docs/API_STABILITY.rst) explains the alpha compatibility status and tested platform matrix. This README covers usage, devices, performance and limitations. See [CHANGELOG.md](CHANGELOG.md) for release notes and [SECURITY.md](SECURITY.md) for security reporting. Examples and notebooks are available in [examples](examples/).
+Start with the [Getting Started guide](docs/getting_started.rst). The [execution guide](docs/execution.rst) covers reports, strict devices and disk batches; the [capability matrix](docs/CAPABILITIES.rst) lists execution paths. The [API stability and support policy](docs/API_STABILITY.rst) explains the alpha compatibility status and tested platform matrix. See [CHANGELOG.md](CHANGELOG.md) for release notes and [SECURITY.md](SECURITY.md) for security reporting. Examples and notebooks are available in [examples](examples/).
 
 ## Contributing
 

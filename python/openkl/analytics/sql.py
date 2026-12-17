@@ -134,6 +134,8 @@ def sql(query: str, **tables) -> DataFrame:
     Tables and tensors referenced in the query can be passed explicitly via keyword arguments
     or are automatically discovered from the caller's local/global scope.
     """
+    from ..device_context import require_cpu
+    require_cpu("sql")
     try:
         from .. import _openkl
     except ImportError:

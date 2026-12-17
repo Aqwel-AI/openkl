@@ -1,4 +1,5 @@
 #include "openkl/core/buffer.hpp"
+#include "openkl/device/context.hpp"
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>
@@ -89,6 +90,7 @@ void Buffer::synchronize(const std::shared_ptr<Completion>& except) const {
 }
 
 void Buffer::allocate() {
+    const auto requested_device = device_;
     if (size_ == 0) {
         data_ = nullptr;
         native_handle_ = nullptr;
@@ -132,6 +134,8 @@ void Buffer::allocate() {
     }
 #endif
 
+    if (requested_device != DeviceType::CPU && requested_device != DeviceType::Auto)
+        DeviceContextManager::require_execution_device(DeviceType::CPU, "device allocation");
     device_ = DeviceType::CPU; // Report the actual allocation after an unavailable-backend fallback.
     // Standard 64-byte aligned CPU allocation
 #if defined(_MSC_VER)

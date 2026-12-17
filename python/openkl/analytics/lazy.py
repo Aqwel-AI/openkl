@@ -1,10 +1,9 @@
 """
 OpenKL lazy query plans (LazyFrame).
 
-Records a logical plan and applies projection and predicate pushdown before
-running it. Execution is still eager per plan node: each node produces a full
-in-memory DataFrame, and scans read whole files. It is not a streaming or
-larger-than-RAM engine yet; see ``docs/out_of_core_architecture.rst``.
+Records a logical plan and applies projection pushdown before eager collection.
+``collect_batches`` streams supported sources and transformations, with optional
+CPU disk-backed joins, sorting and aggregation. See ``docs/execution.rst``.
 """
 
 import os
@@ -58,9 +57,10 @@ class CSVScan(LogicalNode):
     def get_output_columns(self):
         if self.projection:
             return list(self.projection)
-        # Probe first row to get columns
-        sample = read_csv(self.filepath, delimiter=self.delimiter, has_header=self.has_header)
-        return list(sample.columns)
+        import csv
+        with open(self.filepath, newline="", encoding="utf-8-sig") as source:
+            first = next(csv.reader(source, delimiter=self.delimiter), [])
+        return [name.strip() for name in first] if self.has_header else [f"col_{i}" for i in range(len(first))]
 
     def explain(self, depth=0):
         indent = "  " * depth
@@ -80,8 +80,9 @@ class ParquetScan(LogicalNode):
     def get_output_columns(self):
         if self.projection:
             return list(self.projection)
-        sample = read_parquet(self.filepath)
-        return list(sample.columns)
+        import pyarrow.parquet as pq
+        with pq.ParquetFile(self.filepath) as reader:
+            return reader.schema_arrow.names
 
     def explain(self, depth=0):
         indent = "  " * depth
@@ -290,6 +291,18 @@ def _normalize_expr(e):
     return lit(e)
 
 
+def _copy_plan(node):
+    """Copy plan nodes while retaining input frames and expression objects."""
+    import copy
+    result = copy.copy(node)
+    if hasattr(node, "input_node"):
+        result.input_node = _copy_plan(node.input_node)
+    if isinstance(node, JoinNode):
+        result.left_node = _copy_plan(node.left_node)
+        result.right_node = _copy_plan(node.right_node)
+    return result
+
+
 # =============================================================================
 # Query Optimizer Passes (Projection Pushdown & Predicate Pushdown)
 # =============================================================================
@@ -351,12 +364,12 @@ class QueryOptimizer:
             needed_left = set(node.left_node.get_output_columns())
             needed_right = set(node.right_node.get_output_columns())
             if node.on:
-                needed_left.add(node.on)
-                needed_right.add(node.on)
+                needed_left.update([node.on] if isinstance(node.on, str) else node.on)
+                needed_right.update([node.on] if isinstance(node.on, str) else node.on)
             if node.left_on:
-                needed_left.add(node.left_on)
+                needed_left.update([node.left_on] if isinstance(node.left_on, str) else node.left_on)
             if node.right_on:
-                needed_right.add(node.right_on)
+                needed_right.update([node.right_on] if isinstance(node.right_on, str) else node.right_on)
             node.left_node = cls.pushdown_projections(node.left_node, required_columns=needed_left)
             node.right_node = cls.pushdown_projections(node.right_node, required_columns=needed_right)
             return node
@@ -470,10 +483,13 @@ class LazyFrame:
         """Limit result to the first n rows."""
         return self.limit(n)
 
-    def explain(self, optimized=True):
+    def explain(self, optimized=True, *, analyze=False, device="auto"):
         """
         Print and return the ASCII logical or optimized execution plan DAG.
         """
+        if analyze:
+            from .execution import format_execution
+            return format_execution(self.analyze(device=device, optimized=optimized))
         if optimized:
             opt_plan = QueryOptimizer.optimize(self._plan)
             desc = "=== OpenKL Optimized Query Plan (Physical DAG) ===\n" + opt_plan.explain()
@@ -481,126 +497,34 @@ class LazyFrame:
             desc = "=== OpenKL Logical Query Plan (Unoptimized AST) ===\n" + self._plan.explain()
         return desc
 
+    def analyze(self, *, device="auto", optimized=True):
+        """Execute once and return data, plan, per-node row counts and telemetry."""
+        from .execution import analyze
+        return analyze(self, device=device, optimized=optimized)
+
     def collect(self, device="auto") -> DataFrame:
         """
         Optimize the plan (pushdown rules), run each node, and return an eager DataFrame.
         The full result and intermediate results are materialized in memory.
         """
+        from ..device_context import require_cpu
+        require_cpu("LazyFrame.collect")
         # Run optimization passes (Projection Pushdown & Predicate Pushdown)
         optimized_plan = QueryOptimizer.optimize(self._plan)
         return optimized_plan.execute(device=device)
 
-    def collect_batches(self, *, batch_size=65536, device="cpu", memory_budget_bytes=None):
+    def collect_batches(self, *, batch_size=65536, device="cpu", memory_budget_bytes=None,
+                        spill=False, temp_dir=None):
         """Stream supported scan/filter/projection/with-column/limit plans.
 
-        Each yielded frame is bounded by ``batch_size`` rows. Joins, sorting,
-        and grouped aggregation currently require eager ``collect``.
+        Each yielded frame is bounded by ``batch_size`` rows. Set ``spill=True``
+        for CPU disk-backed joins, sorting and grouped aggregation. The budget
+        caps batch payloads, not process RSS; see docs/execution.rst.
         """
-        from ..analytics.custom._utils import positive_int
-        from ..storage.arrow_batches import type_from_arrow
-        import pyarrow.csv as pacsv
-        import pyarrow.parquet as papq
-        positive_int(batch_size, "batch_size")
-        if memory_budget_bytes is not None:
-            positive_int(memory_budget_bytes, "memory_budget_bytes")
-
-        def enforce_budget(frame, stage):
-            if memory_budget_bytes is None:
-                return
-            measured = 0
-            for name in frame.columns:
-                values = frame[name].to_numpy()
-                measured += int(getattr(values, "nbytes", 0))
-            if measured > memory_budget_bytes:
-                raise MemoryError(f"Streaming stage {stage} needs about {measured} bytes for this batch, "
-                                  f"above memory_budget_bytes={memory_budget_bytes}; reduce batch_size or project fewer columns")
-        chain = []
-        node = self._plan
-        while not isinstance(node, (CSVScan, ParquetScan, DataFrameScan)):
-            if not isinstance(node, (FilterNode, ProjectNode, WithColumnsNode, LimitNode, GroupByAggNode)):
-                raise NotImplementedError(f"Streaming is not implemented for {type(node).__name__}")
-            chain.append(node)
-            node = node.input_node
-        chain.reverse()
-        remaining = [node.n for node in chain if isinstance(node, LimitNode)]
-        remaining = remaining[0] if remaining else None
-        aggregate_nodes = [item for item in chain if isinstance(item, GroupByAggNode)]
-        if aggregate_nodes and (len(aggregate_nodes) != 1 or chain[-1] is not aggregate_nodes[0]):
-            raise NotImplementedError("Streaming aggregation must be the final plan operation")
-        aggregate = aggregate_nodes[0] if aggregate_nodes else None
-        if aggregate is not None and any(func not in {"sum", "count", "mean", "min", "max"}
-                                          for func in aggregate.aggs.values()):
-            raise NotImplementedError("Streaming supports sum, count, mean, min and max aggregations")
-        states = {}
-        if isinstance(node, DataFrameScan):
-            from ..storage.arrow_batches import to_arrow_batches
-            batches = to_arrow_batches(node.execute(device=device), batch_size=batch_size)
-        elif isinstance(node, CSVScan):
-            import pyarrow as pa
-            reader = pacsv.open_csv(node.filepath, read_options=pacsv.ReadOptions(block_size=max(1, batch_size * 32)),
-                                    parse_options=pacsv.ParseOptions(delimiter=node.delimiter))
-            batches = (small for record in reader
-                       for small in pa.Table.from_batches([record]).to_batches(max_chunksize=batch_size))
-        else:
-            parquet = papq.ParquetFile(node.filepath)
-            batches = parquet.iter_batches(batch_size=batch_size, columns=node.projection)
-        for batch in batches:
-            frame = type_from_arrow(batch, device=device)
-            enforce_budget(frame, "scan")
-            for operation in chain:
-                if isinstance(operation, GroupByAggNode):
-                    from ..analytics.custom._utils import key_rows, scalar_values
-                    keys = key_rows(frame, operation.by, allow_null=True)
-                    data = {name: scalar_values(frame, name) for name in operation.aggs}
-                    for row, key in enumerate(keys):
-                        state = states.setdefault(key, {})
-                        for name, func in operation.aggs.items():
-                            value = data[name][row]
-                            if func == "count":
-                                cell = state.setdefault(name, [0, None, None])
-                                if value is not None:
-                                    cell[0] += 1
-                            elif value is not None:
-                                cell = state.setdefault(name, [0, None, None])
-                                if func in {"sum", "mean"}:
-                                    cell[0] += value; cell[1] = 1 if cell[1] is None else cell[1] + 1
-                                elif func == "min":
-                                    cell[0] = value if cell[1] is None else min(cell[0], value); cell[1] = 1
-                                elif func == "max":
-                                    cell[0] = value if cell[1] is None else max(cell[0], value); cell[1] = 1
-                                else:
-                                    raise NotImplementedError(f"Streaming aggregation {func!r} is unsupported")
-                    frame = None
-                    break
-                if isinstance(operation, FilterNode):
-                    frame = frame.filter(operation.predicate.evaluate(frame))
-                elif isinstance(operation, ProjectNode):
-                    frame = DataFrame({expr.name: expr.evaluate(frame) for expr in operation.exprs}, device=frame.device)
-                elif isinstance(operation, WithColumnsNode):
-                    values = {name: frame[name] for name in frame.columns}
-                    values.update({expr.name: expr.evaluate(frame) for expr in operation.exprs})
-                    frame = DataFrame(values, device=frame.device)
-                elif isinstance(operation, LimitNode):
-                    frame = frame.head(max(0, remaining))
-                    remaining -= len(frame)
-                if frame is not None:
-                    enforce_budget(frame, type(operation).__name__)
-            if frame is not None and len(frame):
-                yield frame
-            if remaining is not None and remaining <= 0:
-                break
-        if aggregate is not None and states:
-            output = {name: [key[i] for key in states] for i, name in enumerate(aggregate.by)}
-            for name, func in aggregate.aggs.items():
-                output[f"{name}_{func}"] = [
-                    state.get(name, [0, None, None])[0] / state[name][1]
-                    if func == "mean" and state.get(name, [0, None, None])[1]
-                    else state.get(name, [0, None, None])[0]
-                    for state in states.values()]
-            final = DataFrame(output, device=device)
-            from ..storage.arrow_batches import to_arrow_batches
-            yield from (type_from_arrow(batch, device=device)
-                        for batch in to_arrow_batches(final, batch_size=batch_size))
+        from .streaming import collect_batches
+        yield from collect_batches(self, batch_size=batch_size, device=device,
+                                   memory_budget_bytes=memory_budget_bytes,
+                                   spill=spill, temp_dir=temp_dir)
 
     @staticmethod
     def collect_shared(*frames, device="auto"):

@@ -52,7 +52,11 @@ Version, build, and backend checks:
    print(okl.is_metal_available(), okl.is_cuda_available(), okl.is_hip_available())
 
 Availability only reports a backend; individual operations can fall back to
-the CPU. Use the profiler when the actual execution device matters.
+the CPU. Use the profiler when the actual execution device matters, or an
+explicit ``device("metal", strict=True)`` context for the qualified NDArray
+methods. See the `execution guide <execution.rst>`_ for strict policy coverage,
+query reports and disk batches, and the `capability matrix <CAPABILITIES.rst>`_
+for per-operation execution paths.
 
 Tested platforms
 ----------------

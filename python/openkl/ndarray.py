@@ -996,4 +996,15 @@ class NDArray:
         from .analytics.sql import sql as _sql
         return _sql(query, self=self)
 
+from .device_context import _guard_methods
+
+_guard_methods(NDArray,
+    native={"__add__", "__sub__", "__mul__", "__truediv__", "__matmul__", "matmul"},
+    allow={"create", "zeros", "ones", "from_buffer", "from_column", "from_dlpack",
+           "from_torch", "from_jax", "to_numpy", "tolist", "item", "__float__",
+           "__int__", "__index__", "to_device", "to_torch", "to_jax", "copy",
+           "reshape", "transpose", "swapaxes", "broadcast_to", "ascontiguousarray",
+           "asfortranarray", "is_aligned", "shares_memory_with", "to_dataframe",
+           "to_dataframe_view"})
+
 from_dlpack = NDArray.from_dlpack

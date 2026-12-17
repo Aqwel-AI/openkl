@@ -8,6 +8,11 @@ First public release. See [the release notes](docs/release_0_1_0.rst) for the su
 
 ### Added
 
+- Per-operator lazy execution reports (`analyze` and `explain(analyze=True)`) and exportable profile execution reports with detached session events.
+- Explicit strict device contexts for qualified NDArray GPU arithmetic and matrix multiplication, rejecting unavailable backends and CPU fallback.
+- CPU disk-backed lazy joins, grouped aggregates and sorting via `collect_batches(spill=True)`, with batch payload checks and deterministic temporary-file cleanup.
+- An end-to-end revenue audit showcase exporting linked HTML, JSON and CSV artifacts, plus execution and capability documentation.
+
 - CPU arrays, columnar DataFrames, SQL and an interactive terminal workspace.
 - Selected Metal, CUDA and experimental HIP kernels, with CPU fallback recorded in profiler events.
 - Thirty custom data workflows for profiling, validation, cleaning, comparisons and dataset preparation.
@@ -26,6 +31,9 @@ First public release. See [the release notes](docs/release_0_1_0.rst) for the su
 - File renaming, casting, masking, normalization, deduplication and schema reconciliation now process batches.
 
 ### Fixed
+
+- Pandas conversion now applies validity masks instead of exposing zero-filled null buffers; non-null numeric buffers retain zero-copy conversion.
+- Batch execution handles independent limits, multi-file/Hive Parquet sources and all-null grouped aggregates. Composite join keys work with projection optimization.
 
 - `read_csv` parsed every column as float32, corrupting large integers, decimals and text. It now infers int64, float64 or text and parses floats exactly.
 - Groupby aggregates now skip missing values (NaN or null) as pandas does: `sum` of an all-missing group is 0, `mean`/`min`/`max`/`std` are NaN, and `count` counts present values. Previously one missing value made the whole group NaN.

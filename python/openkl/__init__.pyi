@@ -26,6 +26,7 @@ from .core.dataframe import (
 )
 from .core.series import Series as Series
 from .device_context import DeviceContext as DeviceContext, device as device
+from .profiler import ProfileSession as ProfileSession, profile as profile
 from .analytics.expr import Expr as Expr, col as col, lit as lit, when as when
 from .analytics.lazy import LazyFrame as LazyFrame
 from .analytics.expr import (

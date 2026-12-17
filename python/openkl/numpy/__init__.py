@@ -1165,5 +1165,10 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module 'openkl.numpy' has no attribute '{name}'")
 
 
+from ..device_context import _guard_array_module
+import sys as _sys
+_guard_array_module(_sys.modules[__name__])
+
+
 
 

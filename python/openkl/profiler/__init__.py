@@ -16,6 +16,9 @@ class ProfileSession:
 
     def __enter__(self) -> ProfileSession:
         from .. import _openkl
+        if _openkl.profiler_is_active():
+            raise RuntimeError("Profile sessions cannot be nested: the native recorder is process-wide")
+        self._events_snapshot = None
         if self.clear_on_start:
             _openkl.profiler_clear()
         _openkl.profiler_start()
@@ -31,6 +34,7 @@ class ProfileSession:
         _openkl.profiler_stop()
         self._elapsed_ns = time.perf_counter_ns() - self._started_ns
         self._dropped = _openkl.profiler_dropped_events() - self._dropped_at_start
+        self._events_snapshot = _openkl.profiler_events()
 
     @contextmanager
     def stage(self, name: str):
@@ -79,7 +83,27 @@ class ProfileSession:
     def events(self) -> List[Dict[str, Any]]:
         """Return raw list of profile event records."""
         from .. import _openkl
+        if getattr(self, "_events_snapshot", None) is not None:
+            import copy
+            return copy.deepcopy(self._events_snapshot)
         return _openkl.profiler_events()
+
+    def execution_report(self):
+        """Return a detached, exportable report including events outside named stages.
+
+        Native events do not measure allocated memory or row counts; those fields
+        remain unknown. LazyFrame.analyze adds operator-level output buffer sizes.
+        """
+        from ..analytics.custom.reports import WorkflowReport
+        if getattr(self, "_elapsed_ns", None) is None:
+            raise RuntimeError("Finish the profile session before reporting")
+        operations = []
+        for event in self.events():
+            operations.append({**event, "rows_processed": None, "memory_bytes": None})
+        return WorkflowReport({"wall_ns": self._elapsed_ns, "operations": operations,
+                               "stages": self._stages, "dropped_events": self._dropped,
+                               "timing_note": "Host intervals can overlap. Unknown measurements are null."},
+                              name="execution_profile")
 
     def export_json(self, path=None) -> str:
         """Export a snapshot; synchronize outstanding streams before final export.
@@ -91,7 +115,7 @@ class ProfileSession:
         from pathlib import Path
         from .. import _openkl
         payload = json.dumps({"schema": 1, "events": self.events(),
-                              "dropped_events": _openkl.profiler_dropped_events()}, indent=2)
+                              "dropped_events": getattr(self, "_dropped", _openkl.profiler_dropped_events())}, indent=2)
         if path is not None:
             Path(path).write_text(payload + "\n")
         return payload

@@ -15,6 +15,9 @@ public:
     static void push_thread_device(DeviceType dev);
     static void pop_thread_device();
     static void reset_thread_device();
+    static bool strict_device();
+    static void set_strict_device(bool strict);
+    static void require_execution_device(DeviceType actual, const char* operation);
 
     // Global default fallback
     static DeviceType get_global_default_device();

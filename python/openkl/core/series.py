@@ -1465,3 +1465,7 @@ def Categorical(values, categories=None, ordered=False, dtype=None, name=None, d
     return _cat(values, categories=categories, ordered=ordered, dtype=dtype, name=name, device=device)
 
 
+
+from ..device_context import _guard_methods
+_guard_methods(Series, allow={"to_numpy", "to_list", "tolist", "to_pandas", "to_arrow",
+    "copy", "item", "from_arrow", "from_pandas"})

@@ -9,6 +9,18 @@ static std::atomic<DeviceType> g_global_default_device{DeviceType::CPU};
 static thread_local bool t_device_is_set = false;
 static thread_local DeviceType t_current_device = DeviceType::CPU;
 static thread_local std::vector<DeviceType> t_device_stack;
+static thread_local bool t_strict_device = false;
+
+bool DeviceContextManager::strict_device() { return t_strict_device; }
+void DeviceContextManager::set_strict_device(bool strict) { t_strict_device = strict; }
+void DeviceContextManager::require_execution_device(DeviceType actual, const char* operation) {
+    if (!t_strict_device) return;
+    auto requested = get_thread_device();
+    if (actual != requested)
+        throw std::runtime_error(std::string("Strict device execution: ") + operation +
+            " requires " + device_to_string(requested) + ", but would execute on " +
+            device_to_string(actual));
+}
 
 DeviceType DeviceContextManager::get_thread_device() {
     if (!t_device_is_set) {

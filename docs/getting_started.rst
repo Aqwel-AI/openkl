@@ -90,3 +90,7 @@ Troubleshooting
   reporting an issue.
 * See the `support matrix <API_STABILITY.rst#tested-platforms>`_ for tested
   Python and platform combinations.
+
+For query reports, strict device contexts, disk-backed lazy joins and an
+exportable revenue audit, see the `execution guide <execution.rst>`_ and
+`capability matrix <CAPABILITIES.rst>`_.

@@ -257,6 +257,8 @@ class DataFrame:
     @property
     def custom(self):
         """Auditable profiling, cleaning, event, comparison and dataset workflows."""
+        from ..device_context import require_cpu
+        require_cpu("DataFrame.custom")
         from..analytics.custom import CustomAccessor
         return CustomAccessor(self)
 
@@ -2263,3 +2265,12 @@ class GroupedRolling:
                 data[c] = self._gb.df[c]
         return DataFrame(data)
 
+
+# Strict GPU policies reject unqualified tabular compute before execution.
+from ..device_context import _guard_methods
+_guard_methods(DataFrame, allow={"lazy", "to_numpy", "to_pandas", "to_arrow", "to_dict",
+    "to_csv", "to_parquet", "to_records", "copy", "from_arrow", "from_pandas",
+    "create_contiguous", "from_tensor_view", "to_tensor_view", "to_tensor",
+    "can_zero_copy_tensor_view"})
+_guard_methods(DataFrameGroupBy)
+_guard_methods(SeriesGroupBy)

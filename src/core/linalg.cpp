@@ -1736,9 +1736,13 @@ std::shared_ptr<NDArray> NDArray::matmul(const NDArray& other) const {
                 profile->event.estimated_transfer_bytes = decision.transfer_bytes;
             }
         }
+        if (DeviceContextManager::strict_device()) dev = DeviceContextManager::get_thread_device();
         auto operands = DeviceCoExecutionManager::instance().prepare_operands(*this, other, dev);
         auto left = operands.first, right = operands.second;
-        if (dev == DeviceType::CPU) return linalg::matmul(*left, *right);
+        if (dev == DeviceType::CPU) {
+            DeviceContextManager::require_execution_device(DeviceType::CPU, "matmul");
+            return linalg::matmul(*left, *right);
+        }
         auto out = NDArray::create({static_cast<int64_t>(M), static_cast<int64_t>(N)}, DataType::Float32, dev, false);
 #ifdef OPENKL_ENABLE_METAL
         if (dev == DeviceType::Metal && metal::is_available()) {
@@ -1766,6 +1770,7 @@ std::shared_ptr<NDArray> NDArray::matmul(const NDArray& other) const {
     }
     if (profile && (device() != DeviceType::CPU || other.device() != DeviceType::CPU))
         profile->event.fallback_reason = "CPU fallback for matrix dtype, rank, or layout";
+    DeviceContextManager::require_execution_device(DeviceType::CPU, "matmul");
     return linalg::matmul(*this, other);
 }
 

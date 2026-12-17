@@ -2887,6 +2887,9 @@ PYBIND11_MODULE(_openkl, m) {
         DeviceContextManager::set_global_default_device(DeviceContextManager::parse_device(d));
     }, py::arg("device"));
 
+    m.def("set_strict_device", &DeviceContextManager::set_strict_device);
+    m.def("get_strict_device", &DeviceContextManager::strict_device);
+
     m.def("get_global_default_device", []() {
         return DeviceContextManager::device_to_string(DeviceContextManager::get_global_default_device());
     });
