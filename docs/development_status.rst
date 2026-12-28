@@ -1,12 +1,10 @@
-Development status for the current work
-=======================================
+Features and verification
+=========================
 
-This inventory describes local implementation work, not a published release or
-completion of the entire 50-item roadmap. The package remains alpha and the
-existing platform/backend qualifications still apply.
+OpenKL is in alpha. Support varies by platform and backend.
 
-Implemented in this work
-------------------------
+Analytics and data quality
+--------------------------
 
 * Interactive change reports: searchable/filterable evidence, ranked group
   movements, source-row drill-down and offline HTML/JSON exports.
@@ -20,10 +18,10 @@ Implemented in this work
   transactional refreshes, checkpoint migration and refresh reports.
 * DataFrame contract comparison and impact previews: conservative acceptance
   compatibility, rejected/recovered positions, per-rule impact and offline reports.
-* CPU correctness milestone: independent generated tests and regressions for
+* CPU correctness checks include independent generated tests and regressions for
   nullable/empty/Unicode/exact-integer inputs, plus native Arrow regressions.
 
-Defects corrected by the correctness milestone include empty Arrow stream
+Regression tests cover empty Arrow stream
 schema lifetime, sliced Arrow buffer offsets, stream errors/empty batches,
 validity lost during concatenation/slicing/arithmetic, null sorting/grouping/join
 keys, unmatched right/outer keys, integer comparison/aggregate precision,
@@ -47,31 +45,21 @@ were skipped. This run uncovered and verified fixes for packed data tail
 reads and unaligned model weights. Mapped tensors now retain their backing
 storage after loader closure. The ordinary Arrow import CTest passed too.
 
-The local task 1 milestone covers the tested CPU paths and selected Metal
+Local verification covers the tested CPU paths and selected Metal
 checks. Broader qualification remains open for the Linux and Python version
 matrix, CUDA/HIP hardware, wider GPU dtype and null coverage, cancellation
 and recovery under concurrent writes. No CI result is inferred from local runs.
 
-Not implemented by this work
-----------------------------
+Native CPU batches
+------------------
 
-The new native batch engine in roadmap item 2 has not been implemented. Existing
-``collect_batches`` support remains available with its documented restrictions.
-Other pending work includes enforced allocation budgets, native spilling,
-optimizer integration, broader pushdown/fusion, qualified GPU/multi-GPU paths,
-additional SQL/join/window support, broader incremental statistics, distributed
-qualification, public typing expansion and stable release guarantees.
+Opt-in native CPU batches support scans, filters, computed columns,
+projections and limits. See execution.rst for supported expressions
+and file decoding behavior. Blocking operators use the default engine.
 
-Memory warnings do not enforce RAM limits. HTML reports do not provide a
-hosted application. Existing research modules are not promoted to supported
-production features by these changes. Eager composite-key merge remains
-explicitly unsupported; use the documented checked or spill alternatives for
-their supported cases.
+Limitations
+-----------
 
-Not needed for the next milestone
----------------------------------
-
-No new hosted dashboard, remote service, mandatory ML framework or external
-account is required to improve the CPU engine. The next priority is bounded
-native batch execution with independent correctness and resource checks.
-Existing experimental modules are retained; none are removed by this work.
+Memory warnings do not enforce RAM limits. HTML reports run locally.
+Eager merge supports one key. For composite keys, see the checked merge
+and disk-backed join options in correctness.rst.

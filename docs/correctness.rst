@@ -71,8 +71,8 @@ The native regression target exercises schema lifetime and error cleanup in
 addition to Python interoperability checks.
 
 This is a qualified CPU test scope, not proof of correctness for every API,
-platform, numeric policy or GPU backend. GPU and distributed qualification
-remain separate roadmap items.
+platform, numeric policy or GPU backend. GPU and distributed execution require
+separate verification.
 
 Cross-path qualification
 ------------------------

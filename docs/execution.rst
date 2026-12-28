@@ -132,6 +132,40 @@ policy. Python policies use context variables and synchronize the native policy 
 method entry. Contexts restore the enclosing policy after errors and support
 ``async with``. Newly spawned threads do not inherit a strict policy.
 
+Native CPU batches
+------------------
+
+Use ``engine="native"`` to compile a row-local pipeline once per iterator.
+For example, consume matching rows as they arrive:
+
+.. code-block:: python
+
+   import openkl as okl
+
+   orders = okl.scan_parquet("orders.parquet")
+   query = (orders.filter(okl.col("quantity") > 0)
+            .with_columns((okl.col("quantity") * okl.col("price")).alias("amount"))
+            .select("amount").limit(10000))
+   for batch in query.collect_batches(engine="native", batch_size=4096):
+       print(len(batch))
+
+C++ slices an existing CPU frame and processes each slice. CSV and Parquet
+use PyArrow for decoding and pass each bounded input batch to C++. Filters,
+projections, computed columns and independent limits execute in plan order.
+Sibling expressions see the same input. Null predicates exclude rows.
+The iterator skips empty outputs and stops pulling batches at a limit.
+
+Supported columns include int32, int64, uint8, float32, float64, strings
+and booleans. Use numeric +, -, *, / and %, comparisons, and mask operators
+&, | and ^. Native integer addition, subtraction and multiplication use
+checked int64 results. Floating arithmetic uses float64. Use unique output
+names. Unsupported operators raise. The default ``engine="python"`` supports
+additional expressions, grouping, spill and ``memory_budget_bytes``.
+
+The row bound applies to execution batches. The original frame, decoder
+buffers, variable-width cells and outputs retained by callers consume
+additional memory. Consume results incrementally to avoid retaining them.
+
 Disk-backed lazy execution
 ---------------------------
 

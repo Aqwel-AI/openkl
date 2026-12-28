@@ -40,6 +40,7 @@
 #include "openkl/device/stream.hpp"
 #include "openkl/device/cpu.hpp"
 #include "openkl/analytics/workflow.hpp"
+#include "openkl/analytics/batch.hpp"
 #include "openkl/device/memory_pool.hpp"
 #ifdef OPENKL_ENABLE_METAL
 #include "../src/metal/metal_engine.h"
@@ -1865,6 +1866,15 @@ PYBIND11_MODULE(_openkl, m) {
         .def("alias", &expr::ExprNode::alias, py::arg("new_name"))
         .def("evaluate", &expr::ExprNode::evaluate, py::arg("table"))
         .def("__repr__", &expr::ExprNode::to_string);
+
+    py::class_<BatchPipeline>(m, "_BatchPipeline")
+        .def(py::init<size_t>())
+        .def("filter", &BatchPipeline::filter)
+        .def("project", &BatchPipeline::project)
+        .def("limit", &BatchPipeline::limit)
+        .def_property_readonly("done", &BatchPipeline::done)
+        .def("run", &BatchPipeline::run)
+        .def("next", &BatchPipeline::next);
 
     m.def("expr_col", &expr::col, py::arg("name"));
     m.def("expr_lit_double", py::overload_cast<double>(&expr::lit), py::arg("value"));

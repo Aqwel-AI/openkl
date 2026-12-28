@@ -517,9 +517,10 @@ class LazyFrame:
         return optimized_plan.execute(device=device)
 
     def collect_batches(self, *, batch_size=65536, device="cpu", memory_budget_bytes=None,
-                        spill=False, temp_dir=None):
+                        spill=False, temp_dir=None, engine="python"):
         """Stream supported scan/filter/projection/with-column/limit plans.
 
+        Use engine="native" for the CPU row operations in docs/execution.rst.
         Each yielded frame is bounded by ``batch_size`` rows. Set ``spill=True``
         for CPU disk-backed joins, sorting and grouped aggregation. The budget
         caps batch payloads, not process RSS; see docs/execution.rst.
@@ -527,7 +528,7 @@ class LazyFrame:
         from .streaming import collect_batches
         yield from collect_batches(self, batch_size=batch_size, device=device,
                                    memory_budget_bytes=memory_budget_bytes,
-                                   spill=spill, temp_dir=temp_dir)
+                                   spill=spill, temp_dir=temp_dir, engine=engine)
 
     @staticmethod
     def collect_shared(*frames, device="auto"):

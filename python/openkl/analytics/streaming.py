@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 
-def collect_batches(frame, *, batch_size, device, memory_budget_bytes, spill, temp_dir):
+def collect_batches(frame, *, batch_size, device, memory_budget_bytes, spill, temp_dir, engine="python"):
     import pyarrow as pa
     from .lazy import (CSVScan, ParquetScan, DataFrameScan, FilterNode, ProjectNode,
                        WithColumnsNode, LimitNode, GroupByAggNode, JoinNode, SortNode,
@@ -373,7 +373,16 @@ def collect_batches(frame, *, batch_size, device, memory_budget_bytes, spill, te
                 checked(df.to_arrow(), type(node).__name__)
                 yield df
 
-    iterator = stream(QueryOptimizer.optimize(_copy_plan(frame._plan)))
+    if engine not in ("python", "native"):
+        raise ValueError("engine must be 'python' or 'native'")
+    plan = QueryOptimizer.optimize(_copy_plan(frame._plan))
+    if engine == "native":
+        if spill or memory_budget_bytes is not None:
+            raise NotImplementedError("Use engine='python' for spill or memory_budget_bytes")
+        from .native_batches import execute
+        yield from execute(plan, int(batch_size), scan)
+        return
+    iterator = stream(plan)
     try:
         for df in iterator:
             if len(df):

@@ -705,8 +705,8 @@ The repository also contains research modules (for example machine-learning, ser
 
 ## Documentation
 
-The [development inventory](docs/development_status.rst) distinguishes implemented
-features from pending roadmap work. The [CPU correctness guide](docs/correctness.rst)
+The [feature overview](docs/development_status.rst) covers supported operations
+and known limitations. The [CPU correctness guide](docs/correctness.rst)
 describes independent-reference tests, current semantics and verification limits.
 
 
