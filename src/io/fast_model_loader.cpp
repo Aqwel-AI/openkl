@@ -125,7 +125,7 @@ FastModelLoader::~FastModelLoader() {
 FastModelLoader::FastModelLoader(FastModelLoader&& other) noexcept
     : filepath_(std::move(other.filepath_)),
       fd_(other.fd_),
-      mmap_ptr_(other.mmap_ptr_),
+      mmap_ptr_(std::move(other.mmap_ptr_)),
       file_size_(other.file_size_),
       format_(other.format_),
       tensors_(std::move(other.tensors_)),
@@ -142,7 +142,7 @@ FastModelLoader& FastModelLoader::operator=(FastModelLoader&& other) noexcept {
         close();
         filepath_ = std::move(other.filepath_);
         fd_ = other.fd_;
-        mmap_ptr_ = other.mmap_ptr_;
+        mmap_ptr_ = std::move(other.mmap_ptr_);
         file_size_ = other.file_size_;
         format_ = other.format_;
         tensors_ = std::move(other.tensors_);
@@ -158,10 +158,7 @@ FastModelLoader& FastModelLoader::operator=(FastModelLoader&& other) noexcept {
 }
 
 void FastModelLoader::close() {
-    if (mmap_ptr_ && mmap_ptr_ != MAP_FAILED) {
-        munmap(mmap_ptr_, file_size_);
-        mmap_ptr_ = nullptr;
-    }
+    mmap_ptr_.reset();
     if (fd_ >= 0) {
         ::close(fd_);
         fd_ = -1;
@@ -205,17 +202,21 @@ bool FastModelLoader::open(const std::string& filepath) {
         return false;
     }
 
-    mmap_ptr_ = mmap(nullptr, file_size_, PROT_READ, MAP_SHARED, fd_, 0);
-    if (mmap_ptr_ == MAP_FAILED) {
+    void* mapping = mmap(nullptr, file_size_, PROT_READ, MAP_SHARED, fd_, 0);
+    if (mapping == MAP_FAILED) {
         ::close(fd_);
         fd_ = -1;
         mmap_ptr_ = nullptr;
         return false;
     }
 
+    mmap_ptr_ = std::shared_ptr<void>(mapping, [size = file_size_](void* ptr) {
+        munmap(ptr, size);
+    });
+
     // Check GGUF Magic ('GGUF' = 0x46554747)
     uint32_t magic = 0;
-    std::memcpy(&magic, mmap_ptr_, sizeof(uint32_t));
+    std::memcpy(&magic, mmap_ptr_.get(), sizeof(uint32_t));
     if (magic == GGUF_MAGIC) {
         return parse_gguf();
     }
@@ -225,7 +226,7 @@ bool FastModelLoader::open(const std::string& filepath) {
 }
 
 bool FastModelLoader::parse_gguf() {
-    const uint8_t* base = static_cast<const uint8_t*>(mmap_ptr_);
+    const uint8_t* base = static_cast<const uint8_t*>(mmap_ptr_.get());
     size_t cursor = 4; // after magic
 
     if (cursor + 4 > file_size_) return false;
@@ -462,7 +463,7 @@ bool FastModelLoader::parse_gguf() {
 }
 
 bool FastModelLoader::parse_safetensors() {
-    const uint8_t* base = static_cast<const uint8_t*>(mmap_ptr_);
+    const uint8_t* base = static_cast<const uint8_t*>(mmap_ptr_.get());
     if (file_size_ < 8) return false;
 
     uint64_t header_len = 0;
@@ -627,14 +628,22 @@ std::shared_ptr<NDArray> FastModelLoader::get_tensor(const std::string& name, De
         throw std::runtime_error("Model file is not open");
     }
 
-    if (meta.byte_offset + meta.size_in_bytes > file_size_) {
+    if (meta.byte_offset > file_size_ || meta.size_in_bytes > file_size_ - meta.byte_offset) {
         throw std::runtime_error("Tensor byte offset exceeds file boundary");
     }
 
-    void* tensor_ptr = static_cast<char*>(mmap_ptr_) + meta.byte_offset;
+    void* tensor_ptr = static_cast<char*>(mmap_ptr_.get()) + meta.byte_offset;
 
-    // Create an unowned Buffer pointing directly into the mmap'd virtual page cache
-    auto buffer = Buffer::from_unowned(tensor_ptr, meta.size_in_bytes, device);
+    // Safetensors offsets are byte offsets and may not permit typed loads.
+    std::shared_ptr<Buffer> buffer;
+    const size_t width = data_type_size(meta.dtype);
+    if (width && reinterpret_cast<uintptr_t>(tensor_ptr) % width != 0) {
+        buffer = Buffer::create(meta.size_in_bytes, device);
+        if (meta.size_in_bytes) std::memcpy(buffer->data(), tensor_ptr, meta.size_in_bytes);
+    } else {
+        buffer = Buffer::from_unowned(tensor_ptr, meta.size_in_bytes, device,
+                                      [mapping = mmap_ptr_]() mutable { mapping.reset(); });
+    }
 
     // Compute standard contiguous row-major strides (in bytes)
     std::vector<int64_t> strides(meta.shape.size(), 0);
@@ -644,7 +653,6 @@ std::shared_ptr<NDArray> FastModelLoader::get_tensor(const std::string& name, De
         current_stride *= (meta.shape[i] == 0 ? 1 : meta.shape[i]);
     }
 
-    // Zero-copy NDArray wrapping the buffer
     return NDArray::from_buffer(buffer, meta.shape, strides, 0, meta.dtype);
 }
 

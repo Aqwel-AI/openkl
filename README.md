@@ -198,13 +198,58 @@ snapshots are checked independently against pandas. The script requires pandas.
   `refresh(paths)` with the complete file list after appending Parquet files.
   The result includes grouped sums and non-null counts. This uses PyArrow.
   Call `save(path)` and `PartitionRollup.load(path)` to resume in another
-  process on the same input paths. Recreate the rollup if an existing file was
-  replaced or removed.
+  process. Set `allow_updates=True` when creating the rollup to reconcile
+  replaced or removed files using cached per-partition aggregates. Unchanged
+  files are reused. Append-only checks remain the default. Refresh reports
+  include added, updated, removed and reused files, changed groups, and an
+  offline HTML view via `report.to_html("refresh.html")`.
+  Run `examples/17_incremental_partition_refresh.py --output /tmp/partition-refresh`
+  for a pandas-checked demonstration.
 - Use `with session.stage("name"):` inside `okl.profile()` and call
   `session.workflow_report()` after the session to see wall time, recorded
   devices, fallback reasons, and transfer timing when available. The sales
   example's `--compare-devices` flag measures upload, addition and readback
   on CPU and, when available, Metal.
+  Export `session.execution_report().to_html("execution.html")` for stage timing
+  bars and expandable backend, transfer and fallback telemetry. For a lazy query,
+  `query.analyze(device="cpu").to_html("query.html")` adds linked operator inputs,
+  measured row counts and output buffer sizes. Both views work offline.
+  Pass `memory_warning_bytes=64 * 1024 * 1024` to `analyze` to flag large
+  measured outputs and see per-column payloads, unknown sizes, and batch/spill
+  suggestions. This is a diagnostic threshold after execution, not a RAM limit.
+
+### Explain averages and conversion rates
+
+Use `df.custom.trace_grouped_metric(..., aggregation="mean")` for average
+values or `aggregation="rate"` for numeric 0/1 rates. Compare snapshots with
+`df.custom.compare_traces(before, after)` and export with `.to_html("changes.html")`.
+The explorer includes ranked change bars, source evidence, and denominator
+changes. Raw source values remain separate from each row's metric allocation.
+Missing/all-null averages and rates have undefined deltas rather than zero.
+
+Try the complete, pandas-checked dashboard:
+
+```sh
+PYTHONPATH=python python examples/16_metric_change_explorer.py --output /tmp/metric-explorer
+```
+
+Open `/tmp/metric-explorer/index.html` to investigate revenue, average order
+value and conversion rate. See [metric attribution](docs/file_workflows.rst)
+for allocation semantics, null handling and sharing controls.
+
+### Preview contract changes
+
+Use `df.custom.compare_contracts(before, after)` to identify potential breaking
+validation changes without inspecting data. Use
+`df.custom.preview_contract_change(before, after)` to see newly rejected or
+recovered row positions and failure counts by rule. Export either report with
+`.to_html("contract-changes.html")` or `.to_json("contract-changes.json")`.
+The preview keeps the data and contract definitions unchanged.
+
+Run `PYTHONPATH=python python examples/18_contract_evolution.py --output /tmp/contract-evolution`
+for restrictive, relaxed and required-column scenarios checked against pandas.
+Compatibility describes validation acceptance; downstream schema expectations
+and future-data compatibility need separate review.
 
 ## Review matches and validate data
 
@@ -222,8 +267,19 @@ openkl validate orders.csv orders-contract.json --json
 The [company matching example](examples/14_review_company_matches.py) saves
 an approval mapping and an expandable HTML audit. In a notebook, put a
 `compare_traces` result in the last cell expression to inspect groups and
-source rows. When exporting, use `show_keys=False, show_values=False` to
-omit source row keys and contributions from HTML.
+source rows. Export a comparison with `comparison.to_html("changes.html")`
+to explore it offline: search groups or displayed source evidence, filter status
+transitions, and expand before/after filter and join outcomes. Each group shows
+its total change and contribution deltas for each transition, including rows
+omitted by the example limit. A row that moves groups contributes a removal
+from its old group and an addition to its new group.
+
+Use `max_examples=25` to limit displayed rows per group and transition; search
+covers only those displayed examples. Use `show_keys=False, show_values=False`
+to omit source and joined-row keys and row contributions from HTML. Group labels
+and aggregate totals remain visible. Exported HTML needs no server or network;
+search and filter controls require JavaScript. Expandable evidence remains
+readable when JavaScript is disabled or a notebook blocks scripts.
 
 | Need | API |
 | --- | --- |
@@ -648,6 +704,11 @@ The repository also contains research modules (for example machine-learning, ser
 - **API**: OpenKL is pre-1.0, so minor versions may change the API. It does not aim to reproduce all of pandas.
 
 ## Documentation
+
+The [development inventory](docs/development_status.rst) distinguishes implemented
+features from pending roadmap work. The [CPU correctness guide](docs/correctness.rst)
+describes independent-reference tests, current semantics and verification limits.
+
 
 Start with the [Getting Started guide](docs/getting_started.rst). The [execution guide](docs/execution.rst) covers reports, strict devices and disk batches; the [capability matrix](docs/CAPABILITIES.rst) lists execution paths. The [API stability and support policy](docs/API_STABILITY.rst) explains the alpha compatibility status and tested platform matrix. See [CHANGELOG.md](CHANGELOG.md) for release notes and [SECURITY.md](SECURITY.md) for security reporting. Examples and notebooks are available in [examples](examples/).
 

@@ -64,6 +64,51 @@ def _get_sql_type(dtype_val):
     else:
         return "BLOB"
 
+def _sql_values(column):
+    """Bind missing cells as SQL NULL without casting integers through float."""
+    dtype = str(column.dtype).lower()
+    if "vector" in dtype:
+        values = [str(v.tolist()) for v in column.to_numpy()]
+    elif "string" in dtype or "cat" in dtype:
+        values = column.to_list()
+    else:
+        values = column.to_numpy().tolist()
+    if column.null_count():
+        for index in np.flatnonzero(column.is_null().to_numpy()):
+            values[index] = None
+    return values
+
+
+def _result_frame(names, rows, device="auto"):
+    """Keep the DBAPI validity mask separate from the typed payload."""
+    from .. import _openkl
+    from ..core.series import Series
+
+    data = {}
+    for name, values in zip(names, zip(*rows)):
+        sample = next((v for v in values if v is not None), None)
+        if sample is None or isinstance(sample, float):
+            payload = np.asarray(values, dtype=np.float64)
+        elif isinstance(sample, bool):
+            payload = np.asarray(values, dtype=bool)
+        elif isinstance(sample, int):
+            # SQLite may return both integer and real cells in one expression.
+            dtype = np.float64 if any(isinstance(v, float) for v in values) else np.int64
+            payload = np.asarray([0 if v is None else v for v in values], dtype=dtype)
+        elif isinstance(sample, str):
+            payload = ["" if v is None else str(v) for v in values]
+        else:
+            payload = list(values)
+        if None in values:
+            series = Series(payload, name=name, device=device)
+            mask = Series(np.asarray([v is None for v in values], dtype=bool), device=device)
+            series._col = _openkl.set_null_mask(series._col, mask._col)
+            data[name] = series
+        else:
+            data[name] = payload
+    return DataFrame(data, device=device)
+
+
 def _register_dataframe(conn, table_name: str, df: DataFrame):
     """Register an OpenKL DataFrame as an in-memory SQLite table."""
     cols_def = []
@@ -79,19 +124,7 @@ def _register_dataframe(conn, table_name: str, df: DataFrame):
     placeholders = ", ".join(["?"] * len(df.columns))
     insert_stmt = f'INSERT INTO "{table_name}" VALUES ({placeholders});'
 
-    col_data = []
-    for col_name in df.columns:
-        col = df[col_name]
-        dt_str = str(col.dtype).lower()
-        if "vector" in dt_str:
-            vec_arr = col.to_numpy()
-            col_data.append([str(v.tolist()) for v in vec_arr])
-        elif "string" in dt_str or "cat" in dt_str:
-            col_data.append(col.to_list())
-        else:
-            col_data.append(col.to_numpy().tolist())
-
-    rows = zip(*col_data)
+    rows = zip(*(_sql_values(df[name]) for name in df.columns))
     conn.executemany(insert_stmt, rows)
 
 def _register_tensor(conn, table_name: str, tensor, layout: str = "auto"):
@@ -251,23 +284,7 @@ def sql(query: str, **tables) -> DataFrame:
     if not rows:
         return DataFrame({c: [] for c in col_names})
 
-    col_data = list(zip(*rows))
-    data_dict = {}
-    for i, col_name in enumerate(col_names):
-        col_vals = col_data[i]
-        sample = next((v for v in col_vals if v is not None), None)
-        if isinstance(sample, float):
-            data_dict[col_name] = np.array([np.nan if v is None else v for v in col_vals], dtype=np.float64)
-        elif isinstance(sample, int) and not isinstance(sample, bool):
-            data_dict[col_name] = np.array([0 if v is None else v for v in col_vals], dtype=np.int64)
-        elif isinstance(sample, bool):
-            data_dict[col_name] = np.array([False if v is None else v for v in col_vals], dtype=bool)
-        elif isinstance(sample, str):
-            data_dict[col_name] = ["" if v is None else str(v) for v in col_vals]
-        else:
-            data_dict[col_name] = list(col_vals)
-
-    return DataFrame(data_dict)
+    return _result_frame(col_names, rows)
 
 def read_sql(sql_query: str, con, params=None, device="auto") -> DataFrame:
     """
@@ -304,23 +321,7 @@ def read_sql(sql_query: str, con, params=None, device="auto") -> DataFrame:
     if not rows:
         return DataFrame({c: [] for c in col_names}, device=device)
 
-    col_data = list(zip(*rows))
-    data_dict = {}
-    for i, col_name in enumerate(col_names):
-        col_vals = col_data[i]
-        sample = next((v for v in col_vals if v is not None), None)
-        if isinstance(sample, float):
-            data_dict[col_name] = np.array([np.nan if v is None else v for v in col_vals], dtype=np.float64)
-        elif isinstance(sample, int) and not isinstance(sample, bool):
-            data_dict[col_name] = np.array([0 if v is None else v for v in col_vals], dtype=np.int64)
-        elif isinstance(sample, bool):
-            data_dict[col_name] = np.array([False if v is None else v for v in col_vals], dtype=bool)
-        elif isinstance(sample, str):
-            data_dict[col_name] = ["" if v is None else str(v) for v in col_vals]
-        else:
-            data_dict[col_name] = list(col_vals)
-
-    return DataFrame(data_dict, device=device)
+    return _result_frame(col_names, rows, device=device)
 
 def to_sql(df: DataFrame, name: str, con, if_exists="fail", index=False):
     """
@@ -380,15 +381,6 @@ def to_sql(df: DataFrame, name: str, con, if_exists="fail", index=False):
     placeholders = ", ".join(["?"] * len(df.columns))
     insert_stmt = f'INSERT INTO "{name}" VALUES ({placeholders});'
 
-    col_data = []
-    for col_name in df.columns:
-        col = df[col_name]
-        dt_str = str(col.dtype).lower()
-        if "string" in dt_str or "cat" in dt_str:
-            col_data.append(col.to_list())
-        else:
-            col_data.append(col.to_numpy().tolist())
-
-    rows = zip(*col_data)
+    rows = zip(*(_sql_values(df[name]) for name in df.columns))
     cur.executemany(insert_stmt, rows)
     con.commit()

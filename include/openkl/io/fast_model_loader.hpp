@@ -66,7 +66,7 @@ public:
     bool has_tensor(const std::string& name) const;
     TensorMeta get_tensor_meta(const std::string& name) const;
 
-    // Zero-copy tensor retrieval
+    // Aligned views retain the mapping. Unaligned tensors use owned storage.
     std::shared_ptr<NDArray> get_tensor(const std::string& name, DeviceType device = DeviceType::CPU) const;
 
     // Metadata dictionary
@@ -95,7 +95,7 @@ private:
 
     std::string filepath_;
     int fd_ = -1;
-    void* mmap_ptr_ = nullptr;
+    std::shared_ptr<void> mmap_ptr_;
     size_t file_size_ = 0;
     ModelFileFormat format_ = ModelFileFormat::Unknown;
 

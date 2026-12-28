@@ -23,6 +23,22 @@ so inspecting a query does not change the original plan.
    report.to_html("query.html")
    print(query.explain(analyze=True, device="cpu"))
 
+HTML exports and notebook displays now show a visual execution report. Each
+operator has a host-duration bar, measured row counts and buffer sizes, and
+expandable native backend, transfer and fallback telemetry. Input links connect
+operators to their measured dependencies, including both sides of a join.
+The ``input_nodes`` field contains those dependency IDs; source nodes have no
+inputs. Bars compare operator host duration with total session wall time and do
+not represent a scheduled GPU timeline.
+
+``session.execution_report()`` and ``session.workflow_report()`` use the same
+view for named stages. Execution reports also list all native events, including
+those outside named stages. Exports work offline without JavaScript. JSON
+keeps the existing workflow-report envelope, and ``to_html(fields=[...])``
+retains the generic field-selected export. Visual exports contain execution
+metadata rather than result-frame cells. A dropped-event warning indicates
+incomplete telemetry.
+
 Each node reports input/output row counts, host wall time excluding child
 execution, output buffer bytes for supported numeric buffers, recorded devices,
 fallback reasons and native events. No recorded event means ``unrecorded``;
@@ -48,6 +64,38 @@ snapshot even after another session clears the native recorder. Unknown native
 row counts and memory measurements stay null. The recorder is process-wide;
 profile sessions must not overlap or nest. Event durations may overlap and
 must not be summed as elapsed wall time. Dropped-event counts are included.
+
+Memory diagnostics
+------------------
+
+Pass a positive ``memory_warning_bytes`` threshold to ``analyze`` to flag
+large measured output payloads:
+
+.. code-block:: python
+
+   report = query.analyze(device="cpu", memory_warning_bytes=64 * 1024 * 1024)
+   report.to_html("query-memory.html")
+   print(report["memory_diagnostics"]["warnings"])
+
+The report ranks node outputs by ``known_output_bytes`` and includes
+``output_column_bytes`` and ``unknown_buffer_columns`` for each operator.
+For mixed numeric/text outputs, known numeric payloads remain available even
+when the complete ``output_buffer_bytes`` value is unknown. A warning is
+reported only when the known payload exceeds the threshold. Without a
+threshold, ranking and coverage diagnostics are still available.
+
+This is post-execution measurement, not a preflight estimate or an allocation
+limit. The query still materializes its intermediates. Logical payloads can
+share storage and must not be summed as peak memory. Validity buffers,
+allocator overhead and temporary workspaces are excluded; string/object
+payloads remain unknown. Peak memory and process RSS remain unmeasured.
+
+Large-output diagnostics suggest early projections and filters, incremental
+consumption of supported ``collect_batches`` plans, and CPU ``spill=True``
+for supported blocking operators. These are suggestions, not automatic plan
+changes or guarantees of streaming compatibility. PyArrow and temporary disk
+space are required for disk spill. Do not concatenate every yielded batch if
+the goal is to reduce retained memory. Batch budgets do not cap process RSS.
 
 Strict device execution
 ------------------------

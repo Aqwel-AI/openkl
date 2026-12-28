@@ -382,6 +382,11 @@ target_include_directories(openkl_device_runtime_tests PRIVATE "${CMAKE_CURRENT_
 add_test(NAME DeviceRuntime COMMAND openkl_device_runtime_tests)
 set_tests_properties(DeviceRuntime PROPERTIES LABELS "backend-parity" TIMEOUT 120)
 
+add_executable(openkl_arrow_import_tests tests/cpp/test_arrow_import.cpp)
+target_link_libraries(openkl_arrow_import_tests PRIVATE openkl_core)
+add_test(NAME ArrowImportCorrectness COMMAND openkl_arrow_import_tests)
+set_tests_properties(ArrowImportCorrectness PROPERTIES LABELS "correctness" TIMEOUT 30)
+
 add_executable(openkl_backend_parity tests/cpp/test_backend_parity.cpp)
 target_link_libraries(openkl_backend_parity PRIVATE openkl_core)
 target_include_directories(openkl_backend_parity PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

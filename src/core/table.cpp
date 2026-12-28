@@ -1,6 +1,7 @@
 #include "openkl/core/table.hpp"
 #include "openkl/compute/engine.hpp"
 #include "openkl/analytics/relational.hpp"
+#include "openkl/core/nulls.hpp"
 #include <sstream>
 #include <iomanip>
 #include <algorithm>
@@ -220,7 +221,7 @@ std::shared_ptr<Table> Table::filter(const Column& mask) const {
 
 std::shared_ptr<Table> Table::slice(size_t offset, size_t length) const {
     if (offset > num_rows_) offset = num_rows_;
-    if (offset + length > num_rows_) length = num_rows_ - offset;
+    if (length > num_rows_ - offset) length = num_rows_ - offset;
 
     std::vector<std::shared_ptr<Column>> sliced_cols;
     sliced_cols.reserve(columns_.size());
@@ -241,14 +242,23 @@ std::shared_ptr<Table> Table::slice(size_t offset, size_t length) const {
                 sliced_cols.push_back(Column::from_strings(strings, col->device(), name));
             }
         } else {
-            auto out_col = Column::create(dt, length, col->device(), name);
+            const size_t width = dt == DataType::Vector ? sizeof(float) * col->dimension() : data_type_size(dt);
+            auto out_col = std::make_shared<Column>(dt, length, Buffer::create(length * width, col->device()), nullptr, name);
+            if (dt == DataType::Decimal128) out_col->set_decimal_metadata(col->decimal_precision(), col->decimal_scale());
+            if (dt == DataType::Vector) out_col->set_dimension(col->dimension());
             if (length > 0 && col->buffer() && col->buffer()->data()) {
-                size_t elem_size = data_type_size(dt);
+                size_t elem_size = width;
                 const uint8_t* src = reinterpret_cast<const uint8_t*>(col->buffer()->data()) + offset * elem_size;
                 uint8_t* dst = reinterpret_cast<uint8_t*>(out_col->buffer()->data());
                 std::memcpy(dst, src, length * elem_size);
             }
             sliced_cols.push_back(out_col);
+        }
+        if (col->has_nulls()) {
+            auto bitmap = nulls::create_null_bitmap(length, true, col->device());
+            for (size_t i = 0; i < length; ++i)
+                nulls::set_null_bit(bitmap->as<uint8_t>(), i, !nulls::is_null(*col, offset + i));
+            sliced_cols.back()->set_null_bitmap(std::move(bitmap));
         }
     }
 
@@ -351,6 +361,14 @@ std::shared_ptr<Table> Table::concat(const std::vector<std::shared_ptr<Table>>& 
         if (t->num_columns() != num_cols) {
             throw std::invalid_argument("Table::concat: all tables must have the same number of columns");
         }
+        for (size_t c = 0; c < num_cols; ++c) {
+            const auto expected = base.get_column(c), actual = t->get_column(c);
+            if (actual->type() != expected->type() || actual->name() != expected->name() ||
+                (actual->type() == DataType::Decimal128 &&
+                 (actual->decimal_precision() != expected->decimal_precision() || actual->decimal_scale() != expected->decimal_scale())) ||
+                (actual->type() == DataType::Vector && actual->dimension() != expected->dimension()))
+                throw std::invalid_argument("Table::concat: column schemas must match");
+        }
         total_rows += t->num_rows();
     }
 
@@ -378,9 +396,12 @@ std::shared_ptr<Table> Table::concat(const std::vector<std::shared_ptr<Table>>& 
                 out_cols.push_back(Column::from_strings(all_strings, base_col->device(), name));
             }
         } else {
-            auto out_col = Column::create(dt, total_rows, base_col->device(), name);
+            size_t elem_size = dt == DataType::Vector ? sizeof(float) * base_col->dimension() : data_type_size(dt);
+            auto out_col = std::make_shared<Column>(dt, total_rows,
+                Buffer::create(total_rows * elem_size, base_col->device()), nullptr, name);
+            if (dt == DataType::Decimal128) out_col->set_decimal_metadata(base_col->decimal_precision(), base_col->decimal_scale());
+            if (dt == DataType::Vector) out_col->set_dimension(base_col->dimension());
             uint8_t* dst_ptr = reinterpret_cast<uint8_t*>(out_col->buffer()->data());
-            size_t elem_size = data_type_size(dt);
             size_t offset = 0;
 
             for (const auto& t : non_empty) {
@@ -391,6 +412,20 @@ std::shared_ptr<Table> Table::concat(const std::vector<std::shared_ptr<Table>>& 
                 offset += byte_count;
             }
             out_cols.push_back(out_col);
+        }
+        const bool has_bitmap = std::any_of(non_empty.begin(), non_empty.end(), [c](const auto& table) {
+            return table->get_column(c)->null_bitmap() != nullptr;
+        });
+        if (has_bitmap) {
+            auto bitmap = nulls::create_null_bitmap(total_rows, true, base_col->device());
+            size_t offset = 0;
+            for (const auto& table : non_empty) {
+                const auto column = table->get_column(c);
+                for (size_t i = 0; i < column->size(); ++i)
+                    nulls::set_null_bit(bitmap->as<uint8_t>(), offset + i, !nulls::is_null(*column, i));
+                offset += column->size();
+            }
+            out_cols.back()->set_null_bitmap(std::move(bitmap));
         }
     }
 

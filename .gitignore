@@ -77,6 +77,8 @@ benchmarks/results/local*/
 !/docs/assets
 !/docs/execution.rst
 !/docs/CAPABILITIES.rst
+!/docs/correctness.rst
+!/docs/development_status.rst
 /ROADMAP.md
 openkl-papers.zip
 # The project website is maintained separately; scripts/generate_launch_assets.py

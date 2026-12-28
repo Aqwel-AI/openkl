@@ -895,21 +895,12 @@ class DataFrame:
     # =========================================================================
 
     def head(self, n=5):
-        """Return the first n rows."""
-        n = min(n, len(self))
-        sub_data = {}
-        for name in self.columns:
-            sub_data[name] = self[name].to_numpy()[:n]
-        return DataFrame(sub_data)
+        """Return the first n rows, preserving schema and validity."""
+        return self.iloc[:n]
 
     def tail(self, n=5):
-        """Return the last n rows."""
-        n = min(n, len(self))
-        start = len(self) - n
-        sub_data = {}
-        for name in self.columns:
-            sub_data[name] = self[name].to_numpy()[start:]
-        return DataFrame(sub_data)
+        """Return the last n rows, preserving schema and validity."""
+        return self.iloc[-n:] if n else self.iloc[:0]
 
     def to_dict(self, orient="dict"):
         """
@@ -1220,6 +1211,21 @@ class DataFrame:
 
         if left_on is None or right_on is None:
             raise ValueError("Must specify either `on` or both `left_on` and `right_on`")
+
+        def single_key(key):
+            if isinstance(key, str):
+                return key
+            if isinstance(key, (list, tuple)):
+                if not key or not all(isinstance(name, str) for name in key):
+                    raise ValueError("Join keys must be nonempty column names")
+                if len(key) == 1:
+                    return key[0]
+                raise NotImplementedError(
+                    "Eager merge supports one key column; use custom.checked_merge for non-null "
+                    "composite keys or collect_batches(spill=True) for supported composite joins")
+            raise TypeError("Join key must be a column name or a sequence of column names")
+
+        left_on, right_on = single_key(left_on), single_key(right_on)
 
         if how_lower == "semi":
             from ..analytics.join import semi_join

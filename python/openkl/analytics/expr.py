@@ -276,10 +276,10 @@ class Expr:
             c = _openkl.expr_col(self.attrs["name"])
         elif self.node_type == "lit":
             val = self.attrs["value"]
-            if isinstance(val, int):
-                c = _openkl.expr_lit_int(val)
-            elif isinstance(val, float):
-                c = _openkl.expr_lit_double(val)
+            if isinstance(val, (int, np.integer)):
+                c = _openkl.expr_lit_int(int(val))
+            elif isinstance(val, (float, np.floating)):
+                c = _openkl.expr_lit_double(float(val))
             else:
                 c = _openkl.expr_lit_string(str(val))
         elif self.node_type in ("binary_op", "comparison"):
@@ -567,9 +567,7 @@ def select(df, *exprs):
 
     try:
         cpp_exprs = [e.to_cpp_expr() if hasattr(e, "to_cpp_expr") else col(e).to_cpp_expr() for e in expr_list]
-        res_tbl = _openkl.table_select(df._tbl, cpp_exprs)
-        return DataFrame(res_tbl)
-    except Exception:
+    except (ValueError, TypeError, NotImplementedError, OverflowError):
         # Fall back to fused Python Series expression evaluator
         res_cols = {}
         for e in expr_list:
@@ -578,6 +576,7 @@ def select(df, *exprs):
             out_name = expr_obj.name
             res_cols[out_name] = res
         return DataFrame(res_cols)
+    return DataFrame(_openkl.table_select(df._tbl, cpp_exprs))
 
 
 def with_columns(df, *exprs):
@@ -594,9 +593,7 @@ def with_columns(df, *exprs):
 
     try:
         cpp_exprs = [e.to_cpp_expr() if hasattr(e, "to_cpp_expr") else col(e).to_cpp_expr() for e in expr_list]
-        res_tbl = _openkl.table_with_columns(df._tbl, cpp_exprs)
-        return DataFrame(res_tbl)
-    except Exception:
+    except (ValueError, TypeError, NotImplementedError, OverflowError):
         # Fall back to fused Python Series expression evaluator
         new_df = df.copy()
         for e in expr_list:
@@ -605,4 +602,5 @@ def with_columns(df, *exprs):
             out_name = expr_obj.name
             new_df[out_name] = res
         return new_df
+    return DataFrame(_openkl.table_with_columns(df._tbl, cpp_exprs))
 

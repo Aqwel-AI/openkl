@@ -655,14 +655,21 @@ class Series:
             res_col = _openkl.modulo(self._col, other._col, _openkl.DeviceType.Auto)
             return Series(res_col, name=self.name)
         elif isinstance(other, (int, float, np.number)):
+            if (self._col.type() == _openkl.DataType.Int64 and isinstance(other, (int, np.integer))
+                    and abs(int(other)) > 2**53):
+                return self % Series(np.full(len(self), int(other), dtype=np.int64), device=self.device)
             res_col = _openkl.modulo_scalar(self._col, float(other), _openkl.DeviceType.Auto)
             return Series(res_col, name=self.name)
         return NotImplemented
 
     def __rmod__(self, other):
         if isinstance(other, (int, float, np.number)):
-            # c % a: construct Series for c
-            other_s = Series(np.full(len(self), float(other), dtype=np.float32), device=self.device)
+            dtype = self.to_numpy().dtype
+            if dtype.kind in "iu" and isinstance(other, (float, np.floating)):
+                if not float(other).is_integer():
+                    raise ValueError("Integer modulo requires an integral dividend")
+                other = int(other)
+            other_s = Series(np.full(len(self), other, dtype=dtype), device=self.device)
             return other_s.__mod__(self)
         return NotImplemented
 
@@ -708,7 +715,34 @@ class Series:
     # Comparison Operators (>, >=, <, <=, ==, !=)
     # =========================================================================
 
+    def _compare_large_integer(self, other, operation):
+        """Keep integer thresholds beyond float64's exact range out of double APIs."""
+        if not isinstance(other, (int, np.integer)) or abs(int(other)) <= 2**53:
+            return None
+        integer_types = (_openkl.DataType.Int32, _openkl.DataType.Int64,
+                         _openkl.DataType.UInt8, _openkl.DataType.Bool)
+        if self._col.type() not in integer_types:
+            return None
+        from ..device_context import require_cpu
+        require_cpu("Series exact integer comparison")
+        value = int(other)
+        if self._col.type() == _openkl.DataType.Int64 and -(2**63) <= value < 2**63:
+            # This uncommon path trades a constant operand buffer for exactness.
+            rhs = Series(np.full(len(self), value, dtype=np.int64), device="cpu")
+            function = {"gt": _openkl.greater_than, "ge": _openkl.greater_equal,
+                        "lt": _openkl.less_than, "le": _openkl.less_equal,
+                        "eq": _openkl.equal, "ne": _openkl.not_equal}[operation]
+            return Series(function(self._col, rhs._col, _openkl.DeviceType.CPU), name=f"{self.name}_{operation}")
+        import operator
+        constant = getattr(operator, operation)(0, value)
+        result = Series(np.full(len(self), constant, dtype=np.uint8), name=f"{self.name}_{operation}", device="cpu")
+        result._col = _openkl.set_null_mask(result._col, self.is_null()._col)
+        return result
+
     def __gt__(self, other):
+        exact = self._compare_large_integer(other, "gt")
+        if exact is not None:
+            return exact
         if isinstance(other, Series):
             if self._col.is_decimal() or other._col.is_decimal():
                 from .decimal import to_decimal
@@ -730,6 +764,9 @@ class Series:
         return NotImplemented
 
     def __ge__(self, other):
+        exact = self._compare_large_integer(other, "ge")
+        if exact is not None:
+            return exact
         if isinstance(other, Series):
             if self._col.is_decimal() or other._col.is_decimal():
                 from .decimal import to_decimal
@@ -751,6 +788,9 @@ class Series:
         return NotImplemented
 
     def __lt__(self, other):
+        exact = self._compare_large_integer(other, "lt")
+        if exact is not None:
+            return exact
         if isinstance(other, Series):
             if self._col.is_decimal() or other._col.is_decimal():
                 from .decimal import to_decimal
@@ -772,6 +812,9 @@ class Series:
         return NotImplemented
 
     def __le__(self, other):
+        exact = self._compare_large_integer(other, "le")
+        if exact is not None:
+            return exact
         if isinstance(other, Series):
             if self._col.is_decimal() or other._col.is_decimal():
                 from .decimal import to_decimal
@@ -793,6 +836,9 @@ class Series:
         return NotImplemented
 
     def __eq__(self, other):
+        exact = self._compare_large_integer(other, "eq")
+        if exact is not None:
+            return exact
         if isinstance(other, Series):
             if self._col.is_decimal() or other._col.is_decimal():
                 from .decimal import to_decimal
@@ -823,6 +869,9 @@ class Series:
         return NotImplemented
 
     def __ne__(self, other):
+        exact = self._compare_large_integer(other, "ne")
+        if exact is not None:
+            return exact
         if isinstance(other, Series):
             if self._col.is_decimal() or other._col.is_decimal():
                 from .decimal import to_decimal
@@ -898,10 +947,12 @@ class Series:
                 idx += len(self)
             if idx < 0 or idx >= len(self):
                 raise IndexError(f"Index {key} out of bounds for Series with length {len(self)}")
+            if self.is_null().to_numpy()[idx]:
+                return None
             return self.to_numpy()[idx]
         elif isinstance(key, slice):
-            sliced_arr = self.to_numpy()[key]
-            return Series(sliced_arr, name=self.name, device=self.device)
+            start, stop, step = key.indices(len(self))
+            return self.take(np.arange(start, stop, step, dtype=np.int64).astype(np.uint64))
         elif isinstance(key, str):
             if self._index and key in self._index:
                 idx = self._index.index(key)

@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <vector>
 #include <iostream>
+#include <limits>
 
 namespace openkl {
 namespace c_data {
@@ -28,18 +29,19 @@ const char* format_for_type(DataType type) {
 }
 
 DataType type_for_format(const char* fmt) {
-    if (!fmt) return DataType::Float64;
+    if (!fmt) throw std::invalid_argument("Arrow schema has no format");
     if (std::strcmp(fmt, "f") == 0) return DataType::Float32;
     if (std::strcmp(fmt, "g") == 0) return DataType::Float64;
     if (std::strcmp(fmt, "c") == 0 || std::strcmp(fmt, "i") == 0 || std::strcmp(fmt, "s") == 0) return DataType::Int32;
-    if (std::strcmp(fmt, "l") == 0 || std::strcmp(fmt, "L") == 0) return DataType::Int64;
+    if (std::strcmp(fmt, "l") == 0 || std::strcmp(fmt, "L") == 0 || std::strcmp(fmt, "S") == 0 || std::strcmp(fmt, "I") == 0) return DataType::Int64;
     if (std::strcmp(fmt, "C") == 0) return DataType::UInt8;
     if (std::strcmp(fmt, "b") == 0) return DataType::Bool;
     if (std::strcmp(fmt, "u") == 0 || std::strcmp(fmt, "U") == 0 || std::strcmp(fmt, "z") == 0 ||
-        std::strcmp(fmt, "vu") == 0 || std::strcmp(fmt, "vz") == 0) return DataType::String;
+        std::strcmp(fmt, "Z") == 0 || std::strcmp(fmt, "vu") == 0 || std::strcmp(fmt, "vz") == 0) return DataType::String;
     if (std::strncmp(fmt, "ts", 2) == 0) return DataType::Timestamp;
     if (std::strncmp(fmt, "d:", 2) == 0) return DataType::Decimal128;
-    return DataType::Float64;
+    if (std::strcmp(fmt, "n") == 0) return DataType::Float64;
+    throw std::invalid_argument(std::string("Unsupported Arrow format: ") + fmt);
 }
 
 char* duplicate_string(const std::string& str) {
@@ -118,147 +120,145 @@ void release_array(ArrowArray* array) {
     array->release = nullptr;
 }
 
+// Imported buffers are copied into OpenKL storage. Release producer-owned
+// structures on both success and exceptions, after the final schema access.
+template <class T> struct ReleaseGuard {
+    T* value;
+    ~ReleaseGuard() { if (value && value->release) value->release(value); }
+};
+
+int64_t integer_at(const char* format, const void* data, size_t index) {
+    switch (format[0]) {
+        case 'c': return static_cast<const int8_t*>(data)[index];
+        case 's': return static_cast<const int16_t*>(data)[index];
+        case 'i': return static_cast<const int32_t*>(data)[index];
+        case 'l': return static_cast<const int64_t*>(data)[index];
+        case 'C': return static_cast<const uint8_t*>(data)[index];
+        case 'S': return static_cast<const uint16_t*>(data)[index];
+        case 'I': return static_cast<const uint32_t*>(data)[index];
+        case 'L': {
+            const auto value = static_cast<const uint64_t*>(data)[index];
+            if (value > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()))
+                throw std::overflow_error("Arrow uint64 value exceeds OpenKL int64 range");
+            return static_cast<int64_t>(value);
+        }
+        default: throw std::invalid_argument("Unsupported Arrow dictionary index type");
+    }
+}
+
 std::shared_ptr<Column> import_column_data(const ArrowSchema* schema, const ArrowArray* array, DeviceType device) {
-    if (!schema || !array) return nullptr;
-
-    DataType dt = type_for_format(schema->format);
-    size_t length = static_cast<size_t>(array->length);
-    std::string name = schema->name ? std::string(schema->name) : "";
-
+    if (!schema || !array || !schema->format || array->length < 0 || array->offset < 0 ||
+        array->n_buffers < 0 || (array->n_buffers && !array->buffers))
+        throw std::invalid_argument("Invalid Arrow column layout");
+    const char* format = schema->format;
+    DataType dt = type_for_format(format);
+    const size_t length = static_cast<size_t>(array->length);
+    const size_t offset = static_cast<size_t>(array->offset);
+    const std::string name = schema->name ? schema->name : "";
+    auto buffer = [&](size_t index) -> const void* {
+        return index < static_cast<size_t>(array->n_buffers) ? array->buffers[index] : nullptr;
+    };
+    const auto* validity = static_cast<const uint8_t*>(buffer(0));
+    auto valid = [&](size_t index) {
+        return format[0] != 'n' && (!validity || ((validity[(offset + index) / 8] >> ((offset + index) % 8)) & 1));
+    };
     std::shared_ptr<Column> result_col;
-
-    // Check for Dictionary-encoded / Categorical column
-    if (schema->dictionary && array->dictionary) {
-        auto dict_col = import_column_data(schema->dictionary, array->dictionary, device);
-        std::vector<std::string> str_list;
-        str_list.reserve(length);
-        DataType idx_dt = type_for_format(schema->format);
-
+    std::vector<bool> dictionary_nulls(length, false);
+    if (schema->dictionary && !length) {
+        result_col = Column::from_strings({}, device, name);
+    } else if (schema->dictionary) {
+        if (!array->dictionary) throw std::invalid_argument("Missing Arrow dictionary");
+        auto dictionary = import_column_data(schema->dictionary, array->dictionary, device);
+        if (dictionary->type() != DataType::String)
+            throw std::invalid_argument("Only string Arrow dictionaries are supported");
+        std::vector<std::string> values(length);
         for (size_t i = 0; i < length; ++i) {
-            int64_t code = 0;
-            if (idx_dt == DataType::Int32) {
-                code = static_cast<const int32_t*>(array->buffers[1])[i];
-            } else if (idx_dt == DataType::Int64) {
-                code = static_cast<const int64_t*>(array->buffers[1])[i];
-            } else if (idx_dt == DataType::UInt8) {
-                code = static_cast<const uint8_t*>(array->buffers[1])[i];
-            }
-            if (code >= 0 && dict_col && static_cast<size_t>(code) < dict_col->size()) {
-                str_list.emplace_back(dict_col->get_string(static_cast<size_t>(code)));
-            } else {
-                str_list.emplace_back("");
-            }
+            if (!valid(i)) continue;
+            if (!buffer(1)) throw std::invalid_argument("Missing Arrow index buffer");
+            const auto code = integer_at(format, buffer(1), offset + i);
+            if (code < 0 || static_cast<size_t>(code) >= dictionary->size())
+                throw std::invalid_argument("Arrow dictionary index is out of range");
+            dictionary_nulls[i] = nulls::is_null(*dictionary, static_cast<size_t>(code));
+            if (!dictionary_nulls[i]) values[i] = dictionary->get_string(static_cast<size_t>(code));
         }
-        result_col = Column::from_strings(str_list, device, name);
-    } else if ((std::strcmp(schema->format, "vu") == 0 || std::strcmp(schema->format, "vz") == 0) && array->n_buffers >= 2) {
-        // Arrow StringView (16-byte descriptors)
-        const uint8_t* desc_bytes = static_cast<const uint8_t*>(array->buffers[1]);
-        std::vector<std::string> str_list;
-        str_list.reserve(length);
-        if (desc_bytes) {
-            for (size_t i = 0; i < length; ++i) {
-                const uint8_t* desc = desc_bytes + i * 16;
-                int32_t len = *reinterpret_cast<const int32_t*>(desc);
-                if (len <= 0) {
-                    str_list.emplace_back("");
-                } else if (len <= 12) {
-                    str_list.emplace_back(reinterpret_cast<const char*>(desc + 4), static_cast<size_t>(len));
+        result_col = Column::from_strings(values, device, name);
+    } else if (dt == DataType::String) {
+        std::vector<std::string> values(length);
+        for (size_t i = 0; i < length; ++i) {
+            if (!valid(i)) continue;
+            if (!buffer(1)) throw std::invalid_argument("Missing Arrow string offsets or views");
+            if (std::strcmp(format, "vu") == 0 || std::strcmp(format, "vz") == 0) {
+                const auto* descriptor = static_cast<const uint8_t*>(buffer(1)) + (offset + i) * 16;
+                int32_t size;
+                std::memcpy(&size, descriptor, sizeof(size));
+                if (size < 0) throw std::invalid_argument("Negative Arrow string view length");
+                if (size <= 12) {
+                    values[i].assign(reinterpret_cast<const char*>(descriptor + 4), static_cast<size_t>(size));
                 } else {
-                    int32_t buffer_idx = *reinterpret_cast<const int32_t*>(desc + 8);
-                    int32_t offset = *reinterpret_cast<const int32_t*>(desc + 12);
-                    if (array->n_buffers > static_cast<int64_t>(2 + buffer_idx) && array->buffers[2 + buffer_idx]) {
-                        const char* data_buf = static_cast<const char*>(array->buffers[2 + buffer_idx]);
-                        str_list.emplace_back(data_buf + offset, static_cast<size_t>(len));
-                    } else {
-                        str_list.emplace_back("");
-                    }
+                    int32_t block, start;
+                    std::memcpy(&block, descriptor + 8, sizeof(block));
+                    std::memcpy(&start, descriptor + 12, sizeof(start));
+                    if (block < 0 || start < 0 || !buffer(static_cast<size_t>(block) + 2))
+                        throw std::invalid_argument("Invalid Arrow string view buffer");
+                    values[i].assign(static_cast<const char*>(buffer(static_cast<size_t>(block) + 2)) + start,
+                                     static_cast<size_t>(size));
                 }
+            } else {
+                const bool large = std::strcmp(format, "U") == 0 || std::strcmp(format, "Z") == 0;
+                const int64_t start = large ? static_cast<const int64_t*>(buffer(1))[offset + i]
+                                            : static_cast<const int32_t*>(buffer(1))[offset + i];
+                const int64_t end = large ? static_cast<const int64_t*>(buffer(1))[offset + i + 1]
+                                          : static_cast<const int32_t*>(buffer(1))[offset + i + 1];
+                if (start < 0 || end < start || (end > start && !buffer(2)))
+                    throw std::invalid_argument("Invalid Arrow string buffers");
+                if (end > start) values[i].assign(static_cast<const char*>(buffer(2)) + start, static_cast<size_t>(end - start));
             }
         }
-        result_col = Column::from_strings(str_list, device, name);
-    } else if (dt == DataType::String && array->n_buffers >= 3) {
-        std::vector<std::string> str_list;
-        str_list.reserve(length);
-        const char* bytes = static_cast<const char*>(array->buffers[2]);
-
-        if (std::strcmp(schema->format, "U") == 0) {
-            // 64-bit offsets (large_utf8)
-            const int64_t* offsets = static_cast<const int64_t*>(array->buffers[1]);
-            if (offsets && bytes) {
-                for (size_t i = 0; i < length; ++i) {
-                    int64_t start = offsets[i];
-                    int64_t end = offsets[i + 1];
-                    str_list.emplace_back(bytes + start, end - start);
-                }
-            }
-        } else {
-            // 32-bit offsets (utf8)
-            const int32_t* offsets = static_cast<const int32_t*>(array->buffers[1]);
-            if (offsets && bytes) {
-                for (size_t i = 0; i < length; ++i) {
-                    int32_t start = offsets[i];
-                    int32_t end = offsets[i + 1];
-                    str_list.emplace_back(bytes + start, end - start);
-                }
-            }
-        }
-        result_col = Column::from_strings(str_list, device, name);
-    } else if (dt == DataType::Bool && array->n_buffers >= 2 && array->buffers[1]) {
-        // Unpack bit-packed boolean buffer into uint8_t bytes
-        result_col = Column::create(DataType::Bool, length, device, name);
-        uint8_t* dst = result_col->data<uint8_t>();
-        const uint8_t* src_bits = static_cast<const uint8_t*>(array->buffers[1]);
-        if (dst && src_bits) {
-            for (size_t i = 0; i < length; ++i) {
-                dst[i] = (src_bits[i / 8] >> (i % 8)) & 1;
-            }
-        }
-    } else if (dt == DataType::Timestamp && array->n_buffers >= 2 && array->buffers[1]) {
-        // Timestamp handling (Arrow units: s, ms, us, ns)
-        result_col = Column::create(DataType::Timestamp, length, device, name);
-        int64_t* dst = result_col->data<int64_t>();
-        const int64_t* src = static_cast<const int64_t*>(array->buffers[1]);
-        if (dst && src) {
-            int64_t multiplier = 1;
-            if (std::strncmp(schema->format, "tss", 3) == 0) {
-                multiplier = 1000000000LL;
-            } else if (std::strncmp(schema->format, "tsm", 3) == 0) {
-                multiplier = 1000000LL;
-            } else if (std::strncmp(schema->format, "tsu", 3) == 0) {
-                multiplier = 1000LL;
-            }
-            for (size_t i = 0; i < length; ++i) {
-                dst[i] = src[i] * multiplier;
-            }
-        }
-    } else if (dt == DataType::Decimal128 && array->n_buffers >= 2 && array->buffers[1]) {
-        int32_t prec = 38, scale = 2;
-        if (schema->format && std::strncmp(schema->format, "d:", 2) == 0) {
-            std::sscanf(schema->format, "d:%d,%d", &prec, &scale);
-        }
-        result_col = Column::create(DataType::Decimal128, length, device, name);
-        result_col->set_decimal_metadata(prec, scale);
-        size_t byte_size = length * sizeof(__int128_t);
-        if (result_col->buffer()) {
-            std::memcpy(result_col->buffer()->data(), array->buffers[1], byte_size);
-        }
-    } else if (array->n_buffers >= 2 && array->buffers[1]) {
-        result_col = Column::create(dt, length, device, name);
-        size_t byte_size = length * data_type_size(dt);
-        if (result_col->buffer()) {
-            std::memcpy(result_col->buffer()->data(), array->buffers[1], byte_size);
-        }
+        result_col = Column::from_strings(values, device, name);
     } else {
         result_col = Column::create(dt, length, device, name);
+        if (dt == DataType::Decimal128) {
+            int32_t precision = 38, scale = 2;
+            std::sscanf(format, "d:%d,%d", &precision, &scale);
+            result_col->set_decimal_metadata(precision, scale);
+        }
+        if (length && format[0] != 'n') {
+            if (!buffer(1)) throw std::invalid_argument("Missing Arrow value buffer");
+            if (dt == DataType::Bool) {
+                auto* output = result_col->data<uint8_t>();
+                const auto* bits = static_cast<const uint8_t*>(buffer(1));
+                for (size_t i = 0; i < length; ++i)
+                    output[i] = (bits[(offset + i) / 8] >> ((offset + i) % 8)) & 1;
+            } else if (format[0] == 'c' || format[0] == 's') {
+                auto* output = result_col->data<int32_t>();
+                for (size_t i = 0; i < length; ++i)
+                    output[i] = valid(i) ? static_cast<int32_t>(integer_at(format, buffer(1), offset + i)) : 0;
+            } else if (format[0] == 'S' || format[0] == 'I' || format[0] == 'L') {
+                auto* output = result_col->data<int64_t>();
+                for (size_t i = 0; i < length; ++i)
+                    output[i] = valid(i) ? integer_at(format, buffer(1), offset + i) : 0;
+            } else if (dt == DataType::Timestamp) {
+                auto* output = result_col->data<int64_t>();
+                const auto* input = static_cast<const int64_t*>(buffer(1));
+                const int64_t multiplier = format[2] == 's' ? 1000000000LL : format[2] == 'm' ? 1000000LL : format[2] == 'u' ? 1000LL : 1;
+                for (size_t i = 0; i < length; ++i) {
+                    if (!valid(i)) { output[i] = 0; continue; }
+                    const __int128 scaled = static_cast<__int128>(input[offset + i]) * multiplier;
+                    if (scaled > std::numeric_limits<int64_t>::max() || scaled < std::numeric_limits<int64_t>::min())
+                        throw std::overflow_error("Arrow timestamp exceeds nanosecond range");
+                    output[i] = static_cast<int64_t>(scaled);
+                }
+            } else {
+                const size_t width = data_type_size(dt);
+                std::memcpy(result_col->buffer()->data(), static_cast<const uint8_t*>(buffer(1)) + offset * width, length * width);
+            }
+        }
     }
-
-    // Import null bitmap if present in buffer 0
-    if (result_col && array->n_buffers >= 1 && array->buffers[0]) {
-        size_t bitmap_bytes = (length + 7) / 8;
-        auto null_bm = Buffer::from_data(array->buffers[0], bitmap_bytes, device);
-        result_col->set_null_bitmap(std::move(null_bm));
+    if (validity || schema->dictionary || format[0] == 'n') {
+        std::vector<uint8_t> bits((length + 7) / 8, 0);
+        for (size_t i = 0; i < length; ++i) if (valid(i) && !dictionary_nulls[i]) bits[i / 8] |= static_cast<uint8_t>(1u << (i % 8));
+        result_col->set_null_bitmap(Buffer::from_data(bits.data(), bits.size(), device));
     }
-
     return result_col;
 }
 
@@ -327,6 +327,8 @@ void export_column_to_c(const Column& col, ArrowSchema* out_schema, ArrowArray* 
 std::shared_ptr<Column> import_column_from_c(ArrowSchema* schema, ArrowArray* array, DeviceType device) {
     if (!schema || !array) return nullptr;
 
+    ReleaseGuard<ArrowSchema> schema_guard{schema};
+    ReleaseGuard<ArrowArray> array_guard{array};
     auto result_col = import_column_data(schema, array, device);
 
     if (schema->release) {
@@ -402,6 +404,8 @@ void export_table_to_c_array(const Table& tbl, ArrowSchema* out_schema, ArrowArr
 std::shared_ptr<Table> import_table_from_c_array(ArrowSchema* schema, ArrowArray* array, DeviceType device) {
     if (!schema || !array) return nullptr;
 
+    ReleaseGuard<ArrowSchema> schema_guard{schema};
+    ReleaseGuard<ArrowArray> array_guard{array};
     size_t num_cols = static_cast<size_t>(schema->n_children);
     std::vector<std::shared_ptr<Column>> columns;
     columns.reserve(num_cols);
@@ -529,60 +533,42 @@ void export_table_to_c_stream(const Table& table, ArrowArrayStream* out_stream) 
 }
 
 std::shared_ptr<Table> import_table_from_c_stream(ArrowArrayStream* stream, DeviceType device) {
-    if (!stream || !stream->get_schema || !stream->get_next) return nullptr;
-
-    ArrowSchema schema;
-    std::memset(&schema, 0, sizeof(ArrowSchema));
-    if (stream->get_schema(stream, &schema) != 0) {
+    if (!stream || !stream->release || !stream->get_schema || !stream->get_next)
+        throw std::invalid_argument("Invalid or already consumed Arrow stream");
+    ReleaseGuard<ArrowArrayStream> stream_guard{stream};
+    ArrowSchema schema{};
+    ReleaseGuard<ArrowSchema> schema_guard{&schema};
+    if (stream->get_schema(stream, &schema) != 0)
         throw std::runtime_error("Failed to get schema from ArrowArrayStream");
-    }
-
-    size_t num_cols = static_cast<size_t>(schema.n_children);
-    std::vector<std::vector<std::shared_ptr<Column>>> all_batches;
-
+    const size_t num_cols = static_cast<size_t>(schema.n_children);
+    std::vector<std::shared_ptr<Table>> batches;
     while (true) {
-        ArrowArray array;
-        std::memset(&array, 0, sizeof(ArrowArray));
-        if (stream->get_next(stream, &array) != 0 || array.release == nullptr) {
-            break;
+        ArrowArray array{};
+        ReleaseGuard<ArrowArray> array_guard{&array};
+        if (stream->get_next(stream, &array) != 0) {
+            const char* error = stream->get_last_error ? stream->get_last_error(stream) : nullptr;
+            throw std::runtime_error(std::string("Arrow stream read failed: ") + (error ? error : "unknown producer error"));
         }
-        if (array.length == 0) {
-            if (array.release) array.release(&array);
-            break;
-        }
-        std::vector<std::shared_ptr<Column>> batch_cols;
-        batch_cols.reserve(num_cols);
+        if (!array.release) break;  // Only a released/null batch signals end-of-stream.
+        if (!array.length) continue;
+        if (array.n_children != schema.n_children)
+            throw std::invalid_argument("Arrow stream batch does not match its schema");
+        std::vector<std::shared_ptr<Column>> columns;
+        columns.reserve(num_cols);
+        for (size_t c = 0; c < num_cols; ++c)
+            columns.push_back(import_column_data(schema.children[c], array.children[c], device));
+        batches.push_back(std::make_shared<Table>(std::move(columns)));
+    }
+    if (batches.empty()) {
+        std::vector<std::shared_ptr<Column>> columns;
         for (size_t c = 0; c < num_cols; ++c) {
-            auto col = import_column_data(schema.children[c], array.children[c], device);
-            batch_cols.push_back(col);
+            // Import an empty array while the producer schema is still alive.
+            ArrowArray empty{};
+            columns.push_back(import_column_data(schema.children[c], &empty, device));
         }
-        all_batches.push_back(std::move(batch_cols));
-        if (array.release) array.release(&array);
+        return std::make_shared<Table>(std::move(columns));
     }
-
-    if (schema.release) schema.release(&schema);
-    if (stream->release) stream->release(stream);
-
-    if (all_batches.empty()) {
-        std::vector<std::shared_ptr<Column>> empty_cols;
-        for (size_t c = 0; c < num_cols; ++c) {
-            std::string name = schema.children[c]->name ? schema.children[c]->name : "";
-            DataType dt = type_for_format(schema.children[c]->format);
-            empty_cols.push_back(Column::create(dt, 0, device, name));
-        }
-        return std::make_shared<Table>(empty_cols);
-    }
-
-    std::vector<std::shared_ptr<Table>> tables;
-    tables.reserve(all_batches.size());
-    for (auto& b_cols : all_batches) {
-        tables.push_back(std::make_shared<Table>(std::move(b_cols)));
-    }
-
-    if (tables.size() == 1) {
-        return tables[0];
-    }
-    return Table::concat(tables);
+    return batches.size() == 1 ? batches[0] : Table::concat(batches);
 }
 
 } // namespace c_data

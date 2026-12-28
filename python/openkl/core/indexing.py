@@ -23,18 +23,16 @@ class _ILocIndexer:
                     raise IndexError(f"index {key} is out of bounds for Series with size {n}")
                 if hasattr(self._obj, "_list_col") and self._obj._list_col is not None:
                     return self._obj._list_col.get_as_strings(idx)
-                arr = self._obj.to_numpy()
-                return arr[idx]
+                return self._obj[idx]
             elif isinstance(key, slice):
-                sliced = self._obj.to_numpy()[key]
-                return Series(sliced, name=self._obj.name, device=self._obj.device)
+                start, stop, step = key.indices(n)
+                return self._obj.take(np.arange(start, stop, step, dtype=np.int64).astype(np.uint64))
             elif isinstance(key, (list, tuple, np.ndarray)):
                 indices = np.asarray(key, dtype=np.int64)
                 indices = np.where(indices < 0, indices + n, indices)
                 if np.any((indices < 0) | (indices >= n)):
                     raise IndexError("Index out of bounds in iloc")
-                sliced = self._obj.to_numpy()[indices]
-                return Series(sliced, name=self._obj.name, device=self._obj.device)
+                return self._obj.take(indices.astype(np.uint64))
             raise TypeError(f"Cannot index Series with type {type(key)}")
 
         # DataFrame case
@@ -86,7 +84,7 @@ class _ILocIndexer:
             
             if single_col:
                 col_name = selected_cols[0]
-                return df[col_name].to_numpy()[r]
+                return df[col_name][r]
             else:
                 # Return single row as a Series where index/names are column names
                 row_vals = [df[c].to_numpy()[r] for c in selected_cols]
@@ -99,7 +97,7 @@ class _ILocIndexer:
         elif isinstance(row_idx, slice):
             start, stop, step = row_idx.indices(n_rows)
             r_indices = np.arange(start, stop, step, dtype=np.uint64)
-            sub_df = df.take(r_indices) if len(r_indices) > 0 else DataFrame({c: [] for c in df.columns})
+            sub_df = df.take(r_indices)
             if single_col:
                 return sub_df[selected_cols[0]]
             return sub_df[selected_cols]

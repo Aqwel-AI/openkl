@@ -62,11 +62,11 @@ class ProfileSession:
         Unknown transfer timings are None. Per-operation intervals can overlap
         and should not be added together to infer stage wall time.
         """
-        from ..analytics.custom.reports import WorkflowReport
+        from ..analytics.custom.execution_view import ExecutionReport
 
         if getattr(self, "_elapsed_ns", None) is None:
             raise RuntimeError("Finish the profile session before reporting")
-        return WorkflowReport({"wall_ns": self._elapsed_ns, "stages": self._stages,
+        return ExecutionReport({"wall_ns": self._elapsed_ns, "stages": self._stages,
                                "dropped_events": self._dropped},
                               name="workflow_profile")
 
@@ -94,13 +94,13 @@ class ProfileSession:
         Native events do not measure allocated memory or row counts; those fields
         remain unknown. LazyFrame.analyze adds operator-level output buffer sizes.
         """
-        from ..analytics.custom.reports import WorkflowReport
+        from ..analytics.custom.execution_view import ExecutionReport
         if getattr(self, "_elapsed_ns", None) is None:
             raise RuntimeError("Finish the profile session before reporting")
         operations = []
         for event in self.events():
             operations.append({**event, "rows_processed": None, "memory_bytes": None})
-        return WorkflowReport({"wall_ns": self._elapsed_ns, "operations": operations,
+        return ExecutionReport({"wall_ns": self._elapsed_ns, "operations": operations,
                                "stages": self._stages, "dropped_events": self._dropped,
                                "timing_note": "Host intervals can overlap. Unknown measurements are null."},
                               name="execution_profile")

@@ -72,7 +72,8 @@ def from_c_stream(stream_capsule: Any, device: str = "cpu") -> DataFrame:
 
 def from_arrow(obj: Any, device: str = "cpu") -> Union[DataFrame, Series]:
     """
-    Zero-copy import from any Arrow-compatible object into an OpenKL DataFrame or Series.
+    Import an Arrow-compatible object into an OpenKL DataFrame or Series.
+    Producer buffers are copied into OpenKL-owned storage before release.
     Supports PyArrow (Table, RecordBatch, Array, ChunkedArray), Polars (DataFrame, Series),
     DuckDB, and any object implementing __arrow_c_stream__ or __arrow_c_array__.
     """

@@ -61,6 +61,9 @@ jobs:
         run: |
           ./build/openkl_cpp_tests
 
+      - name: Run Native Correctness Regressions
+        run: ctest --test-dir build -L correctness --output-on-failure
+
       - name: Run Native Backend Parity Tests
         run: ctest --test-dir build -L backend-parity --output-on-failure
 
@@ -126,6 +129,9 @@ jobs:
           OPENKL_ENFORCE_PERFORMANCE_GATES: '0'
         run: |
           ./build_asan/openkl_cpp_tests
+
+      - name: Run Native Correctness Regressions with Sanitizers
+        run: ctest --test-dir build_asan -L correctness --output-on-failure
 
       - name: Run Backend Parity Tests with Sanitizers
         run: ctest --test-dir build_asan -L backend-parity --output-on-failure

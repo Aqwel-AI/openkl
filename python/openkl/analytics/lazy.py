@@ -323,8 +323,8 @@ class QueryOptimizer:
         Recursively pushes required column sets downward to Scan nodes.
         """
         if hasattr(node, "projection") and not isinstance(node, (ProjectNode, WithColumnsNode)):
-            if required_columns is not None:
-                node.projection = sorted(list(set(required_columns)))
+            if required_columns:
+                node.projection = sorted(set(required_columns))
             return node
 
         elif isinstance(node, ProjectNode):
@@ -335,22 +335,21 @@ class QueryOptimizer:
             node.input_node = cls.pushdown_projections(node.input_node, required_columns=needed)
             return node
 
-        elif isinstance(node, WithColumnsNode):
-            needed = set(required_columns) if required_columns else set(node.input_node.get_output_columns())
-            for e in node.exprs:
-                needed.update(e.get_referenced_columns())
-            node.input_node = cls.pushdown_projections(node.input_node, required_columns=needed)
-            return node
-
-        elif isinstance(node, FilterNode):
-            needed = set(required_columns) if required_columns else set(node.input_node.get_output_columns())
-            needed.update(node.predicate.get_referenced_columns())
-            node.input_node = cls.pushdown_projections(node.input_node, required_columns=needed)
-            return node
-
-        elif isinstance(node, SortNode):
-            needed = set(required_columns) if required_columns else set(node.input_node.get_output_columns())
-            needed.update(node.by)
+        elif isinstance(node, (WithColumnsNode, FilterNode, SortNode)):
+            # Without an outer projection preserve the original scan order.
+            # Aliases created here are not fields to request from a file reader.
+            needed = None
+            if required_columns:
+                needed = set(required_columns)
+                if isinstance(node, WithColumnsNode):
+                    needed.difference_update(e.name for e in node.exprs)
+                    # All sibling expressions read the same pre-update schema.
+                    for e in node.exprs:
+                        needed.update(e.get_referenced_columns())
+                elif isinstance(node, FilterNode):
+                    needed.update(node.predicate.get_referenced_columns())
+                else:
+                    needed.update(node.by)
             node.input_node = cls.pushdown_projections(node.input_node, required_columns=needed)
             return node
 
@@ -491,16 +490,20 @@ class LazyFrame:
             from .execution import format_execution
             return format_execution(self.analyze(device=device, optimized=optimized))
         if optimized:
-            opt_plan = QueryOptimizer.optimize(self._plan)
+            opt_plan = QueryOptimizer.optimize(_copy_plan(self._plan))
             desc = "=== OpenKL Optimized Query Plan (Physical DAG) ===\n" + opt_plan.explain()
         else:
             desc = "=== OpenKL Logical Query Plan (Unoptimized AST) ===\n" + self._plan.explain()
         return desc
 
-    def analyze(self, *, device="auto", optimized=True):
-        """Execute once and return data, plan, per-node row counts and telemetry."""
+    def analyze(self, *, device="auto", optimized=True, memory_warning_bytes=None):
+        """Execute once and return data, plan, telemetry and memory diagnostics.
+
+        ``memory_warning_bytes`` flags measured output payloads after execution;
+        it does not cap allocation, peak memory or process RSS.
+        """
         from .execution import analyze
-        return analyze(self, device=device, optimized=optimized)
+        return analyze(self, device=device, optimized=optimized, memory_warning_bytes=memory_warning_bytes)
 
     def collect(self, device="auto") -> DataFrame:
         """
@@ -510,7 +513,7 @@ class LazyFrame:
         from ..device_context import require_cpu
         require_cpu("LazyFrame.collect")
         # Run optimization passes (Projection Pushdown & Predicate Pushdown)
-        optimized_plan = QueryOptimizer.optimize(self._plan)
+        optimized_plan = QueryOptimizer.optimize(_copy_plan(self._plan))
         return optimized_plan.execute(device=device)
 
     def collect_batches(self, *, batch_size=65536, device="cpu", memory_budget_bytes=None,

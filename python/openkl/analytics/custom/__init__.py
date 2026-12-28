@@ -1,6 +1,7 @@
 """Auditable CPU data workflows, exposed through ``DataFrame.custom``."""
 
 from .quality import QualityFunctions
+from .contract_evolution import ContractEvolutionFunctions
 from .governance import GovernanceFunctions
 from .cleaning import CleaningFunctions
 from .events import EventFunctions
@@ -27,7 +28,7 @@ from .interop import InteropFunctions
 __all__ = ["CustomAccessor", "CleaningPipeline", "WorkflowReport", "WorkflowHistory", "BaselineMonitor", "PartitionRollup", "ApprovedMatches", "MatchReview", "DatasetManifest", "DatasetRecipe", "OpenKLFeatureTransformer"]
 
 
-class CustomAccessor(QualityFunctions, CleaningFunctions, EventFunctions, ComparisonFunctions,
+class CustomAccessor(QualityFunctions, ContractEvolutionFunctions, CleaningFunctions, EventFunctions, ComparisonFunctions,
                      FeatureFunctions, ReportFunctions, PipelineFunctions, RelationshipFunctions,
                      HistoryFunctions, MonitoringFunctions, UncertaintyFunctions,
                      LineageFunctions, HistoricalFunctions, MatchingFunctions, MetricFunctions, MigrationFunctions,

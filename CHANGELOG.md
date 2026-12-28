@@ -8,6 +8,14 @@ First public release. See [the release notes](docs/release_0_1_0.rst) for the su
 
 ### Added
 
+- Contract-version comparison and non-mutating impact previews with conservative validation-acceptance checks, per-rule failure counts and offline HTML reports.
+
+- Opt-in mutable partition rollups with cached replacement/removal reconciliation, v1 checkpoint migration, transactional refreshes and offline refresh reports.
+
+- Grouped mean and binary-rate lineage with denominator-aware source allocations, undefined-group handling and a pandas-checked three-metric dashboard.
+- Responsive change explorer with ranked movement bars, summary cards, searchable evidence and keyboard-accessible chart drill-down.
+- Visual execution reports with dependency links and per-column, post-execution memory diagnostics.
+
 - Per-operator lazy execution reports (`analyze` and `explain(analyze=True)`) and exportable profile execution reports with detached session events.
 - Explicit strict device contexts for qualified NDArray GPU arithmetic and matrix multiplication, rejecting unavailable backends and CPU fallback.
 - CPU disk-backed lazy joins, grouped aggregates and sorting via `collect_batches(spill=True)`, with batch payload checks and deterministic temporary-file cleanup.
@@ -31,6 +39,15 @@ First public release. See [the release notes](docs/release_0_1_0.rst) for the su
 - File renaming, casting, masking, normalization, deduplication and schema reconciliation now process batches.
 
 ### Fixed
+
+- Preserved SQL nulls and exact integer columns through SQLite and DBAPI round trips. Lazy file scans now resolve computed columns after reading their inputs and preserve source order without a projection.
+- Aligned CPU expression division and remainder with Series behavior for tested floating-point cases. Fixed signed integer remainder overflow and rejected mismatched CPU modulo column types.
+- Bounded packed-column reads at the final byte. Model tensor views retain their mapping after close, and unaligned payloads use an aligned copy.
+
+- Native Arrow import now retains empty schemas, honors sliced buffers, propagates producer errors, and releases imported resources on error paths.
+- Nullable sorting, grouping, joins, arithmetic, concatenation and slices preserve missing-value semantics; right/outer joins retain unmatched same-named keys.
+- Integer comparisons and grouped sum/min/max preserve exact int64 values; documented native expression/aggregate paths check overflow.
+- Native expression aliases and lazy-plan inspection no longer mutate source metadata/plans. Native execution errors are no longer hidden by expression fallback.
 
 - Pandas conversion now applies validity masks instead of exposing zero-filled null buffers; non-null numeric buffers retain zero-copy conversion.
 - Batch execution handles independent limits, multi-file/Hive Parquet sources and all-null grouped aggregates. Composite join keys work with projection optimization.

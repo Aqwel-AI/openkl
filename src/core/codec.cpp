@@ -89,7 +89,9 @@ static inline uint64_t unpack_single(const uint8_t* data, size_t i, int b) {
     int bit_off = static_cast<int>(bit_pos & 7);
 
     uint64_t cur = 0;
-    std::memcpy(&cur, data + byte_pos, sizeof(uint64_t));
+    // The last packed value may end before a full word is available.
+    const size_t bytes = static_cast<size_t>(bit_off + b + 7) / 8;
+    std::memcpy(&cur, data + byte_pos, std::min(bytes, sizeof(cur)));
     uint64_t val = cur >> bit_off;
     if (bit_off + b > 64) {
         uint8_t spill = data[byte_pos + 8];

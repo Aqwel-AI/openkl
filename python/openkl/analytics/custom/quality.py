@@ -80,6 +80,33 @@ def _bound_failures(view, spec):
     return failures
 
 
+def _validate_contract_definition(contract, allow_extra):
+    """Validate rule definitions independently of any dataset."""
+    if not isinstance(contract, Mapping):
+        raise TypeError("contract must be a mapping")
+    if not isinstance(allow_extra, bool):
+        raise TypeError("allow_extra must be bool")
+    supported = {"required", "dtype", "max_missing_rate", "min", "max", "allowed"}
+    for name, spec in contract.items():
+        if not isinstance(name, str) or not isinstance(spec, Mapping):
+            raise TypeError("Contract entries must map column names to rule mappings")
+        if set(spec) - supported:
+            raise ValueError(f"Unknown contract rules: {set(spec) - supported}")
+        if "required" in spec and not isinstance(spec["required"], bool):
+            raise TypeError("required must be bool")
+        if "dtype" in spec and not isinstance(spec["dtype"], str):
+            raise TypeError("dtype must be its exact string representation")
+        if "max_missing_rate" in spec:
+            real(spec["max_missing_rate"], "max_missing_rate", low=0, high=1)
+        for bound in ("min", "max"):
+            if bound in spec:
+                real(spec[bound], bound)
+        if "min" in spec and "max" in spec and spec["min"] > spec["max"]:
+            raise ValueError("min cannot exceed max")
+        if "allowed" in spec and not isinstance(spec["allowed"], (list, tuple, set, frozenset)):
+            raise TypeError("allowed must be a collection of scalar values")
+
+
 class QualityFunctions:
     def profile_data(self, columns=None):
         """Return per-column dtype, missing/distinct counts, and finite numeric ranges."""
@@ -152,30 +179,9 @@ class QualityFunctions:
         contain positions; column-level violations use row=None. Unknown rules
         are rejected so a misspelled contract cannot silently pass.
         """
-        if not isinstance(contract, Mapping):
-            raise TypeError("contract must be a mapping")
-        if not isinstance(allow_extra, bool):
-            raise TypeError("allow_extra must be bool")
+        _validate_contract_definition(contract, allow_extra)
         failures = []
-        supported = {"required", "dtype", "max_missing_rate", "min", "max", "allowed"}
         for name, spec in contract.items():
-            if not isinstance(name, str) or not isinstance(spec, Mapping):
-                raise TypeError("Contract entries must map column names to rule mappings")
-            if set(spec) - supported:
-                raise ValueError(f"Unknown contract rules: {set(spec) - supported}")
-            if "required" in spec and not isinstance(spec["required"], bool):
-                raise TypeError("required must be bool")
-            if "dtype" in spec and not isinstance(spec["dtype"], str):
-                raise TypeError("dtype must be its exact string representation")
-            if "max_missing_rate" in spec:
-                real(spec["max_missing_rate"], "max_missing_rate", low=0, high=1)
-            for bound in ("min", "max"):
-                if bound in spec:
-                    real(spec[bound], bound)
-            if "min" in spec and "max" in spec and spec["min"] > spec["max"]:
-                raise ValueError("min cannot exceed max")
-            if "allowed" in spec and not isinstance(spec["allowed"], (list, tuple, set, frozenset)):
-                raise TypeError("allowed must be a collection of scalar values")
             if name not in self._frame.columns:
                 if spec.get("required", True):
                     failures.append({"column": name, "row": None, "rule": "required"})

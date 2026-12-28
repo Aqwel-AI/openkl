@@ -1,7 +1,9 @@
 #include "cpu_engine.hpp"
+#include "remainder.hpp"
 #include "reduction_executor.hpp"
 #include "openkl/device/profiler.hpp"
 #include "openkl/analytics/relational.hpp"
+#include "openkl/core/nulls.hpp"
 #include <type_traits>
 #include <cmath>
 #include <limits>
@@ -14,6 +16,17 @@
 
 namespace openkl {
 namespace cpu {
+
+// Scalar and binary arithmetic retain explicit validity, even when the
+// underlying stored value of a null slot happens to be a valid numeric value.
+static void arithmetic_validity(Column& output, const Column& left, const Column* right = nullptr) {
+    if (!left.has_nulls() && (!right || !right->has_nulls())) return;
+    auto bitmap = nulls::create_null_bitmap(left.size(), true, DeviceType::CPU);
+    for (size_t i = 0; i < left.size(); ++i)
+        nulls::set_null_bit(bitmap->as<uint8_t>(), i,
+            !nulls::is_null(left, i) && (!right || !nulls::is_null(*right, i)));
+    output.set_null_bitmap(std::move(bitmap));
+}
 
 // ==============================================================================
 // Reductions & Statistics
@@ -435,6 +448,7 @@ static std::shared_ptr<Column> binary_op(const Column& a, const Column& b, const
         default:
             throw std::runtime_error("Unsupported data type for CPU binary operation");
     }
+    arithmetic_validity(*out, a, &b);
     return out;
 }
 
@@ -479,11 +493,13 @@ std::shared_ptr<Column> divide(const Column& a, const Column& b) {
         double* po = out->data<double>();
         for (size_t i = 0; i < n; ++i) po[i] = get_val(a, i) / get_val(b, i);
     }
+    arithmetic_validity(*out, a, &b);
     return out;
 }
 
 std::shared_ptr<Column> modulo(const Column& a, const Column& b) {
     if (a.size() != b.size()) throw std::runtime_error("Column size mismatch for modulo");
+    if (a.type() != b.type()) throw std::invalid_argument("CPU modulo requires matching dtypes");
     size_t n = a.size();
     auto out = Column::create(a.type(), n, DeviceType::CPU, a.name() + "_mod");
 
@@ -495,7 +511,7 @@ std::shared_ptr<Column> modulo(const Column& a, const Column& b) {
             #pragma clang loop vectorize(enable)
             for (size_t i = 0; i < n; ++i) {
                 float y = pb[i];
-                po[i] = (y == 0.0f) ? std::numeric_limits<float>::quiet_NaN() : (pa[i] - std::floor(pa[i] / y) * y);
+                po[i] = floor_remainder(pa[i], y);
             }
             break;
         }
@@ -506,7 +522,7 @@ std::shared_ptr<Column> modulo(const Column& a, const Column& b) {
             #pragma clang loop vectorize(enable)
             for (size_t i = 0; i < n; ++i) {
                 double y = pb[i];
-                po[i] = (y == 0.0) ? std::numeric_limits<double>::quiet_NaN() : (pa[i] - std::floor(pa[i] / y) * y);
+                po[i] = floor_remainder(pa[i], y);
             }
             break;
         }
@@ -516,8 +532,7 @@ std::shared_ptr<Column> modulo(const Column& a, const Column& b) {
             int32_t* po = out->data<int32_t>();
             for (size_t i = 0; i < n; ++i) {
                 int32_t y = pb[i];
-                if (y == 0) po[i] = 0;
-                else po[i] = ((pa[i] % y) + y) % y;
+                po[i] = floor_remainder(pa[i], y);
             }
             break;
         }
@@ -527,14 +542,14 @@ std::shared_ptr<Column> modulo(const Column& a, const Column& b) {
             int64_t* po = out->data<int64_t>();
             for (size_t i = 0; i < n; ++i) {
                 int64_t y = pb[i];
-                if (y == 0) po[i] = 0;
-                else po[i] = ((pa[i] % y) + y) % y;
+                po[i] = floor_remainder(pa[i], y);
             }
             break;
         }
         default:
             throw std::runtime_error("Unsupported data type for CPU modulo");
     }
+    arithmetic_validity(*out, a, &b);
     return out;
 }
 
@@ -565,6 +580,7 @@ std::shared_ptr<Column> power(const Column& a, const Column& b) {
         double* po = out->data<double>();
         for (size_t i = 0; i < n; ++i) po[i] = std::pow(get_val(a, i), get_val(b, i));
     }
+    arithmetic_validity(*out, a, &b);
     return out;
 }
 
@@ -611,6 +627,7 @@ std::shared_ptr<Column> add_scalar(const Column& col, double scalar) {
         default:
             throw std::runtime_error("Unsupported data type for CPU add_scalar");
     }
+    arithmetic_validity(*out, col);
     return out;
 }
 
@@ -657,6 +674,7 @@ std::shared_ptr<Column> rsubtract_scalar(const Column& col, double scalar) {
         default:
             throw std::runtime_error("Unsupported data type for CPU rsubtract_scalar");
     }
+    arithmetic_validity(*out, col);
     return out;
 }
 
@@ -699,6 +717,7 @@ std::shared_ptr<Column> multiply_scalar(const Column& col, double scalar) {
         default:
             throw std::runtime_error("Unsupported data type for CPU multiply_scalar");
     }
+    arithmetic_validity(*out, col);
     return out;
 }
 
@@ -729,6 +748,7 @@ std::shared_ptr<Column> divide_scalar(const Column& col, double scalar) {
             for (size_t i = 0; i < n; ++i) po[i] = static_cast<double>(pi[i]) / scalar;
         }
     }
+    arithmetic_validity(*out, col);
     return out;
 }
 
@@ -759,6 +779,7 @@ std::shared_ptr<Column> rdivide_scalar(const Column& col, double scalar) {
             for (size_t i = 0; i < n; ++i) po[i] = scalar / static_cast<double>(pi[i]);
         }
     }
+    arithmetic_validity(*out, col);
     return out;
 }
 
@@ -766,6 +787,11 @@ std::shared_ptr<Column> modulo_scalar(const Column& col, double scalar) {
     size_t n = col.size();
     auto out = Column::create(col.type(), n, DeviceType::CPU, col.name());
 
+    if (col.type() == DataType::Int32 || col.type() == DataType::Int64) {
+        const double bound = col.type() == DataType::Int32 ? 0x1p31 : 0x1p63;
+        if (!std::isfinite(scalar) || scalar < -bound || scalar >= bound || std::trunc(scalar) != scalar)
+            throw std::invalid_argument("Integer modulo requires a representable integral divisor");
+    }
     switch (col.type()) {
         case DataType::Float32: {
             const float* pi = col.data<float>();
@@ -773,7 +799,7 @@ std::shared_ptr<Column> modulo_scalar(const Column& col, double scalar) {
             float s = static_cast<float>(scalar);
             #pragma clang loop vectorize(enable)
             for (size_t i = 0; i < n; ++i) {
-                po[i] = (s == 0.0f) ? std::numeric_limits<float>::quiet_NaN() : (pi[i] - std::floor(pi[i] / s) * s);
+                po[i] = floor_remainder(pi[i], s);
             }
             break;
         }
@@ -782,7 +808,7 @@ std::shared_ptr<Column> modulo_scalar(const Column& col, double scalar) {
             double* po = out->data<double>();
             #pragma clang loop vectorize(enable)
             for (size_t i = 0; i < n; ++i) {
-                po[i] = (scalar == 0.0) ? std::numeric_limits<double>::quiet_NaN() : (pi[i] - std::floor(pi[i] / scalar) * scalar);
+                po[i] = floor_remainder(pi[i], scalar);
             }
             break;
         }
@@ -791,8 +817,7 @@ std::shared_ptr<Column> modulo_scalar(const Column& col, double scalar) {
             int32_t* po = out->data<int32_t>();
             int32_t s = static_cast<int32_t>(scalar);
             for (size_t i = 0; i < n; ++i) {
-                if (s == 0) po[i] = 0;
-                else po[i] = ((pi[i] % s) + s) % s;
+                po[i] = floor_remainder(pi[i], s);
             }
             break;
         }
@@ -801,14 +826,14 @@ std::shared_ptr<Column> modulo_scalar(const Column& col, double scalar) {
             int64_t* po = out->data<int64_t>();
             int64_t s = static_cast<int64_t>(scalar);
             for (size_t i = 0; i < n; ++i) {
-                if (s == 0) po[i] = 0;
-                else po[i] = ((pi[i] % s) + s) % s;
+                po[i] = floor_remainder(pi[i], s);
             }
             break;
         }
         default:
             throw std::runtime_error("Unsupported data type for CPU modulo_scalar");
     }
+    arithmetic_validity(*out, col);
     return out;
 }
 
@@ -839,6 +864,7 @@ std::shared_ptr<Column> power_scalar(const Column& col, double scalar) {
             for (size_t i = 0; i < n; ++i) po[i] = std::pow(static_cast<double>(pi[i]), scalar);
         }
     }
+    arithmetic_validity(*out, col);
     return out;
 }
 
@@ -869,6 +895,7 @@ std::shared_ptr<Column> rpower_scalar(const Column& col, double scalar) {
             for (size_t i = 0; i < n; ++i) po[i] = std::pow(scalar, static_cast<double>(pi[i]));
         }
     }
+    arithmetic_validity(*out, col);
     return out;
 }
 
@@ -876,12 +903,44 @@ std::shared_ptr<Column> rpower_scalar(const Column& col, double scalar) {
 // Comparisons (Scalar & Binary)
 // ==============================================================================
 
+// Preserve explicit nullable inputs in comparison masks. Unknown predicate
+// values are false for filtering, while validity remains available to callers.
+static void comparison_validity(Column& out, const Column& left, const Column* right = nullptr) {
+    if (!left.has_nulls() && (!right || !right->has_nulls())) return;
+    auto bitmap = nulls::create_null_bitmap(left.size(), true, DeviceType::CPU);
+    for (size_t i = 0; i < left.size(); ++i) {
+        const bool valid = !nulls::is_null(left, i) && (!right || !nulls::is_null(*right, i));
+        nulls::set_null_bit(bitmap->as<uint8_t>(), i, valid);
+        if (!valid) out.data<uint8_t>()[i] = 0;
+    }
+    out.set_null_bitmap(std::move(bitmap));
+}
+
 template <typename Pred>
 static std::shared_ptr<Column> compare_scalar_impl(const Column& col, double threshold, const std::string& suffix, Pred pred) {
     size_t n = col.size();
     auto out = Column::create(DataType::UInt8, n, DeviceType::CPU, col.name() + suffix);
     uint8_t* po = out->data<uint8_t>();
+    if (!n) return out;
 
+    auto integers = [&](const auto* values) {
+        if (std::isnan(threshold)) {
+            std::fill(po, po + n, pred(0.0, threshold) ? 1 : 0);
+        } else if (threshold >= 9223372036854775808.0) {
+            std::fill(po, po + n, pred(-1, 0) ? 1 : 0);
+        } else if (threshold < -9223372036854775808.0) {
+            std::fill(po, po + n, pred(1, 0) ? 1 : 0);
+        } else {
+            const auto integral = static_cast<int64_t>(threshold);
+            const int fraction = threshold > static_cast<double>(integral) ? -1 :
+                                 threshold < static_cast<double>(integral) ? 1 : 0;
+            for (size_t i = 0; i < n; ++i) {
+                const int64_t value = values[i];
+                const int comparison = value < integral ? -1 : value > integral ? 1 : fraction;
+                po[i] = pred(comparison, 0) ? 1 : 0;
+            }
+        }
+    };
     switch (col.type()) {
         case DataType::Float32: {
             const float* pi = col.data<float>();
@@ -896,32 +955,27 @@ static std::shared_ptr<Column> compare_scalar_impl(const Column& col, double thr
             for (size_t i = 0; i < n; ++i) po[i] = pred(pi[i], threshold) ? 1 : 0;
             break;
         }
-        case DataType::Int32: {
-            const int32_t* pi = col.data<int32_t>();
-            int32_t t = static_cast<int32_t>(threshold);
-            #pragma clang loop vectorize(enable)
-            for (size_t i = 0; i < n; ++i) po[i] = pred(pi[i], t) ? 1 : 0;
-            break;
-        }
-        case DataType::Int64: {
-            const int64_t* pi = col.data<int64_t>();
-            int64_t t = static_cast<int64_t>(threshold);
-            #pragma clang loop vectorize(enable)
-            for (size_t i = 0; i < n; ++i) po[i] = pred(pi[i], t) ? 1 : 0;
-            break;
-        }
+        case DataType::Int32: integers(col.data<int32_t>()); break;
+        case DataType::Int64: integers(col.data<int64_t>()); break;
         case DataType::UInt8:
-        case DataType::Bool: {
-            const uint8_t* pi = col.data<uint8_t>();
-            uint8_t t = static_cast<uint8_t>(threshold);
-            #pragma clang loop vectorize(enable)
-            for (size_t i = 0; i < n; ++i) po[i] = pred(pi[i], t) ? 1 : 0;
-            break;
-        }
+        case DataType::Bool: integers(col.data<uint8_t>()); break;
         default:
             throw std::runtime_error("Unsupported data type for CPU compare_scalar");
     }
+    comparison_validity(*out, col);
     return out;
+}
+
+template <typename Pred>
+static bool compare_integer_double(int64_t value, double threshold, Pred pred) {
+    if (std::isnan(threshold)) return pred(0.0, threshold);
+    if (threshold >= 9223372036854775808.0) return pred(-1, 0);
+    if (threshold < -9223372036854775808.0) return pred(1, 0);
+    const auto integral = static_cast<int64_t>(threshold);
+    const int fraction = threshold > static_cast<double>(integral) ? -1 :
+                         threshold < static_cast<double>(integral) ? 1 : 0;
+    const int comparison = value < integral ? -1 : value > integral ? 1 : fraction;
+    return pred(comparison, 0);
 }
 
 template <typename Pred>
@@ -931,7 +985,13 @@ static std::shared_ptr<Column> compare_binary_impl(const Column& a, const Column
     auto out = Column::create(DataType::UInt8, n, DeviceType::CPU, a.name() + suffix);
     uint8_t* po = out->data<uint8_t>();
 
-    if (a.type() == b.type()) {
+    const bool left_text = a.type() == DataType::String || a.type() == DataType::Categorical;
+    const bool right_text = b.type() == DataType::String || b.type() == DataType::Categorical;
+    if (left_text && right_text) {
+        for (size_t i = 0; i < n; ++i) po[i] = pred(a.get_string(i), b.get_string(i)) ? 1 : 0;
+    } else if (left_text || right_text) {
+        throw std::invalid_argument("Cannot compare text and numeric columns");
+    } else if (a.type() == b.type()) {
         switch (a.type()) {
             case DataType::Float32: {
                 const float* pa = a.data<float>();
@@ -989,8 +1049,25 @@ static std::shared_ptr<Column> compare_binary_impl(const Column& a, const Column
                 default: return 0.0;
             }
         };
-        for (size_t i = 0; i < n; ++i) po[i] = pred(get_val(a, i), get_val(b, i)) ? 1 : 0;
+        const bool left_float = a.type() == DataType::Float32 || a.type() == DataType::Float64;
+        const bool right_float = b.type() == DataType::Float32 || b.type() == DataType::Float64;
+        auto integer_value = [](const Column& column, size_t row) -> int64_t {
+            if (column.type() == DataType::Int64) return column.data<int64_t>()[row];
+            if (column.type() == DataType::Int32) return column.data<int32_t>()[row];
+            return column.data<uint8_t>()[row];
+        };
+        for (size_t i = 0; i < n; ++i) {
+            if (!left_float && right_float)
+                po[i] = compare_integer_double(integer_value(a, i), get_val(b, i), pred);
+            else if (left_float && !right_float)
+                po[i] = compare_integer_double(integer_value(b, i), get_val(a, i),
+                                               [&](auto x, auto y) { return pred(y, x); });
+            else if (!left_float && !right_float)
+                po[i] = pred(integer_value(a, i), integer_value(b, i));
+            else po[i] = pred(get_val(a, i), get_val(b, i));
+        }
     }
+    comparison_validity(*out, a, &b);
     return out;
 }
 
@@ -1036,6 +1113,7 @@ std::shared_ptr<Column> equal(const Column& col, const std::string& value) {
     auto out = Column::create(DataType::UInt8, col.size(), DeviceType::CPU, col.name() + "_eq");
     uint8_t* result = out->data<uint8_t>();
     for (size_t i = 0; i < col.size(); ++i) result[i] = col.get_string(i) == value;
+    comparison_validity(*out, col);
     return out;
 }
 
@@ -1053,6 +1131,7 @@ std::shared_ptr<Column> not_equal(const Column& col, const std::string& value) {
     auto out = Column::create(DataType::UInt8, col.size(), DeviceType::CPU, col.name() + "_ne");
     uint8_t* result = out->data<uint8_t>();
     for (size_t i = 0; i < col.size(); ++i) result[i] = col.get_string(i) != value;
+    comparison_validity(*out, col);
     return out;
 }
 
@@ -1067,6 +1146,9 @@ std::shared_ptr<Column> not_equal(const Column& a, const Column& b) {
 template <typename Op>
 static std::shared_ptr<Column> bitwise_binary_impl(const Column& a, const Column& b, const std::string& suffix, Op op) {
     if (a.size() != b.size()) throw std::runtime_error("Column size mismatch for bitwise operation");
+    const auto boolean = [](DataType type) { return type == DataType::Bool || type == DataType::UInt8; };
+    if (a.type() != b.type() && !(boolean(a.type()) && boolean(b.type())))
+        throw std::invalid_argument("Bitwise operands must have matching types");
     size_t n = a.size();
     auto out = Column::create(a.type(), n, DeviceType::CPU, a.name() + suffix);
 
@@ -1107,6 +1189,26 @@ static std::shared_ptr<Column> bitwise_binary_impl(const Column& a, const Column
         }
         default:
             throw std::runtime_error("Bitwise operations only supported on integer, UInt8, or boolean columns");
+    }
+    if (a.has_nulls() || b.has_nulls()) {
+        auto bitmap = nulls::create_null_bitmap(n, true, DeviceType::CPU);
+        const bool boolean = a.type() == DataType::UInt8 || a.type() == DataType::Bool;
+        const bool is_and = op(0, 1) == 0 && op(1, 1) == 1;
+        const bool is_or = op(0, 1) == 1 && op(1, 1) == 1;
+        for (size_t i = 0; i < n; ++i) {
+            const bool av = !nulls::is_null(a, i), bv = !nulls::is_null(b, i);
+            bool valid = av && bv;
+            if (boolean && !valid) {
+                const auto left = a.data<uint8_t>()[i], right = b.data<uint8_t>()[i];
+                if (is_and && ((av && left == 0) || (bv && right == 0))) {
+                    valid = true; out->data<uint8_t>()[i] = 0;
+                } else if (is_or && ((av && left == 1) || (bv && right == 1))) {
+                    valid = true; out->data<uint8_t>()[i] = 1;
+                }
+            }
+            nulls::set_null_bit(bitmap->as<uint8_t>(), i, valid);
+        }
+        out->set_null_bitmap(std::move(bitmap));
     }
     return out;
 }
@@ -1153,6 +1255,7 @@ std::shared_ptr<Column> bitwise_not(const Column& a) {
         default:
             throw std::runtime_error("Bitwise NOT only supported on integer, UInt8, or boolean columns");
     }
+    if (a.has_nulls()) out->set_null_bitmap(a.null_bitmap());
     return out;
 }
 
@@ -1184,7 +1287,15 @@ inline size_t count_range(const uint8_t* pmask, size_t begin, size_t end) {
 std::vector<uint32_t> extract_matching_indices(const Column& mask) {
     const size_t n = mask.size();
     if (n == 0) return {};
+    if (mask.type() != DataType::Bool && mask.type() != DataType::UInt8)
+        throw std::invalid_argument("Filter mask must be a boolean or UInt8 column");
     const uint8_t* pmask = mask.data<uint8_t>();
+    if (mask.has_nulls()) {
+        std::vector<uint32_t> indices;
+        for (size_t i = 0; i < n; ++i)
+            if (pmask[i] && !nulls::is_null(mask, i)) indices.push_back(static_cast<uint32_t>(i));
+        return indices;
+    }
 
     // Chunks are processed in parallel for large masks; output order is row order.
     size_t chunks = 1;

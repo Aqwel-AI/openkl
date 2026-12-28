@@ -9011,7 +9011,9 @@ int main() {
         auto loaded_w_st = st_loader->get_tensor("transformer.layer.0.attn.w");
         ASSERT_TRUE(loaded_w_st != nullptr, "Loaded weight tensor is null");
         ASSERT_TRUE(loaded_w_st->shape().size() == 2 && loaded_w_st->shape()[0] == 8 && loaded_w_st->shape()[1] == 8, "Shape mismatch");
+        st_loader->close();
         const float* lwp_st = loaded_w_st->data<float>();
+        ASSERT_TRUE(reinterpret_cast<uintptr_t>(lwp_st) % alignof(float) == 0, "Unaligned weights");
         for (int i = 0; i < 64; ++i) {
             ASSERT_FLOAT_NEAR(lwp_st[i], wp[i], 1e-6, "Safetensors weight value mismatch");
         }
@@ -9038,6 +9040,7 @@ int main() {
 
             auto loaded_w_gguf = gguf_loader->get_tensor("transformer.layer.0.attn.w");
             ASSERT_TRUE(loaded_w_gguf != nullptr, "Loaded GGUF weight is null");
+            gguf_loader->close();
             const float* lwp_gguf = loaded_w_gguf->data<float>();
             for (int i = 0; i < 64; ++i) {
                 ASSERT_FLOAT_NEAR(lwp_gguf[i], wp[i], 1e-6, "GGUF weight value mismatch");

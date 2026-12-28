@@ -68,16 +68,30 @@ int compare_row(const Column& col, uint64_t a, uint64_t b) {
     return 0;
 }
 
+// Null placement is independent of sort direction. Do not change compare_row:
+// it also serves grouping/equality code with separate missing-key policies.
+int compare_sort_rows(const Column& col, uint64_t a, uint64_t b, bool ascending) {
+    if (col.has_nulls() || col.type() == DataType::Float32 || col.type() == DataType::Float64) {
+        const bool left_null = nulls::is_null(col, a), right_null = nulls::is_null(col, b);
+        if (left_null || right_null) return left_null == right_null ? 0 : left_null ? 1 : -1;
+    }
+    const int result = compare_row(col, a, b);
+    return ascending ? result : -result;
+}
+
 uint64_t hash_col_val(const Column& col, uint64_t row) {
+    if (nulls::is_null(col, row)) return 0xd6e8feb86659fd93ULL;
     switch (col.type()) {
         case DataType::Float32: {
             float v = col.data<float>()[row];
+            if (v == 0) v = 0;
             uint32_t u;
             std::memcpy(&u, &v, sizeof(u));
             return std::hash<uint32_t>{}(u);
         }
         case DataType::Float64: {
             double v = col.data<double>()[row];
+            if (v == 0) v = 0;
             uint64_t u;
             std::memcpy(&u, &v, sizeof(u));
             return std::hash<uint64_t>{}(u);
@@ -109,6 +123,11 @@ struct RowEquality {
     const std::vector<std::shared_ptr<Column>>& cols;
     bool operator()(uint64_t row_a, uint64_t row_b) const {
         for (const auto& col : cols) {
+            const bool left_null = nulls::is_null(*col, row_a), right_null = nulls::is_null(*col, row_b);
+            if (left_null || right_null) {
+                if (left_null != right_null) return false;
+                continue;
+            }
             if (compare_row(*col, row_a, row_b) != 0) return false;
         }
         return true;
@@ -129,11 +148,14 @@ struct RowHasher {
 struct KeyValue {
     bool is_int = false;
     bool is_str = false;
+    bool is_null = false;
     int64_t i_val = 0;
     double d_val = 0.0;
     std::string s_val;
 
     bool operator==(const KeyValue& other) const {
+        if (is_null || other.is_null) return is_null == other.is_null;
+        if (is_str != other.is_str) return false;
         if (is_str && other.is_str) return s_val == other.s_val;
         if (is_int && other.is_int) return i_val == other.i_val;
         return d_val == other.d_val;
@@ -142,6 +164,7 @@ struct KeyValue {
 
 struct KeyHasher {
     size_t operator()(const KeyValue& k) const {
+        if (k.is_null) return 0xd6e8feb86659fd93ULL;
         if (k.is_str) return std::hash<std::string>{}(k.s_val);
         return k.is_int ? std::hash<int64_t>{}(k.i_val) : std::hash<double>{}(k.d_val);
     }
@@ -149,6 +172,7 @@ struct KeyHasher {
 
 KeyValue extract_key(const Column& col, uint64_t row) {
     KeyValue k;
+    if (nulls::is_null(col, row)) { k.is_null = true; return k; }
     switch (col.type()) {
         case DataType::Int32:
             k.is_int = true;
@@ -437,6 +461,12 @@ void column_keys(const Column& col, const uint64_t* perm, size_t n, bool ascendi
         default:
             throw std::logic_error("column_keys: unsupported type");
     }
+    if (col.has_nulls()) {
+        // Give every null the same key, preserving secondary-key ordering.
+        // A separate stable validity partition avoids colliding with an int64 extremum.
+        for (size_t i = 0; i < n; ++i)
+            if (nulls::is_null(col, perm ? perm[i] : i)) keys[i] = 0;
+    }
 }
 
 // Stable radix sort of (keys, perm) pairs in place, using scratch buffers.
@@ -502,6 +532,11 @@ bool radix_argsort(const std::vector<const Column*>& cols, const std::vector<boo
         column_keys(*cols[ci], ci + 1 == cols.size() ? nullptr : perm.data(), n,
                     ascending[ci], keys.data());
         radix_sort_pairs(keys, perm, keys_tmp, perm_tmp);
+        if (cols[ci]->has_nulls()) {
+            std::stable_partition(perm.begin(), perm.end(), [&](uint64_t row) {
+                return !nulls::is_null(*cols[ci], row);
+            });
+        }
     }
     indices = std::move(perm);
     return true;
@@ -518,15 +553,9 @@ std::vector<uint64_t> argsort(const Column& col, bool ascending) {
     indices.resize(n);
     std::iota(indices.begin(), indices.end(), 0);
 
-    if (ascending) {
-        std::stable_sort(indices.begin(), indices.end(), [&](uint64_t a, uint64_t b) {
-            return compare_row(col, a, b) < 0;
-        });
-    } else {
-        std::stable_sort(indices.begin(), indices.end(), [&](uint64_t a, uint64_t b) {
-            return compare_row(col, a, b) > 0;
-        });
-    }
+    std::stable_sort(indices.begin(), indices.end(), [&](uint64_t a, uint64_t b) {
+        return compare_sort_rows(col, a, b, ascending) < 0;
+    });
 
     return indices;
 }
@@ -562,10 +591,8 @@ std::vector<uint64_t> argsort(const Table& table,
 
     std::stable_sort(indices.begin(), indices.end(), [&](uint64_t a, uint64_t b) {
         for (size_t i = 0; i < cols.size(); ++i) {
-            int cmp = compare_row(*cols[i], a, b);
-            if (cmp != 0) {
-                return ascending[i] ? (cmp < 0) : (cmp > 0);
-            }
+            const int cmp = compare_sort_rows(*cols[i], a, b, ascending[i]);
+            if (cmp != 0) return cmp < 0;
         }
         return false;
     });
@@ -648,6 +675,10 @@ static void compute_groups_flat_single(
     size_t count = 0;
 
     auto hash_k = [](KeyType k) -> uint64_t {
+        if constexpr (std::is_floating_point_v<KeyType>) {
+            if (std::isnan(k)) return 0xd6e8feb86659fd93ULL;
+            if (k == 0) k = 0;
+        }
         uint64_t x = 0;
         if constexpr (sizeof(KeyType) <= 8) {
             std::memcpy(&x, &k, sizeof(KeyType));
@@ -690,7 +721,10 @@ static void compute_groups_flat_single(
                 group_ids[r] = new_id;
                 break;
             }
-            if (table[idx].key == k) {
+            bool same = table[idx].key == k;
+            if constexpr (std::is_floating_point_v<KeyType>)
+                same = same || (std::isnan(table[idx].key) && std::isnan(k));
+            if (same) {
                 uint64_t id = table[idx].gid;
                 group_sizes[id]++;
                 group_ids[r] = id;
@@ -837,7 +871,7 @@ void GroupBy::compute_groups() {
     group_ids_.resize(n);
 
     // Fast path: Single column grouping using flat open-addressing table
-    if (by_columns_.size() == 1) {
+    if (by_columns_.size() == 1 && !table_->get_column(by_columns_[0])->has_nulls()) {
         auto col = table_->get_column(by_columns_[0]);
         switch (col->type()) {
             case DataType::Int64:
@@ -956,6 +990,39 @@ std::shared_ptr<Table> GroupBy::agg(const std::vector<std::pair<std::string, Agg
                                   col->type() == DataType::Int64 || col->type() == DataType::Timestamp ||
                                   col->type() == DataType::Int32 || col->type() == DataType::UInt8 ||
                                   col->type() == DataType::Bool;
+        const bool integer_type = col->type() == DataType::Int64 || col->type() == DataType::Int32 ||
+                                  col->type() == DataType::UInt8 || col->type() == DataType::Bool;
+        if (integer_type && (agg_op == AggType::Sum || agg_op == AggType::Min || agg_op == AggType::Max)) {
+            std::vector<__int128> acc(num_groups_, 0);
+            std::vector<bool> present(num_groups_, false);
+            for (size_t row = 0; row < n; ++row) {
+                if (nulls::is_null(*col, row)) continue;
+                const int64_t value = col->type() == DataType::Int64 ? col->data<int64_t>()[row] :
+                                      col->type() == DataType::Int32 ? col->data<int32_t>()[row] : col->data<uint8_t>()[row];
+                const auto group = group_ids_[row];
+                if (agg_op == AggType::Sum) acc[group] += value;
+                else if (!present[group]) acc[group] = value;
+                else if (agg_op == AggType::Min) acc[group] = std::min(acc[group], static_cast<__int128>(value));
+                else acc[group] = std::max(acc[group], static_cast<__int128>(value));
+                present[group] = true;
+            }
+            const std::string suffix = agg_op == AggType::Sum ? "_sum" : agg_op == AggType::Min ? "_min" : "_max";
+            auto output = Column::create(DataType::Int64, num_groups_, DeviceType::CPU, out_name + suffix);
+            auto bitmap = nulls::create_null_bitmap(num_groups_, true, DeviceType::CPU);
+            bool missing = false;
+            for (size_t group = 0; group < num_groups_; ++group) {
+                if (acc[group] > std::numeric_limits<int64_t>::max() || acc[group] < std::numeric_limits<int64_t>::min())
+                    throw std::overflow_error("Integer grouped aggregate exceeds int64 range");
+                output->data<int64_t>()[group] = static_cast<int64_t>(acc[group]);
+                if (agg_op != AggType::Sum && !present[group]) {
+                    nulls::set_null_bit(bitmap->as<uint8_t>(), group, false);
+                    missing = true;
+                }
+            }
+            if (missing) output->set_null_bitmap(std::move(bitmap));
+            result_cols.push_back(output);
+            continue;
+        }
         if (nulls::null_count(*col) > 0 && (numeric_type || agg_op == AggType::Count)) {
             const uint8_t* bm = col->null_bitmap() ? col->null_bitmap()->as<uint8_t>() : nullptr;
             auto value_at = [&](size_t i, double& out) -> bool {
@@ -1549,7 +1616,8 @@ std::shared_ptr<Table> merge(const Table& left,
     std::vector<uint64_t> left_indices;
     std::vector<uint64_t> right_indices;
 
-    if (left_key_col->type() == right_key_col->type()) {
+    if (left_key_col->type() == right_key_col->type() &&
+        !left_key_col->has_nulls() && !right_key_col->has_nulls()) {
         if (left_key_col->type() == DataType::Int64 || left_key_col->type() == DataType::Timestamp) {
             execute_fast_hash_join<int64_t>(*left_key_col, *right_key_col, type, left_indices, right_indices);
             goto materialize;
@@ -1636,7 +1704,20 @@ materialize:
         if (right.has_column(name) && name != right_on) {
             name += suffix_left;
         }
-        auto gathered = gather_rows(*col, left_indices, out_rows);
+        std::shared_ptr<Column> gathered;
+        if (col->name() == left_on && left_on == right_on &&
+            std::find(left_indices.begin(), left_indices.end(), INVALID_INDEX) != left_indices.end()) {
+            if (col->type() != right_key_col->type())
+                throw std::invalid_argument("Coalescing outer/right join keys requires matching dtypes");
+            auto combined = Table::concat({std::make_shared<Table>(std::vector<std::shared_ptr<Column>>{col}),
+                                          std::make_shared<Table>(std::vector<std::shared_ptr<Column>>{right_key_col})});
+            std::vector<uint64_t> positions(out_rows);
+            for (size_t r = 0; r < out_rows; ++r)
+                positions[r] = left_indices[r] == INVALID_INDEX ? left.num_rows() + right_indices[r] : left_indices[r];
+            gathered = take(*combined->get_column(0), positions.data(), positions.size());
+        } else {
+            gathered = gather_rows(*col, left_indices, out_rows);
+        }
         gathered->set_name(name);
         out_columns.push_back(gathered);
     }

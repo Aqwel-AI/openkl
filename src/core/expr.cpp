@@ -1,5 +1,9 @@
 #include "openkl/analytics/expr.hpp"
 #include "openkl/analytics/relational.hpp"
+#include "openkl/core/nulls.hpp"
+#include "cpu_engine.hpp"
+#include "remainder.hpp"
+#include <limits>
 #include <cmath>
 #include <sstream>
 #include <algorithm>
@@ -90,7 +94,6 @@ public:
 
     std::shared_ptr<Column> evaluate(const Table& table) const override {
         size_t n = table.num_rows();
-        if (n == 0) n = 1;
         if (type_ == LitType::Int64) {
             std::vector<int64_t> vec(n, i_val_);
             return Column::from_vector(vec, DeviceType::CPU, name());
@@ -155,38 +158,54 @@ public:
                               op_ == BinaryOpType::Xor);
 
         if (is_comparison) {
-            std::vector<uint8_t> out(n, 0);
-            for (size_t i = 0; i < n; ++i) {
-                size_t li = l_col->size() == 1 ? 0 : i;
-                size_t ri = r_col->size() == 1 ? 0 : i;
-
-                if (l_col->type() == DataType::String && r_col->type() == DataType::String) {
-                    auto ls = l_col->get_string(li);
-                    auto rs = r_col->get_string(ri);
-                    if (op_ == BinaryOpType::Eq) out[i] = (ls == rs) ? 1 : 0;
-                    else if (op_ == BinaryOpType::Ne) out[i] = (ls != rs) ? 1 : 0;
-                    else if (op_ == BinaryOpType::Gt) out[i] = (ls > rs) ? 1 : 0;
-                    else if (op_ == BinaryOpType::Ge) out[i] = (ls >= rs) ? 1 : 0;
-                    else if (op_ == BinaryOpType::Lt) out[i] = (ls < rs) ? 1 : 0;
-                    else if (op_ == BinaryOpType::Le) out[i] = (ls <= rs) ? 1 : 0;
-                } else {
-                    double lv = cell_double(*l_col, li);
-                    double rv = cell_double(*r_col, ri);
-                    switch (op_) {
-                        case BinaryOpType::Gt:  out[i] = (lv > rv) ? 1 : 0; break;
-                        case BinaryOpType::Ge:  out[i] = (lv >= rv) ? 1 : 0; break;
-                        case BinaryOpType::Lt:  out[i] = (lv < rv) ? 1 : 0; break;
-                        case BinaryOpType::Le:  out[i] = (lv <= rv) ? 1 : 0; break;
-                        case BinaryOpType::Eq:  out[i] = (lv == rv) ? 1 : 0; break;
-                        case BinaryOpType::Ne:  out[i] = (lv != rv) ? 1 : 0; break;
-                        case BinaryOpType::And: out[i] = (cell_bool(*l_col, li) && cell_bool(*r_col, ri)) ? 1 : 0; break;
-                        case BinaryOpType::Or:  out[i] = (cell_bool(*l_col, li) || cell_bool(*r_col, ri)) ? 1 : 0; break;
-                        case BinaryOpType::Xor: out[i] = (cell_bool(*l_col, li) ^ cell_bool(*r_col, ri)) ? 1 : 0; break;
-                        default: break;
-                    }
-                }
+            std::shared_ptr<Column> output;
+            switch (op_) {
+                case BinaryOpType::Gt: output = cpu::greater_than(*l_col, *r_col); break;
+                case BinaryOpType::Ge: output = cpu::greater_equal(*l_col, *r_col); break;
+                case BinaryOpType::Lt: output = cpu::less_than(*l_col, *r_col); break;
+                case BinaryOpType::Le: output = cpu::less_equal(*l_col, *r_col); break;
+                case BinaryOpType::Eq: output = cpu::equal(*l_col, *r_col); break;
+                case BinaryOpType::Ne: output = cpu::not_equal(*l_col, *r_col); break;
+                case BinaryOpType::And: output = cpu::bitwise_and(*l_col, *r_col); break;
+                case BinaryOpType::Or: output = cpu::bitwise_or(*l_col, *r_col); break;
+                case BinaryOpType::Xor: output = cpu::bitwise_xor(*l_col, *r_col); break;
+                default: throw std::logic_error("Unexpected comparison operation");
             }
-            return Column::from_vector(out, DeviceType::CPU, name());
+            output->set_name(name());
+            return output;
+        }
+
+        auto integer = [](DataType type) {
+            return type == DataType::Int64 || type == DataType::Int32 || type == DataType::UInt8 || type == DataType::Bool;
+        };
+        if (integer(l_col->type()) && integer(r_col->type()) &&
+            (op_ == BinaryOpType::Add || op_ == BinaryOpType::Sub || op_ == BinaryOpType::Mul || op_ == BinaryOpType::Mod)) {
+            auto output = Column::create(DataType::Int64, n, DeviceType::CPU, name());
+            auto bitmap = nulls::create_null_bitmap(n, true, DeviceType::CPU);
+            bool missing = false;
+            auto value = [](const Column& column, size_t row) -> int64_t {
+                if (column.type() == DataType::Int64) return column.data<int64_t>()[row];
+                if (column.type() == DataType::Int32) return column.data<int32_t>()[row];
+                return column.data<uint8_t>()[row];
+            };
+            for (size_t i = 0; i < n; ++i) {
+                const size_t li = l_col->size() == 1 ? 0 : i, ri = r_col->size() == 1 ? 0 : i;
+                if (nulls::is_null(*l_col, li) || nulls::is_null(*r_col, ri)) {
+                    output->data<int64_t>()[i] = 0;
+                    nulls::set_null_bit(bitmap->as<uint8_t>(), i, false); missing = true;
+                    continue;
+                }
+                const __int128 left = value(*l_col, li), right = value(*r_col, ri);
+                const __int128 result = op_ == BinaryOpType::Add ? left + right :
+                                        op_ == BinaryOpType::Sub ? left - right :
+                                        op_ == BinaryOpType::Mod ? cpu::floor_remainder<int64_t>(left, right) :
+                                        left * right;
+                if (result > std::numeric_limits<int64_t>::max() || result < std::numeric_limits<int64_t>::min())
+                    throw std::overflow_error("Integer expression exceeds int64 range");
+                output->data<int64_t>()[i] = static_cast<int64_t>(result);
+            }
+            if (missing) output->set_null_bitmap(std::move(bitmap));
+            return output;
         }
 
         // Arithmetic
@@ -201,13 +220,22 @@ public:
                 case BinaryOpType::Add: out[i] = lv + rv; break;
                 case BinaryOpType::Sub: out[i] = lv - rv; break;
                 case BinaryOpType::Mul: out[i] = lv * rv; break;
-                case BinaryOpType::Div: out[i] = (rv != 0.0) ? (lv / rv) : std::nan(""); break;
-                case BinaryOpType::Mod: out[i] = (rv != 0.0) ? std::fmod(lv, rv) : std::nan(""); break;
+                case BinaryOpType::Div: out[i] = lv / rv; break;
+                case BinaryOpType::Mod: out[i] = cpu::floor_remainder(lv, rv); break;
                 case BinaryOpType::Pow: out[i] = std::pow(lv, rv); break;
                 default: break;
             }
         }
-        return Column::from_vector(out, DeviceType::CPU, name());
+        auto result = Column::from_vector(out, DeviceType::CPU, name());
+        if (l_col->has_nulls() || r_col->has_nulls()) {
+            auto bitmap = nulls::create_null_bitmap(n, true, DeviceType::CPU);
+            for (size_t i = 0; i < n; ++i) {
+                const size_t li = l_col->size() == 1 ? 0 : i, ri = r_col->size() == 1 ? 0 : i;
+                nulls::set_null_bit(bitmap->as<uint8_t>(), i, !nulls::is_null(*l_col, li) && !nulls::is_null(*r_col, ri));
+            }
+            result->set_null_bitmap(std::move(bitmap));
+        }
+        return result;
     }
 
 private:
@@ -245,11 +273,9 @@ public:
         size_t n = col->size();
 
         if (op_ == UnaryOpType::Not) {
-            std::vector<uint8_t> out(n, 0);
-            for (size_t i = 0; i < n; ++i) {
-                out[i] = cell_bool(*col, i) ? 0 : 1;
-            }
-            return Column::from_vector(out, DeviceType::CPU, name());
+            auto output = cpu::bitwise_not(*col);
+            output->set_name(name());
+            return output;
         }
 
         std::vector<double> out(n, 0.0);
@@ -576,6 +602,7 @@ std::shared_ptr<Table> select(const Table& table,
     for (const auto& ex : exprs) {
         auto col = ex->evaluate(table);
         // Rename column to expression name/alias
+        if (col->name() != ex->name()) col = std::make_shared<Column>(*col);
         col->set_name(ex->name());
         out_cols.push_back(std::move(col));
     }
@@ -595,6 +622,7 @@ std::shared_ptr<Table> with_columns(const Table& table,
 
     for (const auto& ex : exprs) {
         auto eval_col = ex->evaluate(table);
+        if (eval_col->name() != ex->name()) eval_col = std::make_shared<Column>(*eval_col);
         eval_col->set_name(ex->name());
 
         if (col_map.find(ex->name()) == col_map.end()) {
