@@ -160,11 +160,50 @@ and booleans. Use numeric +, -, *, / and %, comparisons, and mask operators
 &, | and ^. Native integer addition, subtraction and multiplication use
 checked int64 results. Floating arithmetic uses float64. Use unique output
 names. Unsupported operators raise. The default ``engine="python"`` supports
-additional expressions, grouping, spill and ``memory_budget_bytes``.
+additional expressions, grouping and spill.
 
 The row bound applies to execution batches. The original frame, decoder
 buffers, variable-width cells and outputs retained by callers consume
 additional memory. Consume results incrementally to avoid retaining them.
+
+Allocation budgets
+------------------
+
+Use ``AllocationBudget`` to cap the total aligned size of new OpenKL-owned
+``Buffer`` allocations that are live at the same time on the calling thread.
+
+.. code-block:: python
+
+   import openkl as okl
+
+   with okl.AllocationBudget(8 * 1024 * 1024) as budget:
+       for batch in query.collect_batches(engine="native", batch_size=4096):
+           print(len(batch))
+           del batch
+   print(budget.peak_bytes, budget.live_bytes, budget.rejections)
+
+Positive integer limits are in bytes. Each nonempty buffer rounds up to a
+multiple of 64 bytes. A request that would exceed any active limit raises
+``MemoryError`` before allocation. The error reports the request, current
+usage and limit. Reduce the batch size or release retained outputs to retry.
+Large table filters run on the calling thread while a budget is active.
+
+Shared references charge once. A buffer stays charged until its final owner
+releases it, even after the scope exits. Nested scopes charge all enclosing
+budgets. Reusing a budget retains its counters and existing charges.
+
+For a single iterator, ``collect_batches(engine="native", memory_budget_bytes=N)``
+activates a private budget only while producing each batch. Caller allocations
+between reads are excluded. Retained output batches still count, including
+the previous loop variable while the next batch is built. File readers also
+check individual Arrow payload sizes. The default Python engine retains its
+existing payload and spill checks.
+
+The limit excludes existing inputs, borrowed buffers, mapped files, Python
+and Arrow storage, native containers and scratch space outside ``Buffer``,
+other threads, allocator overhead and backend caches. It measures logical
+buffer lifetimes. Physical GPU storage may outlive a submitted operation.
+Process RSS can exceed the limit. Tiered arrays use a separate memory policy.
 
 Disk-backed lazy execution
 ---------------------------

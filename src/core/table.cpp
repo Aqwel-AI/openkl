@@ -1,3 +1,4 @@
+#include "openkl/core/allocation_budget.hpp"
 #include "openkl/core/table.hpp"
 #include "openkl/compute/engine.hpp"
 #include "openkl/analytics/relational.hpp"
@@ -139,7 +140,7 @@ std::shared_ptr<Table> Table::filter(const Column& mask) const {
 
     // Large inputs: gather fixed-width, null-free columns by row ranges on all
     // cores (per-column parallelism alone leaves cores idle for narrow tables).
-    if (num_rows_ >= (1u << 20)) {
+    if (!AllocationBudget::active() && num_rows_ >= (1u << 20)) {
         struct Plan { const uint8_t* src; uint8_t* dst; size_t width; };
         std::vector<Plan> plans;
         std::vector<size_t> others;
@@ -199,7 +200,7 @@ std::shared_ptr<Table> Table::filter(const Column& mask) const {
         return std::make_shared<Table>(filtered_cols);
     }
 
-    if (columns_.size() > 1 && num_rows_ >= 50000) {
+    if (!AllocationBudget::active() && columns_.size() > 1 && num_rows_ >= 50000) {
         std::vector<std::future<void>> futures;
         futures.reserve(columns_.size());
         for (size_t c = 0; c < columns_.size(); ++c) {

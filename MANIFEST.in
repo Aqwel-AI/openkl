@@ -6,7 +6,7 @@ include docs/correctness.rst docs/development_status.rst
 include examples/15_revenue_audit_showcase.py
 include examples/16_metric_change_explorer.py examples/17_incremental_partition_refresh.py examples/18_contract_evolution.py
 include examples/data/revenue_*.csv
-include tests/python/test_execution_extensions.py tests/python/test_native_batches.py
+include tests/python/test_execution_extensions.py tests/python/test_native_batches.py tests/python/test_allocation_budget.py
 include tests/python/test_dataframe_conformance.py tests/python/test_arrow_import_conformance.py tests/python/test_pipeline_conformance.py
 include tests/python/test_contract_evolution.py tests/python/test_partition_updates.py tests/python/test_metric_lineage.py
 include tests/python/test_trace_explorer.py tests/python/test_execution_view.py tests/python/test_memory_diagnostics.py

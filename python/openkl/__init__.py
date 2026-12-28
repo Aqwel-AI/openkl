@@ -1341,6 +1341,7 @@ __all__.append("edge")
 
 from . import memory
 from .memory import (
+    AllocationBudget,
     set_memory_limit,
     get_memory_stats,
     reset_memory_tier,
@@ -1349,6 +1350,7 @@ from .memory import (
 )
 __all__.extend([
     "memory",
+    "AllocationBudget",
     "set_memory_limit",
     "get_memory_stats",
     "reset_memory_tier",

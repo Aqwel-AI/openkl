@@ -377,10 +377,24 @@ def collect_batches(frame, *, batch_size, device, memory_budget_bytes, spill, te
         raise ValueError("engine must be 'python' or 'native'")
     plan = QueryOptimizer.optimize(_copy_plan(frame._plan))
     if engine == "native":
-        if spill or memory_budget_bytes is not None:
-            raise NotImplementedError("Use engine='python' for spill or memory_budget_bytes")
+        if spill:
+            raise NotImplementedError("Use engine='python' for spill")
         from .native_batches import execute
-        yield from execute(plan, int(batch_size), scan)
+        batches = execute(plan, int(batch_size), scan)
+        if memory_budget_bytes is None:
+            yield from batches
+            return
+        from ..memory import AllocationBudget
+        budget = AllocationBudget(memory_budget_bytes)
+        # Suspend enforcement while the caller processes each yielded frame.
+        with closing(batches):
+            while True:
+                with budget:
+                    result = next(batches, None)
+                if result is None:
+                    break
+                yield result
+                del result
         return
     iterator = stream(plan)
     try:

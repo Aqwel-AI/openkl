@@ -12,6 +12,44 @@ except ImportError:
     import _openkl
 
 
+class AllocationBudget:
+    """Limit new owned OpenKL buffers on this thread, in aligned bytes.
+
+    Counters include surviving allocations across sequential entries.
+    Nested scopes charge every active budget. Excludes external storage,
+    temporary workspaces and allocations made on other threads.
+    """
+
+    def __init__(self, limit_bytes: int):
+        from numbers import Integral
+        if isinstance(limit_bytes, bool) or not isinstance(limit_bytes, Integral) or limit_bytes <= 0:
+            raise ValueError("limit_bytes must be a positive integer")
+        self._budget = _openkl._AllocationBudget(int(limit_bytes))
+
+    def __enter__(self) -> "AllocationBudget":
+        self._budget.enter()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        self._budget.leave()
+
+    @property
+    def limit_bytes(self) -> int:
+        return self._budget.limit_bytes
+
+    @property
+    def live_bytes(self) -> int:
+        return self._budget.live_bytes
+
+    @property
+    def peak_bytes(self) -> int:
+        return self._budget.peak_bytes
+
+    @property
+    def rejections(self) -> int:
+        return self._budget.rejections
+
+
 def set_memory_limit(
     limit: Union[str, int],
     auto_spill: bool = True,

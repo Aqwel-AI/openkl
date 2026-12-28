@@ -25,6 +25,7 @@ from .core.dataframe import (
     Vector as Vector,
 )
 from .core.series import Series as Series
+from .memory import AllocationBudget as AllocationBudget
 from .device_context import DeviceContext as DeviceContext, device as device
 from .profiler import ProfileSession as ProfileSession, profile as profile
 from .analytics.expr import Expr as Expr, col as col, lit as lit, when as when

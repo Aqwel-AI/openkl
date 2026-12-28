@@ -62,9 +62,8 @@ def test_unsupported():
     for plan in [base.sort("x"), base.select(okl.col("x").sum())]:
         with pytest.raises(NotImplementedError):
             list(plan.collect_batches(engine="native"))
-    for options in [{"spill": True}, {"memory_budget_bytes": 1024}]:
-        with pytest.raises(NotImplementedError):
-            list(base.collect_batches(engine="native", **options))
+    with pytest.raises(NotImplementedError):
+        list(base.collect_batches(engine="native", spill=True))
     with pytest.raises(ValueError, match="engine"):
         list(base.collect_batches(engine="unknown"))
 

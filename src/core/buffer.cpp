@@ -1,3 +1,4 @@
+#include "openkl/core/allocation_budget.hpp"
 #include "openkl/core/buffer.hpp"
 #include "openkl/device/context.hpp"
 #include <cstdlib>
@@ -21,6 +22,14 @@ namespace openkl {
 
 Buffer::Buffer(size_t size_in_bytes, DeviceType device)
     : size_(size_in_bytes), device_(device) {
+    if (size_ && AllocationBudget::active()) {
+        if (size_ > SIZE_MAX - 63) throw std::bad_alloc();
+        const auto bytes = (size_ + 63) & ~size_t(63);
+        // Capture before allocation so constructor failures unwind the charge.
+        custom_deleter_ = [charge = std::make_shared<AllocationBudget::Reservation>(bytes)] {
+            (void)charge;
+        };
+    }
     allocate();
 }
 
@@ -163,10 +172,9 @@ void Buffer::deallocate() {
     }
     completions_.clear();
     pending_.store(false);
-    if (custom_deleter_) {
-        custom_deleter_();
-        custom_deleter_ = nullptr;
-    }
+    // Keep any reservation alive through the backend free, including early returns.
+    auto release = std::move(custom_deleter_);
+    if (release) release();
 
     if (!is_owned_) {
         data_ = nullptr;

@@ -1,3 +1,4 @@
+#include "openkl/core/allocation_budget.hpp"
 #include <cstring>
 
 #include <pybind11/pybind11.h>
@@ -410,6 +411,16 @@ PYBIND11_MODULE(_openkl, m) {
         .export_values();
 
     // Buffer
+    py::register_exception<BudgetExceeded>(m, "AllocationBudgetExceeded", PyExc_MemoryError);
+    py::class_<AllocationBudget, std::shared_ptr<AllocationBudget>>(m, "_AllocationBudget")
+        .def(py::init<size_t>())
+        .def("enter", &AllocationBudget::enter)
+        .def("leave", &AllocationBudget::leave)
+        .def_readonly("limit_bytes", &AllocationBudget::limit)
+        .def_property_readonly("live_bytes", [](const AllocationBudget& b) { return b.live.load(); })
+        .def_property_readonly("peak_bytes", [](const AllocationBudget& b) { return b.peak.load(); })
+        .def_property_readonly("rejections", [](const AllocationBudget& b) { return b.rejected.load(); });
+
     py::class_<Buffer, std::shared_ptr<Buffer>>(m, "Buffer")
         .def(py::init<size_t, DeviceType>(),
              py::arg("size_in_bytes"), py::arg("device") = DeviceType::CPU)

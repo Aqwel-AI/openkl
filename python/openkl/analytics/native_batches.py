@@ -93,6 +93,7 @@ def execute(node, size, scan):
             if result is None:
                 break
             yield DataFrame(result, device="cpu")
+            del result
         return
 
     # File decoding stays in PyArrow. Each decoded batch crosses the binding once.
@@ -107,5 +108,6 @@ def execute(node, size, scan):
             result = pipeline.run(batch._tbl)
             if result.num_rows:
                 yield DataFrame(result, device="cpu")
+            del result
             if pipeline.done:
                 break

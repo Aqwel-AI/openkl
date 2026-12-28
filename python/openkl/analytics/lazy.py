@@ -522,8 +522,9 @@ class LazyFrame:
 
         Use engine="native" for the CPU row operations in docs/execution.rst.
         Each yielded frame is bounded by ``batch_size`` rows. Set ``spill=True``
-        for CPU disk-backed joins, sorting and grouped aggregation. The budget
-        caps batch payloads, not process RSS; see docs/execution.rst.
+        for CPU disk-backed joins, sorting and grouped aggregation. The native
+        budget limits live owned buffers. The default engine checks Arrow
+        payloads. Neither caps process RSS. See docs/execution.rst.
         """
         from .streaming import collect_batches
         yield from collect_batches(self, batch_size=batch_size, device=device,
